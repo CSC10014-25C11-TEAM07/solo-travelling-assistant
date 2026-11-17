@@ -1,6 +1,7 @@
 import json
 import os
 import sqlite3
+from fastapi.middleware.cors import CORSMiddleware
 from pathlib import Path
 from contextlib import asynccontextmanager
 
@@ -27,6 +28,13 @@ async def lifespan(app):
 
 def create_app(plan_provider=mock_plan, option_validator=None, *, catalog_provider=None, gemini_adapt=False):
     app = FastAPI(title="Solo Travelling Assistant", lifespan=lifespan)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
     app.state.plan_provider = plan_provider
     app.state.option_validator = option_validator
     app.state.catalog_provider = catalog_provider
