@@ -1,7 +1,8 @@
 import * as SecureStore from 'expo-secure-store';
 import {Platform} from 'react-native';
 const store={getItemAsync:async(k:string)=>Platform.OS==='web'?(typeof localStorage==='undefined'?null:localStorage.getItem(k)):SecureStore.getItemAsync(k),setItemAsync:async(k:string,v:string)=>{if(Platform.OS==='web'){if(typeof localStorage!=='undefined')localStorage.setItem(k,v)}else await SecureStore.setItemAsync(k,v)},deleteItemAsync:async(k:string)=>{if(Platform.OS==='web'){if(typeof localStorage!=='undefined')localStorage.removeItem(k)}else await SecureStore.deleteItemAsync(k)}};
-const BASE = (process.env.EXPO_PUBLIC_API_URL || '').trim().replace(/\/$/, '');
+const RAW_BASE = (process.env.EXPO_PUBLIC_API_URL || '').trim().replace(/\/$/, '');
+const BASE = RAW_BASE || (Platform.OS === 'web' ? 'http://127.0.0.1:8002' : '');
 export const configured = !!BASE;
 export const sourcedDemo = process.env.EXPO_PUBLIC_SOURCED_DEMO === 'true';
 export type Place = {place_id:string;name:string;image_url:string|null;reason:string};

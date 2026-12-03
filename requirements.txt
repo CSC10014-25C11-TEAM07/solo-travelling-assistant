@@ -10,3 +10,7 @@ argon2-cffi
 
 # HTTP clients, data scripts and API tests
 httpx>=0.28,<1
+
+# Gemini AI SDK & Environment config
+google-genai>=3.5.0
+python-dotenv>=1.0

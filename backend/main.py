@@ -11,9 +11,15 @@ from fastapi.responses import JSONResponse
 
 import auth
 import itinerary_store as store
+import upgrade_store as ustore
 from itinerary_api import APIError, mock_plan, router as itinerary_router
 from places_api import router as places_router
 from adapt_api import router as adapt_router
+from profile_api import router as profile_router
+from ai_assistant_api import router as ai_router
+from plan_v2 import router as plan_v2_router
+from adapt_v2 import router as adapt_v2_router
+from tracking_api import router as tracking_router
 
 
 @asynccontextmanager
@@ -23,18 +29,19 @@ async def lifespan(app):
     store.initialize()
     from adapt_store import initialize
     initialize()
+    ustore.initialize_upgrade_db()
     yield
 
 
 def create_app(plan_provider=mock_plan, option_validator=None, *, catalog_provider=None, gemini_adapt=False):
     app = FastAPI(title="Solo Travelling Assistant", lifespan=lifespan)
     web_origins = os.environ.get(
-        "EXPO_WEB_ORIGINS", "http://localhost:8081,http://127.0.0.1:8081"
+        "EXPO_WEB_ORIGINS", "http://localhost:8081,http://127.0.0.1:8081,http://localhost:8082,http://127.0.0.1:8082"
     )
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[origin.strip() for origin in web_origins.split(",") if origin.strip()],
-        allow_methods=["GET", "POST", "PATCH"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["Content-Type", "Authorization"],
     )
     app.state.plan_provider = plan_provider
@@ -45,6 +52,11 @@ def create_app(plan_provider=mock_plan, option_validator=None, *, catalog_provid
     app.include_router(places_router)
     app.include_router(itinerary_router)
     app.include_router(adapt_router)
+    app.include_router(profile_router)
+    app.include_router(ai_router)
+    app.include_router(plan_v2_router)
+    app.include_router(adapt_v2_router)
+    app.include_router(tracking_router)
 
     @app.exception_handler(APIError)
     async def api_error(request: Request, error: APIError):
