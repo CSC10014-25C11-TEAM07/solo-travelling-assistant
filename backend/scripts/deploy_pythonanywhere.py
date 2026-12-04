@@ -38,7 +38,7 @@ def main() -> None:
     domain = f"{username}.pythonanywhere.com"
     api = "https://www.pythonanywhere.com/api"
     files = f"{api}/v0/user/{username}/files/path/home/{username}/solo-deploy"
-    reload_url = f"{api}/v1/user/{username}/websites/{domain}/reload"
+    reload_url = f"{api}/v1/user/{username}/websites/{domain}/reload/"
     health_url = f"https://{domain}/health"
 
     with httpx.Client(timeout=15) as public, httpx.Client(

@@ -44,6 +44,7 @@ jobs:
         env:
           NODE_OPTIONS: --experimental-strip-types
       - name: Select a test backend
+        id: preview_target
         env:
           QA_API_URL: ${{ vars.ANDROID_QA_API_URL }}
           MAIN_API_URL: https://dangdao2007.pythonanywhere.com
@@ -51,8 +52,10 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          changed="$(git diff --name-only "$BASE_SHA...$HEAD_SHA" -- ../backend ../requirements.txt)"
+          changed="$(git diff --name-only "$BASE_SHA...$HEAD_SHA" -- ../backend ../requirements.txt \
+            ':(top,exclude,literal)backend/scripts/deploy_pythonanywhere.py')"
           if [[ -n "$changed" ]]; then
+            : "${QA_API_URL:?Set ANDROID_QA_API_URL for backend changes}"
             node -e '
               const qa = new URL(process.env.QA_API_URL);
               const main = new URL(process.env.MAIN_API_URL);
@@ -64,17 +67,23 @@ jobs:
             deployed="$(awk 'tolower($1)=="x-sta-release:" {gsub(/\r/,"",$2); print $2}' /tmp/solo-qa-health)"
             [[ "$deployed" == "$HEAD_SHA" ]] || { echo "Deploy this PR revision to QA before creating the Android preview"; exit 1; }
             api="${QA_API_URL%/}"
+          elif git diff --quiet "$BASE_SHA...$HEAD_SHA" -- .; then
+            echo "No app or runtime backend changes require an Android preview"
+            exit 0
           else
             api="$MAIN_API_URL"
           fi
           printf 'EXPO_PUBLIC_API_URL=%s\n' "$api" >> "$GITHUB_ENV"
+          echo 'publish=true' >> "$GITHUB_OUTPUT"
       - uses: expo/expo-github-action@v8
+        if: steps.preview_target.outputs.publish == 'true'
         with:
           eas-version: 27.11.0
           token: ${{ secrets.EXPO_TOKEN }}
           packager: npm
       - name: Find or start a compatible Android test build
         id: device
+        if: steps.preview_target.outputs.publish == 'true'
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |
@@ -93,6 +102,7 @@ jobs:
           printf 'apk=%s\n' "$apk" >> "$GITHUB_OUTPUT"
       - name: Publish the Android preview update
         id: update
+        if: steps.preview_target.outputs.publish == 'true'
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -107,6 +117,7 @@ jobs:
           printf 'link=https://expo.dev/projects/%s/updates/%s\n' "$project" "$group" >> "$GITHUB_OUTPUT"
           printf 'qr=https://qr.expo.dev/eas-update?appScheme=%s&projectId=%s&groupId=%s\n' "$slug" "$project" "$group" >> "$GITHUB_OUTPUT"
       - name: Installation link
+        if: steps.preview_target.outputs.publish == 'true'
         env:
           APK_URL: ${{ steps.device.outputs.apk }}
           UPDATE_URL: ${{ steps.update.outputs.link }}
