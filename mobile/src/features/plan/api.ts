@@ -5,6 +5,12 @@ const RAW_BASE = (process.env.EXPO_PUBLIC_API_URL || '').trim().replace(/\/$/, '
 const BASE = RAW_BASE || (Platform.OS === 'web' ? 'http://127.0.0.1:8002' : '');
 export const configured = !!BASE;
 export const sourcedDemo = process.env.EXPO_PUBLIC_SOURCED_DEMO === 'true';
+export function resolveAssetUrl(url?: string | null): string | null {
+  if (!url) return null;
+  if (/^https?:\/\//i.test(url)) return url;
+  if (url.startsWith('/') && BASE) return `${BASE}${url}`;
+  return url;
+}
 export type Place = {place_id:string;name:string;image_url:string|null;reason:string};
 export type Activity = {activity_id:string;type:'TRAVEL'|'REST'|'VISIT';name:string;start_time:string;end_time:string;status:'PENDING'|'DONE'|'DROPPED'|'REPLACED';place_id?:string|null};
 export type TripDay = {day_id:string;day_number:number;date:string;end_deadline?:string;enforce_end_deadline?:boolean;activities:Activity[]};

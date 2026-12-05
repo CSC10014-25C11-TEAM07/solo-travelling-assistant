@@ -1,4 +1,3 @@
-import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import {
@@ -14,16 +13,18 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
-  ActionButton,
-  IconBadge,
-  ThemeToggleButton,
-  cardShadow,
-} from '@/components/ui/travel-primitives';
+  LiquidGlassCard,
+  LiquidGlassPressable,
+  StaggerView,
+  SylvanScene,
+} from '@/components/glass/LiquidGlass';
+import { AppIcon } from '@/components/ui/AppIcon';
+import { ActionButton, IconBadge, ThemeToggleButton } from '@/components/ui/travel-primitives';
 import { login, register } from '@/features/plan/api';
 import { usePlan } from '@/features/plan/state';
 import { useAssistant } from '@/features/v2/context';
 import { useAppTheme } from '@/theme/ThemeProvider';
-import { iconSize, radius, spacing } from '@/theme/highland';
+import { fonts, iconSize, radius, spacing } from '@/theme/highland';
 
 export default function Register() {
   const { setAccount } = usePlan();
@@ -63,218 +64,179 @@ export default function Register() {
   }
 
   return (
-    <SafeAreaView style={[styles.screen, { backgroundColor: theme.bg }]}>
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <ScrollView
-          contentContainerStyle={styles.content}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
+    <SylvanScene>
+      <SafeAreaView style={styles.screen}>
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
-          <View style={styles.topUtility}>
-            <Pressable
-              onPress={() => router.replace('/login')}
-              accessibilityRole="button"
-              accessibilityLabel="Quay về đăng nhập"
-              style={({ pressed }) => [
-                styles.backPill,
-                {
-                  backgroundColor: theme.surface,
-                  borderColor: theme.border,
-                  opacity: pressed ? 0.78 : 1,
-                },
-              ]}
-            >
-              <Ionicons
-                name="arrow-back"
-                size={18}
-                color={theme.ink}
-                accessibilityElementsHidden
-                importantForAccessibility="no"
-              />
-              <Text style={[styles.backPillText, { color: theme.ink }]}>Đăng nhập</Text>
-            </Pressable>
-            <ThemeToggleButton />
-          </View>
-
-          <View
-            style={[
-              styles.card,
-              { backgroundColor: theme.surface, borderColor: theme.border },
-              cardShadow(theme),
-            ]}
+          <ScrollView
+            contentContainerStyle={styles.content}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
           >
-            <View style={styles.headRow}>
-              <IconBadge name="compass" color={theme.pine} bg={theme.pineSoft} size="lg" />
-              <View style={{ flex: 1, gap: 2 }}>
-                <Text style={[styles.eyebrow, { color: theme.accentDark }]}>
-                  CHÀO MỪNG ĐẾN ĐÀ LẠT
-                </Text>
-                <Text accessibilityRole="header" style={[styles.heading, { color: theme.ink }]}>
-                  Tạo tài khoản mới
-                </Text>
-              </View>
-            </View>
-
-            <Text style={[styles.sub, { color: theme.muted }]}>
-              Sau khi tạo tài khoản, Trợ lý AI sẽ hỏi nhanh vài câu để hiểu rõ tay lái và gu khám
-              phá Đà Lạt của riêng bạn.
-            </Text>
-
-            <View style={styles.fieldWrap}>
-              <Text style={[styles.label, { color: theme.ink }]}>Tên đăng nhập</Text>
-              <View
-                style={[
-                  styles.inputShell,
-                  { backgroundColor: theme.surfaceSubtle, borderColor: theme.border },
-                ]}
-              >
-                <Ionicons
-                  name="person-outline"
-                  size={iconSize.sm}
-                  color={theme.muted}
-                  accessibilityElementsHidden
-                  importantForAccessibility="no"
-                />
-                <TextInput
-                  value={username}
-                  onChangeText={setUsername}
-                  autoCapitalize="none"
-                  autoComplete="username"
-                  textContentType="username"
-                  accessibilityLabel="Tên đăng nhập"
-                  placeholder="vd: nhat_dalat"
-                  placeholderTextColor={theme.muted}
-                  style={[styles.input, { color: theme.ink }]}
-                />
-              </View>
-            </View>
-
-            <View style={styles.fieldWrap}>
-              <Text style={[styles.label, { color: theme.ink }]}>Mật khẩu (tối thiểu 6 ký tự)</Text>
-              <View
-                style={[
-                  styles.inputShell,
-                  { backgroundColor: theme.surfaceSubtle, borderColor: theme.border },
-                ]}
-              >
-                <Ionicons
-                  name="lock-closed-outline"
-                  size={iconSize.sm}
-                  color={theme.muted}
-                  accessibilityElementsHidden
-                  importantForAccessibility="no"
-                />
-                <TextInput
-                  value={password}
-                  onChangeText={setPassword}
-                  secureTextEntry={!showPass}
-                  autoCapitalize="none"
-                  autoComplete="new-password"
-                  textContentType="newPassword"
-                  accessibilityLabel="Mật khẩu"
-                  placeholder="Nhập mật khẩu"
-                  placeholderTextColor={theme.muted}
-                  style={[styles.input, { color: theme.ink }]}
-                />
-                <Pressable
-                  onPress={() => setShowPass(v => !v)}
+            <StaggerView index={0}>
+              <View style={styles.topUtility}>
+                <LiquidGlassPressable
+                  onPress={() => router.replace('/login')}
                   accessibilityRole="button"
-                  accessibilityLabel={showPass ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-                  hitSlop={6}
-                  style={styles.eyeBtn}
+                  accessibilityLabel="Quay về đăng nhập"
                 >
-                  <Ionicons
-                    name={showPass ? 'eye-off-outline' : 'eye-outline'}
-                    size={19}
-                    color={theme.muted}
-                    accessibilityElementsHidden
-                    importantForAccessibility="no"
-                  />
+                  <LiquidGlassCard
+                    variant="clear"
+                    borderRadius={radius.pill}
+                    contentStyle={styles.backPill}
+                  >
+                    <AppIcon name="arrowLeft" size={17} color={theme.ink} weight="bold" />
+                    <Text style={[styles.backPillText, { color: theme.ink }]}>Đăng nhập</Text>
+                  </LiquidGlassCard>
+                </LiquidGlassPressable>
+                <ThemeToggleButton />
+              </View>
+            </StaggerView>
+
+            <StaggerView index={1}>
+              <LiquidGlassCard variant="surface" contentStyle={styles.card}>
+                <View style={styles.headRow}>
+                  <IconBadge name="compass" color={theme.pine} bg={theme.pineSoft} size="lg" />
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text style={[styles.eyebrow, { color: theme.accentDark }]}>
+                      CHÀO MỪNG ĐẾN ĐÀ LẠT
+                    </Text>
+                    <Text accessibilityRole="header" style={[styles.heading, { color: theme.ink }]}>
+                      Tạo tài khoản mới
+                    </Text>
+                  </View>
+                </View>
+
+                <Text style={[styles.sub, { color: theme.muted }]}>
+                  Sau khi tạo tài khoản, Trợ lý AI sẽ hỏi nhanh vài câu để hiểu rõ tay lái và gu
+                  khám phá Đà Lạt của riêng bạn.
+                </Text>
+
+                <View style={styles.fieldWrap}>
+                  <Text style={[styles.label, { color: theme.ink }]}>Tên đăng nhập</Text>
+                  <View
+                    style={[
+                      styles.inputShell,
+                      { backgroundColor: theme.glassInset, borderColor: theme.border },
+                    ]}
+                  >
+                    <AppIcon name="user" size={iconSize.sm} color={theme.muted} weight="duotone" />
+                    <TextInput
+                      value={username}
+                      onChangeText={setUsername}
+                      autoCapitalize="none"
+                      autoComplete="username"
+                      textContentType="username"
+                      accessibilityLabel="Tên đăng nhập"
+                      placeholder="vd: nhat_dalat"
+                      placeholderTextColor={theme.muted}
+                      style={[styles.input, { color: theme.ink }]}
+                    />
+                  </View>
+                </View>
+
+                <View style={styles.fieldWrap}>
+                  <Text style={[styles.label, { color: theme.ink }]}>Mật khẩu (tối thiểu 6 ký tự)</Text>
+                  <View
+                    style={[
+                      styles.inputShell,
+                      { backgroundColor: theme.glassInset, borderColor: theme.border },
+                    ]}
+                  >
+                    <AppIcon name="lock" size={iconSize.sm} color={theme.muted} weight="duotone" />
+                    <TextInput
+                      value={password}
+                      onChangeText={setPassword}
+                      secureTextEntry={!showPass}
+                      autoCapitalize="none"
+                      autoComplete="new-password"
+                      textContentType="newPassword"
+                      accessibilityLabel="Mật khẩu"
+                      placeholder="Nhập mật khẩu"
+                      placeholderTextColor={theme.muted}
+                      style={[styles.input, { color: theme.ink }]}
+                    />
+                    <Pressable
+                      onPress={() => setShowPass(v => !v)}
+                      accessibilityRole="button"
+                      accessibilityLabel={showPass ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                      hitSlop={6}
+                      style={styles.eyeBtn}
+                    >
+                      <AppIcon
+                        name={showPass ? 'eyeOff' : 'eye'}
+                        size={19}
+                        color={theme.muted}
+                        weight="duotone"
+                      />
+                    </Pressable>
+                  </View>
+                </View>
+
+                <View style={styles.fieldWrap}>
+                  <Text style={[styles.label, { color: theme.ink }]}>Xác nhận mật khẩu</Text>
+                  <View
+                    style={[
+                      styles.inputShell,
+                      { backgroundColor: theme.glassInset, borderColor: theme.border },
+                    ]}
+                  >
+                    <AppIcon name="shield" size={iconSize.sm} color={theme.muted} weight="duotone" />
+                    <TextInput
+                      value={confirm}
+                      onChangeText={setConfirm}
+                      secureTextEntry={!showPass}
+                      autoCapitalize="none"
+                      autoComplete="new-password"
+                      textContentType="newPassword"
+                      accessibilityLabel="Xác nhận mật khẩu"
+                      placeholder="Nhập lại mật khẩu"
+                      placeholderTextColor={theme.muted}
+                      style={[styles.input, { color: theme.ink }]}
+                      onSubmitEditing={() => void submit()}
+                    />
+                  </View>
+                </View>
+
+                {!!error && (
+                  <View
+                    accessibilityRole="alert"
+                    style={[
+                      styles.errorBox,
+                      { backgroundColor: theme.dangerSoft, borderColor: theme.dangerBorder },
+                    ]}
+                  >
+                    <AppIcon name="warning" size={18} color={theme.danger} weight="duotone" />
+                    <Text style={[styles.errorText, { color: theme.danger }]}>{error}</Text>
+                  </View>
+                )}
+
+                <ActionButton
+                  label={busy ? 'Đang khởi tạo…' : 'Tạo tài khoản & Gặp Trợ lý AI'}
+                  icon="sparkle"
+                  variant="primary"
+                  loading={busy}
+                  onPress={() => void submit()}
+                />
+
+                <Pressable
+                  onPress={() => router.replace('/login')}
+                  accessibilityRole="button"
+                  style={({ pressed }) => [styles.linkBtn, pressed && { opacity: 0.7 }]}
+                >
+                  <AppIcon name="arrowLeft" size={16} color={theme.pine} weight="bold" />
+                  <Text style={[styles.linkText, { color: theme.pine }]}>
+                    Đã có tài khoản? Quay về đăng nhập
+                  </Text>
                 </Pressable>
-              </View>
-            </View>
-
-            <View style={styles.fieldWrap}>
-              <Text style={[styles.label, { color: theme.ink }]}>Xác nhận mật khẩu</Text>
-              <View
-                style={[
-                  styles.inputShell,
-                  { backgroundColor: theme.surfaceSubtle, borderColor: theme.border },
-                ]}
-              >
-                <Ionicons
-                  name="shield-checkmark-outline"
-                  size={iconSize.sm}
-                  color={theme.muted}
-                  accessibilityElementsHidden
-                  importantForAccessibility="no"
-                />
-                <TextInput
-                  value={confirm}
-                  onChangeText={setConfirm}
-                  secureTextEntry={!showPass}
-                  autoCapitalize="none"
-                  autoComplete="new-password"
-                  textContentType="newPassword"
-                  accessibilityLabel="Xác nhận mật khẩu"
-                  placeholder="Nhập lại mật khẩu"
-                  placeholderTextColor={theme.muted}
-                  style={[styles.input, { color: theme.ink }]}
-                  onSubmitEditing={() => void submit()}
-                />
-              </View>
-            </View>
-
-            {!!error && (
-              <View
-                accessibilityRole="alert"
-                style={[
-                  styles.errorBox,
-                  { backgroundColor: theme.dangerSoft, borderColor: theme.dangerBorder },
-                ]}
-              >
-                <Ionicons
-                  name="alert-circle-outline"
-                  size={18}
-                  color={theme.danger}
-                  accessibilityElementsHidden
-                  importantForAccessibility="no"
-                />
-                <Text style={[styles.errorText, { color: theme.danger }]}>{error}</Text>
-              </View>
-            )}
-
-            <ActionButton
-              label={busy ? 'Đang khởi tạo…' : 'Tạo tài khoản & Gặp Trợ lý AI'}
-              icon="sparkles-outline"
-              variant="primary"
-              loading={busy}
-              onPress={() => void submit()}
-            />
-
-            <Pressable
-              onPress={() => router.replace('/login')}
-              accessibilityRole="button"
-              style={({ pressed }) => [styles.linkBtn, pressed && { opacity: 0.7 }]}
-            >
-              <Ionicons
-                name="arrow-back"
-                size={16}
-                color={theme.pine}
-                accessibilityElementsHidden
-                importantForAccessibility="no"
-              />
-              <Text style={[styles.linkText, { color: theme.pine }]}>
-                Đã có tài khoản? Quay về đăng nhập
-              </Text>
-            </Pressable>
-          </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+              </LiquidGlassCard>
+            </StaggerView>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    </SylvanScene>
   );
 }
 
@@ -297,20 +259,16 @@ const styles = StyleSheet.create({
   backPill: {
     minHeight: 44,
     paddingHorizontal: 14,
-    borderRadius: radius.pill,
-    borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
   },
   backPillText: {
     fontSize: 13,
-    fontWeight: '700',
+    fontFamily: fonts.sansBold,
   },
   card: {
-    borderRadius: radius.xl,
     padding: spacing.lg,
-    borderWidth: 1,
     gap: spacing.md,
   },
   headRow: {
@@ -319,23 +277,24 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   eyebrow: {
-    fontSize: 11,
-    fontWeight: '800',
+    fontSize: 10.5,
+    fontFamily: fonts.monoBold,
     letterSpacing: 0.7,
   },
   heading: {
-    fontSize: 24,
-    fontWeight: '900',
-    letterSpacing: -0.5,
+    fontSize: 25,
+    fontFamily: fonts.serifBold,
+    letterSpacing: -0.4,
   },
   sub: {
     fontSize: 14,
+    fontFamily: fonts.sans,
     lineHeight: 21,
   },
   fieldWrap: { gap: 6 },
   label: {
     fontSize: 13,
-    fontWeight: '700',
+    fontFamily: fonts.sansBold,
   },
   inputShell: {
     flexDirection: 'row',
@@ -350,6 +309,7 @@ const styles = StyleSheet.create({
   input: {
     flex: 1,
     fontSize: 15,
+    fontFamily: fonts.sans,
     paddingVertical: 11,
   },
   eyeBtn: {
@@ -369,7 +329,7 @@ const styles = StyleSheet.create({
   errorText: {
     flex: 1,
     fontSize: 13,
-    fontWeight: '600',
+    fontFamily: fonts.sansSemiBold,
     lineHeight: 18,
   },
   linkBtn: {
@@ -381,6 +341,6 @@ const styles = StyleSheet.create({
   },
   linkText: {
     fontSize: 14,
-    fontWeight: '700',
+    fontFamily: fonts.sansBold,
   },
 });

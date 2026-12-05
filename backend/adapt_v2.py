@@ -23,7 +23,14 @@ import ai_service
 import external_services as ext
 import itinerary_store as store
 from itinerary_api import APIError, current_user, owned
-from plan_v2 import _enrich_itinerary_response, _to_clock, _to_min
+from plan_v2 import (
+    _enrich_itinerary_response,
+    _estimate_budget_exact,
+    _resolve_origin,
+    _to_clock,
+    _to_min,
+    analyze_itinerary_warnings,
+)
 import upgrade_store as ustore
 
 router = APIRouter(prefix="/api/v2/adapt", tags=["1-Tap ADAPT v2"])
@@ -72,6 +79,71 @@ def _used_place_ids(itinerary: dict[str, Any]) -> set[str]:
         for a in d["activities"]
         if a.get("place_id") and a["status"] in ("PENDING", "DONE")
     }
+
+
+def _sync_travel_legs(
+    activities: list[dict[str, Any]],
+    day_id: str,
+    day_number: int,
+    total_days: int,
+    origin_point: dict[str, Any],
+    stay_place: dict[str, Any],
+    catalog: dict[str, dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Synchronize PENDING TRAVEL legs with the updated active stops without ever modifying DONE rows.
+
+    Preserves explicit Mimosa/detour TRAVEL entries, marks stale PENDING TRAVEL rows REPLACED,
+    and ensures clean leg names between consecutive active stops.
+    """
+    out = copy.deepcopy(activities)
+    active_stops = sorted(
+        [a for a in out if a["status"] in ("PENDING", "DONE") and a["type"] != "TRAVEL"],
+        key=lambda a: (a["start_time"], a["activity_id"]),
+    )
+    if not active_stops:
+        return out
+
+    # Mark outdated PENDING non-detour TRAVEL rows as REPLACED (never touch DONE!)
+    for a in out:
+        if a["status"] == "PENDING" and a["type"] == "TRAVEL":
+            low = str(a.get("name", "")).lower()
+            if "mimosa" in low or "tránh kẹt" in low:
+                continue
+            a["status"] = "REPLACED"
+
+    # Build fresh PENDING TRAVEL legs before each PENDING stop (leaving DONE prefix untouched)
+    prev_place: dict[str, Any] = origin_point if day_number == 1 else stay_place
+    new_legs: list[dict[str, Any]] = []
+    for stop in active_stops:
+        cur_place = catalog.get(stop.get("place_id") or "")
+        if stop["status"] == "PENDING" and cur_place and prev_place:
+            same = prev_place.get("place_id") and prev_place.get("place_id") == cur_place.get("place_id")
+            if not same:
+                t_min = ustore.estimate_motorbike_minutes(
+                    float(prev_place["lat"]), float(prev_place["lng"]),
+                    float(cur_place["lat"]), float(cur_place["lng"]),
+                )
+                s_min = _to_min(stop["start_time"])
+                leg_start = max(0, s_min - max(5, t_min))
+                prev_label = str(prev_place.get("name", "Điểm trước")).split("·")[0].strip()
+                cur_label = str(cur_place.get("name", stop["name"])).split("·")[0].strip()
+                new_legs.append({
+                    "activity_id": str(uuid4()),
+                    "day_id": day_id,
+                    "type": "TRAVEL",
+                    "name": f"Di chuyển {prev_label} → {cur_label}",
+                    "place_id": None,
+                    "start_time": _to_clock(leg_start),
+                    "end_time": _to_clock(s_min),
+                    "status": "PENDING",
+                    "is_optional": False,
+                    "replaces_activity_id": None,
+                    "completed_at": None,
+                })
+        if cur_place:
+            prev_place = cur_place
+
+    return sorted(out + new_legs, key=lambda a: (a["start_time"], a["activity_id"]))
 
 
 def _build_option(
@@ -149,7 +221,11 @@ def quick_propose(
         raise APIError(404, "NOT_FOUND", "Không tìm thấy ngày cần điều chỉnh.")
 
     profile = ustore.get_rider_profile(user_id)
+    meta = ustore.get_itinerary_metadata(itinerary_id)
     catalog = ustore.rich_catalog_by_id(user_id)
+    origin_point = meta.get("origin") or _resolve_origin(None, None, None)
+    stay_place = catalog.get(meta.get("stay_place_id") or "") or catalog["DL-STAY-001"]
+    total_days = len(itinerary["days"])
     weather = ext.fetch_corridor_weather(target_day["date"])
     used_ids = _used_place_ids(itinerary)
     is_corridor_day = payload.day_number == 1 or payload.day_number == len(itinerary["days"])
@@ -599,6 +675,21 @@ def quick_propose(
                 )
             )
 
+    # Synchronize PENDING TRAVEL legs on every proposed option so timeline & map stay 100% consistent
+    for opt in options:
+        for d in opt["proposed_days"]:
+            if d["day_number"] == payload.day_number:
+                d["activities"] = _sync_travel_legs(
+                    d["activities"],
+                    d["day_id"],
+                    payload.day_number,
+                    total_days,
+                    origin_point,
+                    stay_place,
+                    catalog,
+                )
+                opt["estimated_end_time"] = _estimate_day_end(d["activities"])
+
     # Enrich options with Gemini rider-aware explanations (with safe fallback)
     ai_advice, ai_mode = ai_service.enrich_adapt_options_with_ai(
         scenario=payload.scenario,
@@ -702,6 +793,39 @@ def decide_quick_adapt(
             WHERE proposal_id = ?
             """,
             (payload.decision, payload.option_id, store.utc_now(), proposal_id),
+        )
+
+    if payload.decision == "ACCEPT":
+        # Recalculate and persist budget & warnings so metadata stays 100% synced after ADAPT
+        meta = ustore.get_itinerary_metadata(itinerary["itinerary_id"])
+        profile = ustore.get_rider_profile(user_id)
+        catalog = ustore.rich_catalog_by_id(user_id)
+        origin_point = meta.get("origin") or _resolve_origin(None, None, None)
+        stay_place = catalog.get(meta.get("stay_place_id") or "") or catalog["DL-STAY-001"]
+        updated_budget = _estimate_budget_exact(
+            itinerary["days"],
+            stay_place,
+            origin_point,
+            catalog,
+            meta.get("budget_tier", "MODERATE"),
+            meta.get("budget_vnd"),
+        )
+        updated_warnings = analyze_itinerary_warnings(
+            itinerary["days"],
+            origin_point=origin_point,
+            stay_place=stay_place,
+            catalog=catalog,
+            profile=profile,
+            budget_info=updated_budget,
+            trip_pace=meta.get("trip_pace", "BALANCED"),
+        )
+        ustore.save_itinerary_metadata(
+            itinerary["itinerary_id"],
+            {
+                **meta,
+                "estimated_budget": updated_budget,
+                "warnings": updated_warnings,
+            },
         )
 
     return {

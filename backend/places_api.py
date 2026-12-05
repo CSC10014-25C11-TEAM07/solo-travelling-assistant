@@ -2,10 +2,12 @@
 
 from functools import lru_cache
 from importlib import import_module
+from pathlib import Path
+import re
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, Depends, Query, Request
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
 
@@ -15,6 +17,22 @@ import upgrade_store as ustore
 
 router = APIRouter(prefix="/api/v1/places", tags=["Gợi ý địa điểm F01"])
 bearer = HTTPBearer(auto_error=False)
+PLACES_PHOTOS_DIR = (Path(__file__).resolve().parent / "static" / "places").resolve()
+
+
+def _request_origin(request: Request) -> str:
+    base = str(request.base_url).rstrip("/")
+    proto = request.headers.get("x-forwarded-proto")
+    if proto and base.startswith("http://") and proto.split(",")[0].strip().lower() == "https":
+        base = "https://" + base[len("http://"):]
+    return base
+
+
+def _with_resolved_photo(place: dict, origin: str) -> dict:
+    img = place.get("image_url")
+    if isinstance(img, str) and img.startswith("/"):
+        return {**place, "image_url": f"{origin}{img}"}
+    return place
 
 
 def authenticate(credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]):
@@ -75,6 +93,7 @@ def recommendations(
 
 @router.get("")
 def list_rich_places(
+    request: Request,
     category: str | None = Query(default=None, description="STAY, COFFEE, FOOD, SIGHTSEEING, EN_ROUTE_REST, UTILITY"),
     interest: str | None = Query(default=None),
     environment: str | None = Query(default=None, description="INDOOR, OUTDOOR, MIXED"),
@@ -104,7 +123,19 @@ def list_rich_places(
         radius_km=radius_km,
         limit=limit,
     )
-    return {"total": len(places), "places": places}
+    origin = _request_origin(request)
+    resolved = [_with_resolved_photo(item, origin) for item in places]
+    return {"total": len(resolved), "places": resolved}
+
+
+@router.get("/photos/{filename}")
+def get_place_photo(filename: str):
+    if not re.fullmatch(r"[a-z0-9_-]+\.(jpg|jpeg|png|webp)", filename):
+        return JSONResponse(status_code=404, content={"code": "NOT_FOUND", "message": "Không tìm thấy ảnh."})
+    path = (PLACES_PHOTOS_DIR / filename).resolve()
+    if not path.is_relative_to(PLACES_PHOTOS_DIR) or not path.is_file():
+        return JSONResponse(status_code=404, content={"code": "NOT_FOUND", "message": "Không tìm thấy ảnh."})
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=2592000"})
 
 
 @router.get("/categories/summary")
@@ -120,19 +151,21 @@ def place_categories_summary(account=Depends(authenticate)):
 
 
 @router.get("/{place_id}")
-def get_rich_place(place_id: str, account=Depends(authenticate)):
+def get_rich_place(place_id: str, request: Request, account=Depends(authenticate)):
     if isinstance(account, JSONResponse):
         return account
     catalog_map = ustore.rich_catalog_by_id(account["user_id"])
     place = catalog_map.get(place_id)
     if place is None:
         return JSONResponse(status_code=404, content={"code": "NOT_FOUND", "message": "Không tìm thấy địa điểm."})
-    # Also suggest 3 nearby complementary places
+    origin = _request_origin(request)
+    # Suggest up to 8 nearby complementary places so mobile "Làm mới" can cycle smoothly
     nearby = [
-        item for item in ustore.query_rich_places(
-            user_id=account["user_id"], lat=place["lat"], lng=place["lng"], radius_km=6.0, limit=10
+        _with_resolved_photo(item, origin)
+        for item in ustore.query_rich_places(
+            user_id=account["user_id"], lat=place["lat"], lng=place["lng"], radius_km=8.0, limit=14
         )
         if item["place_id"] != place_id
-    ][:3]
-    return {"place": place, "nearby": nearby}
+    ][:8]
+    return {"place": _with_resolved_photo(place, origin), "nearby": nearby}
 

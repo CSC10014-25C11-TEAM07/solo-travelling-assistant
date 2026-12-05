@@ -433,6 +433,106 @@ class UpgradeV2Tests(unittest.TestCase):
             draft["metadata"]["estimated_budget"]["stay_vnd"],
         )
 
+    def test_verified_photos_dilinh_and_google_maps_sync_before_and_after_adapt(self):
+        headers = self.demo_headers()
+        # 1. Verified EN-DILINH stop & real local photo serving (zero Unsplash desert fallback!)
+        dilinh = self.client.get("/api/v1/places/EN-DILINH", headers=headers)
+        self.assertEqual(dilinh.status_code, 200)
+        dl_place = dilinh.json()["place"]
+        self.assertIn("99 Books", dl_place["name"])
+        self.assertIn("14 Hoàng Hoa Thám", dl_place["address"])
+        self.assertIn("/api/v1/places/photos/en-dilinh.jpg", dl_place["image_url"])
+
+        all_places = self.client.get("/api/v1/places?limit=120", headers=headers).json()["places"]
+        self.assertEqual(len(all_places), 87)
+        for p in all_places:
+            self.assertNotIn("unsplash.com", p["image_url"])
+            self.assertIn("/api/v1/places/photos/", p["image_url"])
+        # Photo route returns HTTP 200 JPEG without requiring auth header (for mobile <Image />)
+        photo_resp = self.client.get("/api/v1/places/photos/en-dilinh.jpg")
+        self.assertEqual(photo_resp.status_code, 200)
+        self.assertTrue(photo_resp.headers["content-type"].startswith("image/"))
+        self.assertGreater(len(photo_resp.content), 4000)
+
+        # 2. Verify non-zig-zag optimal geographic ordering eliminates A -> C -> B backtracking
+        import plan_v2
+        stay = {"place_id": "S", "lat": 11.940, "lng": 108.435, "name": "Stay"}
+        # Intentionally scrambled stops along an East-ward arc from stay
+        far = {"place_id": "FAR", "lat": 11.948, "lng": 108.498, "opening_hours": {"open": "07:00", "close": "18:00"}, "best_time_of_day": ["MORNING"]}
+        near = {"place_id": "NEAR", "lat": 11.941, "lng": 108.445, "opening_hours": {"open": "07:00", "close": "18:00"}, "best_time_of_day": ["MORNING"]}
+        mid = {"place_id": "MID", "lat": 11.944, "lng": 108.470, "opening_hours": {"open": "07:00", "close": "18:00"}, "best_time_of_day": ["MORNING"]}
+        ordered = plan_v2._order_places_nearest_neighbor(stay, [far, near, mid])
+        ids = [x["place_id"] for x in ordered]
+        self.assertIn(ids, (["NEAR", "MID", "FAR"], ["FAR", "MID", "NEAR"]))
+
+        # 3. Verify plan_v2 & tracking_api Google Maps URLs are 100% identical before & after ADAPT
+        gen = self.client.post(
+            "/api/v2/plans/generate",
+            headers=headers,
+            json={
+                "departure_date": "2026-12-18",
+                "return_date": "2026-12-20",
+                "departure_time": "05:30",
+                "interests": ["nature", "coffee", "food"],
+                "min_rest_minutes": 60,
+                "stay_place_id": "DL-STAY-002",
+            },
+        )
+        self.assertEqual(gen.status_code, 201, gen.text)
+        iid = gen.json()["draft_id"]
+        conf = self.client.post(f"/api/v2/plans/{iid}/confirm", headers=headers)
+        self.assertEqual(conf.status_code, 200)
+        enriched = conf.json()
+        itinerary = enriched["itinerary"]
+
+        with patch.object(ext, "fetch_osrm_route", side_effect=lambda wps, alternatives=False: {
+            "source": "ESTIMATED_FALLBACK",
+            "coordinates": [[lat, lng] for lat, lng in wps],
+            "distance_km": 22.0,
+            "duration_minutes": 40,
+            "alternatives": [],
+        }):
+            # Before ADAPT: timeline & live map Google Maps URLs match identically
+            m_before = self.client.get(f"/api/v2/tracking/{iid}/map-data?day_number=2", headers=headers).json()
+            self.assertEqual(m_before["google_maps_dir_url"], itinerary["days"][1]["google_maps_dir_url"])
+            # Real venue name encoded instead of raw lat,lng reverse-geocode
+            self.assertIn("Tri%E1%BB%87u+Vi%E1%BB%87t+V%C6%B0%C6%A1ng", m_before["google_maps_dir_url"])
+
+            # Run RAIN ADAPT on Day 2 & ACCEPT
+            prop_rain = self.client.post(
+                f"/api/v2/adapt/{iid}/quick-propose",
+                headers=headers,
+                json={"scenario": "RAIN", "day_number": 2, "base_version": itinerary["version"]},
+            ).json()
+            chosen_opt = prop_rain["options"][0]
+            dec_rain = self.client.post(
+                f"/api/v2/adapt/proposals/{prop_rain['proposal_id']}/decision",
+                headers=headers,
+                json={"decision": "ACCEPT", "option_id": chosen_opt["option_id"]},
+            ).json()
+            itinerary = dec_rain["itinerary"]
+            m_after_rain = self.client.get(f"/api/v2/tracking/{iid}/map-data?day_number=2", headers=headers).json()
+            self.assertEqual(m_after_rain["google_maps_dir_url"], itinerary["days"][1]["google_maps_dir_url"])
+            self.assertNotEqual(m_after_rain["google_maps_dir_url"], m_before["google_maps_dir_url"])
+            if chosen_opt.get("highlight_place"):
+                marker_pids = {m.get("place_id") for m in m_after_rain["markers"]}
+                self.assertIn(chosen_opt["highlight_place"]["place_id"], marker_pids)
+
+            # Run TRAFFIC_INCIDENT Mimosa Pass detour on Day 1 & ACCEPT -> Mimosa appears in map & Google Maps URL!
+            prop_detour = self.client.post(
+                f"/api/v2/adapt/{iid}/quick-propose",
+                headers=headers,
+                json={"scenario": "TRAFFIC_INCIDENT", "day_number": 1, "base_version": itinerary["version"]},
+            ).json()
+            dec_detour = self.client.post(
+                f"/api/v2/adapt/proposals/{prop_detour['proposal_id']}/decision",
+                headers=headers,
+                json={"decision": "ACCEPT", "option_id": prop_detour["options"][0]["option_id"]},
+            ).json()
+            m_detour = self.client.get(f"/api/v2/tracking/{iid}/map-data?day_number=1", headers=headers).json()
+            self.assertEqual(m_detour["google_maps_dir_url"], dec_detour["itinerary"]["days"][0]["google_maps_dir_url"])
+            self.assertIn("11.90800,108.47200", m_detour["google_maps_dir_url"])
+
 
 if __name__ == "__main__":
     unittest.main()

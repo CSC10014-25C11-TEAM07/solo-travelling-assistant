@@ -38,7 +38,7 @@
       "Đoạn hẻm vào dài ~150m hơi dốc khi trời mưa",
       "Giá thuộc phân khúc trung-cao cấp (1.1tr–1.5tr/đêm)"
     ],
-    "image_url": "https://images.unsplash.com/photo-1510798831971-661eb04b3739?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-stay-001.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 3.0,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=LengKeng+Da+Lat+Homestay%2C+57%2F4+Ho%C3%A0ng+Hoa+Th%C3%A1m%2C+Ph%C6%B0%E1%BB%9Dng+10%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -85,7 +85,7 @@
     "warnings": [
       "Nên nhắn đặt trước dịp cuối tuần"
     ],
-    "image_url": "https://images.unsplash.com/photo-1449158743715-0a90ebb6d2d8?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-stay-002.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 1.7,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Gi%C3%B3+Homestay+%C4%90%C3%A0+L%E1%BA%A1t%2C+91A+Tri%E1%BB%87u+Vi%E1%BB%87t+V%C6%B0%C6%A1ng%2C+Ph%C6%B0%E1%BB%9Dng+3%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -131,7 +131,7 @@
     "warnings": [
       "Cuối tuần thường hết phòng sớm, nên đặt trước 3–5 ngày"
     ],
-    "image_url": "https://images.unsplash.com/photo-1510798831971-661eb04b3739?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-stay-003.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 2.1,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=In+The+Pines+Da+Lat%2C+86+X%C3%B4+Vi%E1%BA%BFt+Ngh%E1%BB%87+T%C4%A9nh%2C+Ph%C6%B0%E1%BB%9Dng+8%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -178,7 +178,7 @@
     "warnings": [
       "Đoạn sân vào dốc nhẹ, nhớ giữ ga đều"
     ],
-    "image_url": "https://images.unsplash.com/photo-1449158743715-0a90ebb6d2d8?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-stay-004.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 2.2,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=The+Kupid+Hill+Homestay%2C+47+%C4%90%E1%BA%B7ng+Th%C3%A1i+Th%C3%A2n%2C+Ph%C6%B0%E1%BB%9Dng+3%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -225,7 +225,7 @@
     "warnings": [
       "Đoạn dốc vào homestay hơi gắt, tay lái yếu nên đi chậm bằng số thấp"
     ],
-    "image_url": "https://images.unsplash.com/photo-1510798831971-661eb04b3739?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-stay-005.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 3.0,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=%C4%90%E1%BB%A3i+M%E1%BB%99t+Ng%C6%B0%E1%BB%9Di+Homestay%2C+T%E1%BB%95+d%C3%A2n+ph%E1%BB%91+65%2C+Khu+v%E1%BB%B1c+%C4%90%C3%A8o+Prenn%2C+Ph%C6%B0%E1%BB%9Dng+3%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -271,7 +271,7 @@
     "warnings": [
       "Phòng gỗ cách âm vừa phải, nên chọn phòng đơn góc vườn"
     ],
-    "image_url": "https://images.unsplash.com/photo-1449158743715-0a90ebb6d2d8?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-stay-006.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 1.6,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=C%E1%BB%A7i+Homestay+%C4%90%C3%A0+L%E1%BA%A1t%2C+79+Tri%E1%BB%87u+Vi%E1%BB%87t+V%C6%B0%C6%A1ng%2C+Ph%C6%B0%E1%BB%9Dng+3%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -318,7 +318,7 @@
     "warnings": [
       "Phòng dorm dùng chung, nên mang nút tai nếu ngủ nhạy"
     ],
-    "image_url": "https://images.unsplash.com/photo-1555854877-bab0e564b8d5?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-stay-007.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 0.9,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Dalat+Note+Hostel%2C+33+B%C3%B9i+Th%E1%BB%8B+Xu%C3%A2n%2C+Ph%C6%B0%E1%BB%9Dng+2%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -365,7 +365,7 @@
     "warnings": [
       "Có nhiều bậc thang gỗ, nên mang balo gọn nhẹ thay vì vali lớn"
     ],
-    "image_url": "https://images.unsplash.com/photo-1449158743715-0a90ebb6d2d8?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-stay-008.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 2.1,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=C%C3%BA+Tr%C3%AAn+C%C3%A2y+Homestay%2C+37+%C4%90%E1%BA%B7ng+Th%C3%A1i+Th%C3%A2n%2C+Ph%C6%B0%E1%BB%9Dng+3%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -411,7 +411,7 @@
     "warnings": [
       "View phố chứ không phải view rừng thông"
     ],
-    "image_url": "https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-stay-009.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 1.2,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Dalat+Eco+Hotel%2C+C48%E2%80%93C49+KQH+Ho%C3%A0ng+V%C4%83n+Th%E1%BB%A5%2C+Ph%C6%B0%E1%BB%9Dng+4%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -457,7 +457,7 @@
     "warnings": [
       "Giá cao vào mùa hoa/cuối tuần (1.6tr–2.5tr/đêm)"
     ],
-    "image_url": "https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-stay-010.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 0.1,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=H%C3%B4tel+Colline+Dalat%2C+10+Phan+B%E1%BB%99i+Ch%C3%A2u%2C+Ph%C6%B0%E1%BB%9Dng+1%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -503,7 +503,7 @@
     "warnings": [
       "Cách trung tâm 7km, đường Hồ Tuyền Lâm tối khá vắng nên về trước 19:00"
     ],
-    "image_url": "https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-stay-011.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 5.3,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Terracotta+Hotel+%26+Resort+Tuy%E1%BB%81n+L%C3%A2m%2C+Ph%C3%A2n+khu+ch%E1%BB%A9c+n%C4%83ng+7.9%2C+KDL+H%E1%BB%93+Tuy%E1%BB%81n+L%C3%A2m%2C+Ph%C6%B0%E1%BB%9Dng+3%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -550,7 +550,7 @@
     "warnings": [
       "Giá cao (2.4tr–4tr+/đêm), cần đặt trước vào mùa cao điểm"
     ],
-    "image_url": "https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-stay-012.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 1.9,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Ana+Mandara+Villas+Dalat+Resort+%26+Spa%2C+%C4%90%C6%B0%E1%BB%9Dng+L%C3%AA+Lai%2C+Ph%C6%B0%E1%BB%9Dng+5%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -596,7 +596,7 @@
     "warnings": [
       "Ban ngày có khách tham quan bên ngoài khuôn viên"
     ],
-    "image_url": "https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-stay-013.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 1.1,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Crazy+House+Guest+House+%28Bi%E1%BB%87t+th%E1%BB%B1+H%E1%BA%B1ng+Nga%29%2C+03+Hu%E1%BB%B3nh+Th%C3%BAc+Kh%C3%A1ng%2C+Ph%C6%B0%E1%BB%9Dng+4%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -642,7 +642,7 @@
     "warnings": [
       "Nên chọn phòng tầng trên để yên tĩnh hơn"
     ],
-    "image_url": "https://images.unsplash.com/photo-1449158743715-0a90ebb6d2d8?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-stay-014.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 1.4,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Lalaland+Homestay+%C4%90%C3%A0+L%E1%BA%A1t%2C+10A+Tri%E1%BB%87u+Vi%E1%BB%87t+V%C6%B0%C6%A1ng%2C+Ph%C6%B0%E1%BB%9Dng+3%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -689,7 +689,7 @@
     "warnings": [
       "Cách trung tâm ~18km qua Đèo Tà Nung, không nên di chuyển trời tối"
     ],
-    "image_url": "https://images.unsplash.com/photo-1510798831971-661eb04b3739?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-stay-015.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 10.5,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=The+Wilder-nest+T%C3%A0+Nung%2C+Th%C3%B4n+1%2C+X%C3%A3+T%C3%A0+Nung%2C+TP.+%C4%90%C3%A0+L%E1%BA%A1t+%28Khu+v%E1%BB%B1c+%C4%90%C3%A8o+T%C3%A0+Nung%29",
@@ -736,7 +736,7 @@
     "warnings": [
       "Hẻm Hầm Đá khá dốc, giữ chắc tay lái và kiểm tra phanh"
     ],
-    "image_url": "https://images.unsplash.com/photo-1510798831971-661eb04b3739?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-stay-016.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 3.1,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=M%C3%A2y+Lang+Thang+Homestay%2C+7B+H%E1%BA%BBm+H%E1%BA%A7m+%C4%90%C3%A1%2C+Ho%C3%A0ng+Hoa+Th%C3%A1m%2C+Ph%C6%B0%E1%BB%9Dng+10%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -782,7 +782,7 @@
     "warnings": [
       "Hẻm Sào Nam cuối tuần hơi đông xe máy đậu ven đường"
     ],
-    "image_url": "https://images.unsplash.com/photo-1501339847302-ac426a4a7cbb?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-cf-001.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 4.5,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Ti%E1%BB%87m+C%C3%A0+Ph%C3%AA+T%C3%BAi+M%C6%A1+To%2C+H%E1%BA%BBm+31+S%C3%A0o+Nam%2C+Ph%C6%B0%E1%BB%9Dng+11%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -829,7 +829,7 @@
     "warnings": [
       "Sáng sớm 5h rất lạnh (12-14°C), nhớ mang găng tay và áo ấm"
     ],
-    "image_url": "https://images.unsplash.com/photo-1442512595331-e89e73853f31?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-cf-002.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 3.3,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Ti%E1%BB%87m+C%C3%A0+Ph%C3%AA+B%C3%ACnh+Minh+%C6%A0i%2C+89+Ho%C3%A0ng+Hoa+Th%C3%A1m%2C+Ph%C6%B0%E1%BB%9Dng+10%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -875,7 +875,7 @@
     "warnings": [
       "Nên đi buổi sáng sớm hoặc xế chiều để tránh nắng gắt"
     ],
-    "image_url": "https://images.unsplash.com/photo-1501339847302-ac426a4a7cbb?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-cf-003.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 2.5,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Horizon+Coffee+%C4%90%C3%A0+L%E1%BA%A1t%2C+31%2F6+%C4%90%C6%B0%E1%BB%9Dng+3%2F4%2C+Ph%C6%B0%E1%BB%9Dng+3%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -920,7 +920,7 @@
     "warnings": [
       "Đoạn hẻm nhỏ chỉ chạy xe máy, đi chậm đoạn dốc"
     ],
-    "image_url": "https://images.unsplash.com/photo-1554118811-1e0d58224f24?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-cf-004.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 3.9,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Cheo+Veooo+Cafe%2C+116+H%C3%B9ng+V%C6%B0%C6%A1ng%2C+Ph%C6%B0%E1%BB%9Dng+11%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -967,10 +967,10 @@
     "warnings": [
       "Bãi xe đông vào trưa cuối tuần"
     ],
-    "image_url": "https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/p006.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 1.6,
-    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=L%C3%A0+Vi%E1%BB%87t+Coffee+%C2%B7+Khu+rang+xay+trong+nh%C3%A0%2C+200+Nguy%E1%BB%85n+C%C3%B4ng+Tr%E1%BB%A9%2C+Ph%C6%B0%E1%BB%9Dng+8%2C+%C4%90%C3%A0+L%E1%BA%A1t",
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=L%C3%A0+Vi%E1%BB%87t+Coffee%2C+200+Nguy%E1%BB%85n+C%C3%B4ng+Tr%E1%BB%A9%2C+Ph%C6%B0%E1%BB%9Dng+8%2C+%C4%90%C3%A0+L%E1%BA%A1t",
     "website_url": null,
     "fanpage_url": null,
     "phone": null,
@@ -1013,7 +1013,7 @@
     "warnings": [
       "Đông khách chụp ảnh từ 9:30–11:00"
     ],
-    "image_url": "https://images.unsplash.com/photo-1554118811-1e0d58224f24?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/p010.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 1.9,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Still+Cafe+%C4%90%C3%A0+L%E1%BA%A1t%2C+59+Nguy%E1%BB%85n+Tr%C3%A3i%2C+Ph%C6%B0%E1%BB%9Dng+9%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -1060,7 +1060,7 @@
     "warnings": [
       "Đoạn đường 3/2 giờ cao điểm hơi đông"
     ],
-    "image_url": "https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/p011.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 0.3,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=An+Cafe+%C4%90%C3%A0+L%E1%BA%A1t%2C+63+Bis+%C4%90%C6%B0%E1%BB%9Dng+3%2F2%2C+Ph%C6%B0%E1%BB%9Dng+1%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -1105,7 +1105,7 @@
     "warnings": [
       "Không thích hợp khi trời mưa lớn hoặc cho tay lái quá yếu"
     ],
-    "image_url": "https://images.unsplash.com/photo-1501339847302-ac426a4a7cbb?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-cf-008.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 11.9,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Ti%E1%BB%87m+C%C3%A0+Ph%C3%AA+Trong+R%E1%BB%ABng%2C+Xu%C3%A2n+Tr%C6%B0%E1%BB%9Dng%2C+h%C6%B0%E1%BB%9Bng+%C4%90%E1%BB%93i+Ch%C3%A8+C%E1%BA%A7u+%C4%90%E1%BA%A5t%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -1151,7 +1151,7 @@
     "warnings": [
       "Buổi tối đường Huỳnh Tấn Phát có sương nhẹ"
     ],
-    "image_url": "https://images.unsplash.com/photo-1501339847302-ac426a4a7cbb?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-cf-009.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 4.7,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Ti%E1%BB%87m+C%C3%A0+Ph%C3%AA+L%E1%BB%9Di+C%E1%BB%A7a+Gi%C3%B3%2C+%C4%90%C6%B0%E1%BB%9Dng+Hu%E1%BB%B3nh+T%E1%BA%A5n+Ph%C3%A1t%2C+Ph%C6%B0%E1%BB%9Dng+11%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -1197,7 +1197,7 @@
     "warnings": [
       "Cách trung tâm 20km qua Đèo Tà Nung nhiều cua gắt, tránh đi lúc mưa hoặc sau 16:30"
     ],
-    "image_url": "https://images.unsplash.com/photo-1442512595331-e89e73853f31?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-cf-010.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 11.3,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=M%C3%AA+Linh+Coffee+Garden%2C+T%E1%BB%95+20+Th%C3%B4n+4%2C+X%C3%A3+T%C3%A0+Nung%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -1243,7 +1243,7 @@
     "warnings": [
       "Con dốc cuối vào quán hơi gắt, gửi xe trên đỉnh dốc rồi đi bộ xuống nếu chưa quen"
     ],
-    "image_url": "https://images.unsplash.com/photo-1554118811-1e0d58224f24?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-cf-011.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 2.8,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Cafe+%C4%90%E1%BB%A3i+M%E1%BB%99t+Ng%C6%B0%E1%BB%9Di%2C+Kh%E1%BB%9Fi+Ngh%C4%A9a+B%E1%BA%AFc+S%C6%A1n%2C+Ph%C6%B0%E1%BB%9Dng+10%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -1289,7 +1289,7 @@
     "warnings": [
       "Ngoài trời gió khá mạnh vào mùa cuối năm"
     ],
-    "image_url": "https://images.unsplash.com/photo-1501339847302-ac426a4a7cbb?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-cf-012.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 2.1,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Th%C3%B4ng+%C6%A0i+Coffee%2C+31%2F8+%C4%90%C6%B0%E1%BB%9Dng+3%2F4%2C+Ph%C6%B0%E1%BB%9Dng+3%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -1335,7 +1335,7 @@
     "warnings": [
       "Ít chỗ trú mưa kín"
     ],
-    "image_url": "https://images.unsplash.com/photo-1442512595331-e89e73853f31?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-cf-013.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 5.6,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Ti%E1%BB%87m+C%C3%A0+Ph%C3%AA+Ho%C3%A0ng+H%C3%B4n+Chi%E1%BB%81u%2C+D%E1%BB%91c+s%E1%BB%91+9%2C+Tr%E1%BA%A1i+M%C3%A1t%2C+Ph%C6%B0%E1%BB%9Dng+11%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -1382,7 +1382,7 @@
     "warnings": [
       "Cuối tuần có thể hơi đông bàn view cửa sổ"
     ],
-    "image_url": "https://images.unsplash.com/photo-1554118811-1e0d58224f24?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-cf-014.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 2.4,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Dalat+Mountain+View%2C+25+Ho%C3%A0ng+Hoa+Th%C3%A1m%2C+Ph%C6%B0%E1%BB%9Dng+10%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -1428,10 +1428,10 @@
     "warnings": [
       "Đóng cửa sớm lúc 17:30"
     ],
-    "image_url": "https://images.unsplash.com/photo-1501339847302-ac426a4a7cbb?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-cf-015.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 2.1,
-    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Kokoro+Cafe+%C2%B7+Khu+du+l%E1%BB%8Bch+L%C3%A1+Phong%2C+45+%C4%90%E1%BA%B7ng+Th%C3%A1i+Th%C3%A2n%2C+Ph%C6%B0%E1%BB%9Dng+3%2C+%C4%90%C3%A0+L%E1%BA%A1t",
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Kokoro+Cafe%2C+45+%C4%90%E1%BA%B7ng+Th%C3%A1i+Th%C3%A2n%2C+Ph%C6%B0%E1%BB%9Dng+3%2C+%C4%90%C3%A0+L%E1%BA%A1t",
     "website_url": null,
     "fanpage_url": null,
     "phone": null,
@@ -1475,7 +1475,7 @@
     "warnings": [
       "Quán nhỏ xinh nên cuối tuần nên tránh giờ 10h sáng"
     ],
-    "image_url": "https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-cf-016.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 2.0,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=G%E1%BA%A5u+Coffee+%26+Bakery%2C+02+Tr%E1%BA%A7n+Quang+Di%E1%BB%87u%2C+Ph%C6%B0%E1%BB%9Dng+10%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -1522,7 +1522,7 @@
     "warnings": [
       "Chỗ đậu xe máy ngay mặt tiền hơi nhỏ"
     ],
-    "image_url": "https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-cf-017.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 0.4,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Bicycle+Up+Cafe%2C+82+Tr%C6%B0%C6%A1ng+C%C3%B4ng+%C4%90%E1%BB%8Bnh%2C+Ph%C6%B0%E1%BB%9Dng+1%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -1568,7 +1568,7 @@
     "warnings": [
       "Buổi chiều gió lạnh, nên mang áo khoác mỏng"
     ],
-    "image_url": "https://images.unsplash.com/photo-1554118811-1e0d58224f24?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-cf-018.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 1.7,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Ti%E1%BB%87m+C%C3%A0+Ph%C3%AA+Ph%C3%ADa+Ch%C3%A2n+%C4%90%E1%BB%93i%2C+15+%C4%90%E1%BB%91ng+%C4%90a%2C+Ph%C6%B0%E1%BB%9Dng+3%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -1614,7 +1614,7 @@
     "warnings": [
       "Cách trung tâm 23km, sáng sớm có sương mù cần bật đèn chiếu gần"
     ],
-    "image_url": "https://images.unsplash.com/photo-1442512595331-e89e73853f31?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-cf-019.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 15.2,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=C%E1%BA%A7u+%C4%90%E1%BA%A5t+Panorama+Cafe%2C+%C4%90%E1%BB%93i+Ch%C3%A8+C%E1%BA%A7u+%C4%90%E1%BA%A5t%2C+X%C3%A3+Xu%C3%A2n+Tr%C6%B0%E1%BB%9Dng%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -1660,7 +1660,7 @@
     "warnings": [
       "Đường Trại Mát giờ tan tầm có xe tải chở rau, chạy gọn lề phải"
     ],
-    "image_url": "https://images.unsplash.com/photo-1501339847302-ac426a4a7cbb?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-cf-020.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 6.3,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Ti%E1%BB%87m+C%C3%A0+Ph%C3%AA+Eo+Gi%C3%B3%2C+%C4%90%C6%B0%E1%BB%9Dng+T%E1%BB%B1+Ph%C6%B0%E1%BB%9Bc%2C+Tr%E1%BA%A1i+M%C3%A1t%2C+Ph%C6%B0%E1%BB%9Dng+11%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -1705,7 +1705,7 @@
     "warnings": [
       "Giờ cao điểm 8:00–9:30 phải chờ 10–15 phút"
     ],
-    "image_url": "https://images.unsplash.com/photo-1582878826629-29b7ad1cdc43?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-fd-001.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 1.3,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=B%C3%A1nh+C%C4%83n+L%E1%BB%87+%C4%90%C3%A0+L%E1%BA%A1t%2C+27%2F44+Yersin%2C+Ph%C6%B0%E1%BB%9Dng+10%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -1750,7 +1750,7 @@
     "warnings": [
       "Gửi xe máy theo hướng dẫn của quán vì đường Tăng Bạt Hổ khá hẹp"
     ],
-    "image_url": "https://images.unsplash.com/photo-1582878826629-29b7ad1cdc43?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-fd-002.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 0.3,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=B%C3%A1nh+%C6%AF%E1%BB%9Bt+L%C3%B2ng+G%C3%A0+Trang%2C+15F+T%C4%83ng+B%E1%BA%A1t+H%E1%BB%95%2C+Ph%C6%B0%E1%BB%9Dng+1%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -1793,7 +1793,7 @@
     "warnings": [
       "Hết sớm vào khoảng trưa cuối tuần"
     ],
-    "image_url": "https://images.unsplash.com/photo-1582878826629-29b7ad1cdc43?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-fd-003.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 1.0,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=B%C3%A1nh+M%C3%AC+X%C3%ADu+M%E1%BA%A1i+B%C3%A9+Linh%2C+37+Ho%C3%A0ng+Di%E1%BB%87u%2C+Ph%C6%B0%E1%BB%9Dng+5%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -1837,7 +1837,7 @@
     "warnings": [
       "Đông khách buổi sáng"
     ],
-    "image_url": "https://images.unsplash.com/photo-1582878826629-29b7ad1cdc43?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-fd-004.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 0.3,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Ph%E1%BB%9F+Hi%E1%BA%BFu+%C4%90%C3%A0+L%E1%BA%A1t%2C+23+T%C4%83ng+B%E1%BA%A1t+H%E1%BB%95%2C+Ph%C6%B0%E1%BB%9Dng+1%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -1882,7 +1882,7 @@
     "warnings": [
       "Đông khách từ 18:00–19:30, nên đi sớm lúc 17:30"
     ],
-    "image_url": "https://images.unsplash.com/photo-1547592180-85f173990554?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-fd-005.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 1.6,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=L%E1%BA%A9u+G%C3%A0+L%C3%A1+%C3%89+Tao+Ng%E1%BB%99%2C+5+%C4%90%C6%B0%E1%BB%9Dng+3%2F4%2C+Ph%C6%B0%E1%BB%9Dng+3%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -1927,7 +1927,7 @@
     "warnings": [
       "Hẻm nhỏ nhiều quán tên gần giống, chú ý đúng địa chỉ 1/29 Hoàng Diệu"
     ],
-    "image_url": "https://images.unsplash.com/photo-1547592180-85f173990554?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-fd-006.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 1.1,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=L%E1%BA%A9u+B%C3%B2+Ba+Toa+Qu%C3%A1n+G%E1%BB%97%2C+1%2F29+Ho%C3%A0ng+Di%E1%BB%87u%2C+Ph%C6%B0%E1%BB%9Dng+5%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -1971,7 +1971,7 @@
     "warnings": [
       "Áo khoác có thể ám mùi khói nướng nhẹ"
     ],
-    "image_url": "https://images.unsplash.com/photo-1555939594-58d7cb561ad1?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-fd-007.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 1.0,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=N%C6%B0%E1%BB%9Bng+Ng%C3%B3i+Cu+%C4%90%E1%BB%A9c%2C+6A+Nguy%E1%BB%85n+L%C6%B0%C6%A1ng+B%E1%BA%B1ng%2C+Ph%C6%B0%E1%BB%9Dng+2%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -2015,7 +2015,7 @@
     "warnings": [
       "Gọi phần nhỏ nếu đi một mình"
     ],
-    "image_url": "https://images.unsplash.com/photo-1582878826629-29b7ad1cdc43?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/p007.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 1.5,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=C%C6%A1m+Ni%C3%AAu+H%C6%B0%C6%A1ng+Vi%E1%BB%87t%2C+41+S%C6%B0%C6%A1ng+Nguy%E1%BB%87t+%C3%81nh%2C+Ph%C6%B0%E1%BB%9Dng+9%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -2059,7 +2059,7 @@
     "warnings": [
       "Giờ trưa 12:00–13:00 khá đông khách đoàn"
     ],
-    "image_url": "https://images.unsplash.com/photo-1582878826629-29b7ad1cdc43?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-fd-009.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 0.7,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=C%C6%A1m+Ni%C3%AAu+Nh%C6%B0+Ng%E1%BB%8Dc%2C+1%2F18+H%E1%BB%93+T%C3%B9ng+M%E1%BA%ADu%2C+Ph%C6%B0%E1%BB%9Dng+3%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -2104,10 +2104,10 @@
     "warnings": [
       "Rất đông cuối tuần, cẩn thận giữ tư trang và điện thoại"
     ],
-    "image_url": "https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-fd-010.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 0.0,
-    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Ch%E1%BB%A3+%C4%90%C3%AAm+%C4%90%C3%A0+L%E1%BA%A1t+%C2%B7+Khu+%E1%BA%A8m+Th%E1%BB%B1c%2C+%C4%90%C6%B0%E1%BB%9Dng+Nguy%E1%BB%85n+Th%E1%BB%8B+Minh+Khai%2C+Ph%C6%B0%E1%BB%9Dng+1%2C+%C4%90%C3%A0+L%E1%BA%A1t",
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Ch%E1%BB%A3+%C4%90%C3%AAm+%C4%90%C3%A0+L%E1%BA%A1t%2C+%C4%90%C6%B0%E1%BB%9Dng+Nguy%E1%BB%85n+Th%E1%BB%8B+Minh+Khai%2C+Ph%C6%B0%E1%BB%9Dng+1%2C+%C4%90%C3%A0+L%E1%BA%A1t",
     "website_url": null,
     "fanpage_url": null,
     "phone": null,
@@ -2149,7 +2149,7 @@
     "warnings": [
       "Chờ hơi lâu một chút vào chiều thứ 7"
     ],
-    "image_url": "https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-fd-011.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 0.9,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=B%C3%A1nh+Tr%C3%A1ng+N%C6%B0%E1%BB%9Bng+D%C3%AC+%C4%90inh%2C+26+Ho%C3%A0ng+Di%E1%BB%87u%2C+Ph%C6%B0%E1%BB%9Dng+5%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -2194,7 +2194,7 @@
     "warnings": [
       "Đường Nguyễn Văn Trỗi khá dốc nhẹ và đông xe"
     ],
-    "image_url": "https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-fd-012.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 0.4,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Kem+B%C6%A1+Thanh+Th%E1%BA%A3o%2C+76+Nguy%E1%BB%85n+V%C4%83n+Tr%E1%BB%97i%2C+Ph%C6%B0%E1%BB%9Dng+2%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -2238,7 +2238,7 @@
     "warnings": [
       "Chỉ mở từ 17:00 tối"
     ],
-    "image_url": "https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-fd-013.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 0.4,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=S%E1%BB%AFa+%C4%90%E1%BA%ADu+N%C3%A0nh+Dung+B%C3%A9o%2C+2%2F2+Nguy%E1%BB%85n+V%C4%83n+C%E1%BB%AB%2C+Ph%C6%B0%E1%BB%9Dng+1%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -2282,7 +2282,7 @@
     "warnings": [
       "Đường Phan Đình Phùng đôi lúc đông giờ tan tầm"
     ],
-    "image_url": "https://images.unsplash.com/photo-1582878826629-29b7ad1cdc43?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-fd-014.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 0.9,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=B%C3%A1nh+B%C3%A8o+S%E1%BB%91+4+B%C3%A0+H%C6%B0%E1%BB%9Dng%2C+402+Phan+%C4%90%C3%ACnh+Ph%C3%B9ng%2C+Ph%C6%B0%E1%BB%9Dng+2%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -2325,7 +2325,7 @@
     "warnings": [
       "Có nhiều chi nhánh nhái, chọn đúng 328 Phan Đình Phùng"
     ],
-    "image_url": "https://images.unsplash.com/photo-1555939594-58d7cb561ad1?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-fd-015.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 0.8,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Nem+N%C6%B0%E1%BB%9Bng+B%C3%A0+H%C3%B9ng%2C+328+Phan+%C4%90%C3%ACnh+Ph%C3%B9ng%2C+Ph%C6%B0%E1%BB%9Dng+2%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -2370,7 +2370,7 @@
     "warnings": [
       "Nên tránh khung giờ 18:30 cuối tuần để không phải đợi bàn"
     ],
-    "image_url": "https://images.unsplash.com/photo-1555939594-58d7cb561ad1?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-fd-016.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 1.9,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Ti%E1%BB%87m+G%C3%A0+TukTuk+%C4%90%C3%A0+L%E1%BA%A1t%2C+45+Tr%E1%BA%A7n+Kh%C3%A1nh+D%C6%B0%2C+Ph%C6%B0%E1%BB%9Dng+8%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -2414,7 +2414,7 @@
     "warnings": [
       "Đóng cửa lúc 17:00"
     ],
-    "image_url": "https://images.unsplash.com/photo-1582878826629-29b7ad1cdc43?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-fd-017.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 1.8,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=B%C3%BAn+B%C3%B2+Hu%E1%BA%BF+C%C3%B4ng%2C+1%2F1B+Ph%C3%B9+%C4%90%E1%BB%95ng+Thi%C3%AAn+V%C6%B0%C6%A1ng%2C+Ph%C6%B0%E1%BB%9Dng+8%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -2458,7 +2458,7 @@
     "warnings": [
       "Rất đông vào buổi tối thứ 6–7"
     ],
-    "image_url": "https://images.unsplash.com/photo-1547592180-85f173990554?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-fd-018.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 1.0,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Qu%C3%A1n+%E1%BB%90c+Nh%E1%BB%93i+Th%E1%BB%8Bt+33%2C+33+Hai+B%C3%A0+Tr%C6%B0ng%2C+Ph%C6%B0%E1%BB%9Dng+6%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -2503,7 +2503,7 @@
     "warnings": [
       "Đóng cửa bán vé lúc 17:00"
     ],
-    "image_url": "https://images.unsplash.com/photo-1528127269322-539801943592?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/p001.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 1.9,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Ga+%C4%90%C3%A0+L%E1%BA%A1t%2C+01+Quang+Trung%2C+Ph%C6%B0%E1%BB%9Dng+9%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -2549,10 +2549,10 @@
     "warnings": [
       "Không có mái che dọc bờ hồ khi mưa to"
     ],
-    "image_url": "https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/p003.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 0.9,
-    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=H%E1%BB%93+Xu%C3%A2n+H%C6%B0%C6%A1ng+%C2%B7+Qu%E1%BA%A3ng+tr%C6%B0%E1%BB%9Dng+L%C3%A2m+Vi%C3%AAn%2C+Tr%E1%BA%A7n+Qu%E1%BB%91c+To%E1%BA%A3n%2C+Ph%C6%B0%E1%BB%9Dng+1%2C+%C4%90%C3%A0+L%E1%BA%A1t",
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=H%E1%BB%93+Xu%C3%A2n+H%C6%B0%C6%A1ng%2C+Tr%E1%BA%A7n+Qu%E1%BB%91c+To%E1%BA%A3n%2C+Ph%C6%B0%E1%BB%9Dng+1%2C+%C4%90%C3%A0+L%E1%BA%A1t",
     "website_url": null,
     "fanpage_url": null,
     "phone": null,
@@ -2593,7 +2593,7 @@
     "warnings": [
       "Nghỉ trưa từ 11:30–13:30"
     ],
-    "image_url": "https://images.unsplash.com/photo-1528127269322-539801943592?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/p005.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 2.5,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=B%E1%BA%A3o+t%C3%A0ng+L%C3%A2m+%C4%90%E1%BB%93ng%2C+04+H%C3%B9ng+V%C6%B0%C6%A1ng%2C+Ph%C6%B0%E1%BB%9Dng+10%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -2638,7 +2638,7 @@
     "warnings": [
       "Nghỉ trưa ngắn 11:00–13:00 vào một số ngày"
     ],
-    "image_url": "https://images.unsplash.com/photo-1528127269322-539801943592?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/p008.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 1.6,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Dinh+III+B%E1%BA%A3o+%C4%90%E1%BA%A1i%2C+01+Tri%E1%BB%87u+Vi%E1%BB%87t+V%C6%B0%C6%A1ng%2C+Ph%C6%B0%E1%BB%9Dng+4%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -2683,7 +2683,7 @@
     "warnings": [
       "Cầu thang trên cao có thể trơn nếu trời mưa"
     ],
-    "image_url": "https://images.unsplash.com/photo-1528127269322-539801943592?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/p009.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 1.1,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Bi%E1%BB%87t+th%E1%BB%B1+H%E1%BA%B1ng+Nga+%E2%80%94+Crazy+House%2C+03+Hu%E1%BB%B3nh+Th%C3%BAc+Kh%C3%A1ng%2C+Ph%C6%B0%E1%BB%9Dng+4%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -2729,7 +2729,7 @@
     "warnings": [
       "Giữ trật tự trong khu vực nội viện"
     ],
-    "image_url": "https://images.unsplash.com/photo-1448375240586-882707db888b?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/p002.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 4.3,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Thi%E1%BB%81n+vi%E1%BB%87n+Tr%C3%BAc+L%C3%A2m%2C+%C4%90%C6%B0%E1%BB%9Dng+Tr%C3%BAc+L%C3%A2m+Y%C3%AAn+T%E1%BB%AD%2C+Ph%C6%B0%E1%BB%9Dng+3%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -2774,7 +2774,7 @@
     "warnings": [
       "Hoạt động ngoài trời, tránh đi lúc mưa lớn"
     ],
-    "image_url": "https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/p004.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 1.5,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=V%C6%B0%E1%BB%9Dn+Hoa+Th%C3%A0nh+Ph%E1%BB%91+%C4%90%C3%A0+L%E1%BA%A1t%2C+02+Tr%E1%BA%A7n+Nh%C3%A2n+T%C3%B4ng%2C+Ph%C6%B0%E1%BB%9Dng+8%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -2819,7 +2819,7 @@
     "warnings": [
       "Đường QL20B hướng Cầu Đất có vài đoạn cua và sương mù sáng sớm"
     ],
-    "image_url": "https://images.unsplash.com/photo-1500382017468-9049fed747ef?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-sg-008.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 14.8,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=%C4%90%E1%BB%93i+Ch%C3%A8+C%E1%BA%A7u+%C4%90%E1%BA%A5t%2C+Th%C3%B4n+C%E1%BA%A7u+%C4%90%E1%BA%A5t%2C+X%C3%A3+Xu%C3%A2n+Tr%C6%B0%E1%BB%9Dng%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -2864,7 +2864,7 @@
     "warnings": [
       "Giữ yên lặng trong giờ lễ"
     ],
-    "image_url": "https://images.unsplash.com/photo-1528127269322-539801943592?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-sg-009.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 0.6,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Nh%C3%A0+th%E1%BB%9D+Ch%C3%ADnh+T%C3%B2a+%C4%90%C3%A0+L%E1%BA%A1t+%28Nh%C3%A0+th%E1%BB%9D+Con+G%C3%A0%29%2C+15+Tr%E1%BA%A7n+Ph%C3%BA%2C+Ph%C6%B0%E1%BB%9Dng+3%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -2909,7 +2909,7 @@
     "warnings": [
       "Tôn trọng không gian tôn giáo, không quay chụp ồn ào"
     ],
-    "image_url": "https://images.unsplash.com/photo-1528127269322-539801943592?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-sg-010.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 1.2,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Nh%C3%A0+th%E1%BB%9D+Domaine+de+Marie%2C+01+Ng%C3%B4+Quy%E1%BB%81n%2C+Ph%C6%B0%E1%BB%9Dng+6%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -2955,10 +2955,10 @@
     "warnings": [
       "Đường ven hồ ít đèn đường, nhớ quay ra trung tâm trước 17:30"
     ],
-    "image_url": "https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-sg-011.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 5.0,
-    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=H%E1%BB%93+Tuy%E1%BB%81n+L%C3%A2m+%C2%B7+Cung+%C4%91%C6%B0%E1%BB%9Dng+ven+h%E1%BB%93%2C+KDL+Qu%E1%BB%91c+gia+H%E1%BB%93+Tuy%E1%BB%81n+L%C3%A2m%2C+Ph%C6%B0%E1%BB%9Dng+4%2C+%C4%90%C3%A0+L%E1%BA%A1t",
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=H%E1%BB%93+Tuy%E1%BB%81n+L%C3%A2m%2C+KDL+Qu%E1%BB%91c+gia+H%E1%BB%93+Tuy%E1%BB%81n+L%C3%A2m%2C+Ph%C6%B0%E1%BB%9Dng+4%2C+%C4%90%C3%A0+L%E1%BA%A1t",
     "website_url": null,
     "fanpage_url": null,
     "phone": null,
@@ -3000,10 +3000,10 @@
     "warnings": [
       "Không chạy máng trượt nếu mưa lớn; chú ý sang đường cẩn thận trên Đèo Prenn"
     ],
-    "image_url": "https://images.unsplash.com/photo-1432405972618-c60b0225b8f9?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-sg-012.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 4.7,
-    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Th%C3%A1c+Datanla+%C2%B7+M%C3%A1ng+tr%C6%B0%E1%BB%A3t+xuy%C3%AAn+r%E1%BB%ABng%2C+QL20+%C4%90%C3%A8o+Prenn%2C+Ph%C6%B0%E1%BB%9Dng+3%2C+%C4%90%C3%A0+L%E1%BA%A1t",
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Th%C3%A1c+Datanla%2C+QL20+%C4%90%C3%A8o+Prenn%2C+Ph%C6%B0%E1%BB%9Dng+3%2C+%C4%90%C3%A0+L%E1%BA%A1t",
     "website_url": null,
     "fanpage_url": null,
     "phone": null,
@@ -3045,7 +3045,7 @@
     "warnings": [
       "Đoạn quốc lộ Trại Mát có nhiều xe khách"
     ],
-    "image_url": "https://images.unsplash.com/photo-1528127269322-539801943592?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-sg-013.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 6.8,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Ch%C3%B9a+Linh+Ph%C6%B0%E1%BB%9Bc+%28Ch%C3%B9a+Ve+Chai%29%2C+120+T%E1%BB%B1+Ph%C6%B0%E1%BB%9Bc%2C+Tr%E1%BA%A1i+M%C3%A1t%2C+Ph%C6%B0%E1%BB%9Dng+11%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -3090,7 +3090,7 @@
     "warnings": [
       "Đường đất rất trơn sau mưa, tuyệt đối không leo đồi một mình lúc trời tối mịt"
     ],
-    "image_url": "https://images.unsplash.com/photo-1448375240586-882707db888b?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-sg-014.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 5.2,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=%C4%90%E1%BB%93i+Thi%C3%AAn+Ph%C3%BAc+%C4%90%E1%BB%A9c%2C+Ph%C6%B0%E1%BB%9Dng+7%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -3135,7 +3135,7 @@
     "warnings": [
       "Giá vé khá cao so với mặt bằng, nên dành ít nhất 2 tiếng"
     ],
-    "image_url": "https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-sg-015.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 4.2,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Thung+L%C5%A9ng+T%C3%ACnh+Y%C3%AAu%2C+07+Mai+Anh+%C4%90%C3%A0o%2C+Ph%C6%B0%E1%BB%9Dng+8%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -3181,7 +3181,7 @@
     "warnings": [
       "Đoạn cuối đường vào nhiều cua uốn lượn, chú ý tốc độ"
     ],
-    "image_url": "https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-sg-016.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 7.0,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=%C4%90%C6%B0%E1%BB%9Dng+H%E1%BA%A7m+%C4%90i%C3%AAu+Kh%E1%BA%AFc+%28%C4%90%C6%B0%E1%BB%9Dng+H%E1%BA%A7m+%C4%90%E1%BA%A5t+S%C3%A9t%29%2C+KDL+H%E1%BB%93+Tuy%E1%BB%81n+L%C3%A2m%2C+Ph%C6%B0%E1%BB%9Dng+4%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -3226,7 +3226,7 @@
     "warnings": [
       "Đóng cửa lúc 17:00"
     ],
-    "image_url": "https://images.unsplash.com/photo-1500382017468-9049fed747ef?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-sg-017.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 3.5,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=L%C3%A0ng+Hoa+V%E1%BA%A1n+Th%C3%A0nh%2C+40+V%E1%BA%A1n+Th%C3%A0nh%2C+Ph%C6%B0%E1%BB%9Dng+5%2C+%C4%90%C3%A0+L%E1%BA%A1t",
@@ -3271,7 +3271,7 @@
     "warnings": [
       "Cần rẽ vào từ QL20 ~7km, tính kỹ giờ để không về tối"
     ],
-    "image_url": "https://images.unsplash.com/photo-1432405972618-c60b0225b8f9?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/dl-sg-018.jpg",
     "km_from_hcmc": 255,
     "dist_to_center_km": null,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Th%C3%A1c+Pongour+%28Nam+Thi%C3%AAn+%C4%90%E1%BB%87+Nh%E1%BA%A5t+Th%C3%A1c%29%2C+X%C3%A3+T%C3%A2n+H%E1%BB%99i%2C+Huy%E1%BB%87n+%C4%90%E1%BB%A9c+Tr%E1%BB%8Dng%2C+L%C3%A2m+%C4%90%E1%BB%93ng",
@@ -3313,10 +3313,10 @@
     "warnings": [
       "Nên xuất phát trước 06:00 để tránh kẹt xe cửa ngõ Thủ Đức / Biên Hòa"
     ],
-    "image_url": "https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/saigon-paris.jpg",
     "km_from_hcmc": 0,
     "dist_to_center_km": null,
-    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=B%C6%B0u+%C4%91i%E1%BB%87n+Trung+t%C3%A2m+TP.HCM+%C2%B7+C%C3%B4ng+tr%C6%B0%E1%BB%9Dng+C%C3%B4ng+x%C3%A3+Paris%2C+02+C%C3%B4ng+x%C3%A3+Paris%2C+Qu%E1%BA%ADn+1%2C+TP.+H%E1%BB%93+Ch%C3%AD+Minh",
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=B%C6%B0u+%C4%91i%E1%BB%87n+Trung+t%C3%A2m+TP.HCM%2C+02+C%C3%B4ng+x%C3%A3+Paris%2C+Qu%E1%BA%ADn+1%2C+TP.+H%E1%BB%93+Ch%C3%AD+Minh",
     "website_url": null,
     "fanpage_url": null,
     "phone": null,
@@ -3324,7 +3324,7 @@
   },
   {
     "place_id": "CTHAO-LANGA",
-    "name": "Trạm dừng Cảnh Thảo Nguyên · La Ngà",
+    "name": "Trạm dừng chân Cảnh Thảo Nguyên · La Ngà",
     "category": "EN_ROUTE_REST",
     "area": "EN_ROUTE",
     "address": "Quốc lộ 20, Xã La Ngà, Định Quán, Đồng Nai",
@@ -3358,10 +3358,10 @@
     "warnings": [
       "Chú ý xe khách ra vào trạm trên QL20"
     ],
-    "image_url": "https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/cthao-langa.jpg",
     "km_from_hcmc": 105,
     "dist_to_center_km": null,
-    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Tr%E1%BA%A1m+d%E1%BB%ABng+C%E1%BA%A3nh+Th%E1%BA%A3o+Nguy%C3%AAn+%C2%B7+La+Ng%C3%A0%2C+Qu%E1%BB%91c+l%E1%BB%99+20%2C+X%C3%A3+La+Ng%C3%A0%2C+%C4%90%E1%BB%8Bnh+Qu%C3%A1n%2C+%C4%90%E1%BB%93ng+Nai",
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Tr%E1%BA%A1m+d%E1%BB%ABng+ch%C3%A2n+C%E1%BA%A3nh+Th%E1%BA%A3o+Nguy%C3%AAn%2C+La+Ng%C3%A0%2C+%C4%90%E1%BB%8Bnh+Qu%C3%A1n%2C+%C4%90%E1%BB%93ng+Nai",
     "website_url": null,
     "fanpage_url": null,
     "phone": null,
@@ -3369,10 +3369,10 @@
   },
   {
     "place_id": "EN-MADAGUI",
-    "name": "Trạm dừng Chân Đèo · Khu vực Madagui",
+    "name": "Trạm dừng chân Madagui · Chân Đèo Bảo Lộc",
     "category": "EN_ROUTE_REST",
     "area": "EN_ROUTE",
-    "address": "QL20, Thị trấn Madagui, Đạ Huoai, Lâm Đồng",
+    "address": "Km 152 Quốc lộ 20, Thị trấn Madagui, Đạ Huoai, Lâm Đồng",
     "lat": 11.3914,
     "lng": 107.5621,
     "environment": "INDOOR",
@@ -3403,10 +3403,10 @@
     "warnings": [
       "Từ đây trở lên thời tiết hay đổi mưa bất ngờ ở khu vực đèo"
     ],
-    "image_url": "https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/en-madagui.jpg",
     "km_from_hcmc": 152,
     "dist_to_center_km": null,
-    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Tr%E1%BA%A1m+d%E1%BB%ABng+Ch%C3%A2n+%C4%90%C3%A8o+%C2%B7+Khu+v%E1%BB%B1c+Madagui%2C+QL20%2C+Th%E1%BB%8B+tr%E1%BA%A5n+Madagui%2C+%C4%90%E1%BA%A1+Huoai%2C+L%C3%A2m+%C4%90%E1%BB%93ng",
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Khu+du+l%E1%BB%8Bch+R%E1%BB%ABng+Madagui%2C+%C4%90%E1%BA%A1+Huoai%2C+L%C3%A2m+%C4%90%E1%BB%93ng",
     "website_url": null,
     "fanpage_url": null,
     "phone": null,
@@ -3447,10 +3447,10 @@
     "warnings": [
       "Tránh dừng lại khi trời sương mù dày hoặc sắp tối"
     ],
-    "image_url": "https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/en-deobl.jpg",
     "km_from_hcmc": 172,
     "dist_to_center_km": null,
-    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=%C4%90i%E1%BB%83m+D%E1%BB%ABng+T%C6%B0%E1%BB%A3ng+%C4%90%E1%BB%A9c+M%E1%BA%B9+%C2%B7+%C4%90%C3%A8o+B%E1%BA%A3o+L%E1%BB%99c%2C+Km+104+QL20%2C+%C4%90%C3%A8o+B%E1%BA%A3o+L%E1%BB%99c%2C+L%C3%A2m+%C4%90%E1%BB%93ng",
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=T%C6%B0%E1%BB%A3ng+%C4%90%E1%BB%A9c+M%E1%BA%B9+%C4%90%C3%A8o+B%E1%BA%A3o+L%E1%BB%99c%2C+L%C3%A2m+%C4%90%E1%BB%93ng",
     "website_url": null,
     "fanpage_url": null,
     "phone": null,
@@ -3458,10 +3458,10 @@
   },
   {
     "place_id": "BAOLOC-294A",
-    "name": "Trạm dừng Tâm Châu · TP. Bảo Lộc",
+    "name": "Nhà hàng & Trạm dừng Tâm Châu · Bảo Lộc",
     "category": "EN_ROUTE_REST",
     "area": "EN_ROUTE",
-    "address": "294A Trần Phú, TP. Bảo Lộc, Lâm Đồng",
+    "address": "294A Trần Phú, Phường 1, TP. Bảo Lộc, Lâm Đồng",
     "lat": 11.5406,
     "lng": 107.8124,
     "environment": "INDOOR",
@@ -3492,10 +3492,10 @@
     "warnings": [
       "Buổi trưa 11:30–13:00 khá đông xe du lịch"
     ],
-    "image_url": "https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/baoloc-294a.jpg",
     "km_from_hcmc": 188,
     "dist_to_center_km": null,
-    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Tr%E1%BA%A1m+d%E1%BB%ABng+T%C3%A2m+Ch%C3%A2u+%C2%B7+TP.+B%E1%BA%A3o+L%E1%BB%99c%2C+294A+Tr%E1%BA%A7n+Ph%C3%BA%2C+TP.+B%E1%BA%A3o+L%E1%BB%99c%2C+L%C3%A2m+%C4%90%E1%BB%93ng",
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Nh%C3%A0+h%C3%A0ng+T%C3%A2m+Ch%C3%A2u%2C+294A+Tr%E1%BA%A7n+Ph%C3%BA%2C+B%E1%BA%A3o+L%E1%BB%99c%2C+L%C3%A2m+%C4%90%E1%BB%93ng",
     "website_url": null,
     "fanpage_url": null,
     "phone": null,
@@ -3503,54 +3503,56 @@
   },
   {
     "place_id": "EN-DILINH",
-    "name": "Trạm dừng Trà Cà Phê Di Linh",
+    "name": "99 Books & Café · Di Linh",
     "category": "EN_ROUTE_REST",
     "area": "EN_ROUTE",
-    "address": "QL20, Thị trấn Di Linh, Lâm Đồng",
-    "lat": 11.5842,
-    "lng": 108.0725,
+    "address": "14 Hoàng Hoa Thám, Thị trấn Di Linh, Lâm Đồng",
+    "lat": 11.5818,
+    "lng": 108.0754,
     "environment": "INDOOR",
     "road_difficulty": "EASY",
     "solo_friendly": true,
     "parking_safe": true,
-    "rating": 4.4,
+    "rating": 4.7,
     "price_min_vnd": 25000,
     "price_max_vnd": 60000,
     "interests": [
-      "coffee"
+      "coffee",
+      "chill"
     ],
     "best_time_of_day": [
       "MORNING",
-      "AFTERNOON"
+      "AFTERNOON",
+      "EVENING"
     ],
-    "visit_duration_minutes": 20,
+    "visit_duration_minutes": 25,
     "opening_hours": {
-      "open": "06:00",
-      "close": "21:00"
+      "open": "06:30",
+      "close": "22:00"
     },
     "social_highlights": [
-      "Điểm dừng giữa cao nguyên Di Linh thoáng đãng, không khí bắt đầu se lạnh",
-      "Tiện trú mưa rào cao nguyên và uống trà nóng"
+      "Tiệm cà phê sách nổi tiếng ngay trung tâm Di Linh, không gian yên tĩnh và ấm cúng",
+      "Tiện dừng nghỉ giữa cao nguyên, trú mưa rào và thưởng thức cà phê rang xay nóng"
     ],
-    "solo_tips": "Dừng nhanh 15 phút nếu chạy xe ga hoặc bắt đầu thấy mỏi vai lưng.",
+    "solo_tips": "Chỉ cách trục QL20 vài trăm mét; dừng 15–25 phút hồi sức vai lưng trước chặng Đức Trọng – Đèo Prenn.",
     "warnings": [
       "Đoạn Di Linh – Đức Trọng có nhiều điểm bắn tốc độ, tuân thủ biển báo khu dân cư"
     ],
-    "image_url": "https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/en-dilinh.jpg",
     "km_from_hcmc": 225,
     "dist_to_center_km": null,
-    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Tr%E1%BA%A1m+d%E1%BB%ABng+Tr%C3%A0+C%C3%A0+Ph%C3%AA+Di+Linh%2C+QL20%2C+Th%E1%BB%8B+tr%E1%BA%A5n+Di+Linh%2C+L%C3%A2m+%C4%90%E1%BB%93ng",
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=99+Books+%26+Caf%C3%A9%2C+14+Ho%C3%A0ng+Hoa+Th%C3%A1m%2C+Di+Linh%2C+L%C3%A2m+%C4%90%E1%BB%93ng",
     "website_url": null,
     "fanpage_url": null,
-    "phone": null,
+    "phone": "0902 850 344",
     "verified_source": "OpenStreetMap / Google Maps Reference"
   },
   {
     "place_id": "CALI-417",
-    "name": "Cali Center · 417 QL20 Đức Trọng",
+    "name": "Cali Center Cafe · 417 QL20 Đức Trọng",
     "category": "EN_ROUTE_REST",
     "area": "EN_ROUTE",
-    "address": "417 Quốc lộ 20, Liên Nghĩa, Đức Trọng, Lâm Đồng",
+    "address": "417 Quốc lộ 20, Thị trấn Liên Nghĩa, Đức Trọng, Lâm Đồng",
     "lat": 11.7378,
     "lng": 108.3745,
     "environment": "INDOOR",
@@ -3582,10 +3584,10 @@
     "warnings": [
       "Kiểm tra đèn xe và kính mũ bảo hiểm sạch trước khi lên đèo"
     ],
-    "image_url": "https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/cali-417.jpg",
     "km_from_hcmc": 272,
     "dist_to_center_km": null,
-    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Cali+Center+%C2%B7+417+QL20+%C4%90%E1%BB%A9c+Tr%E1%BB%8Dng%2C+417+Qu%E1%BB%91c+l%E1%BB%99+20%2C+Li%C3%AAn+Ngh%C4%A9a%2C+%C4%90%E1%BB%A9c+Tr%E1%BB%8Dng%2C+L%C3%A2m+%C4%90%E1%BB%93ng",
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Cali+Center%2C+417+Qu%E1%BB%91c+l%E1%BB%99+20%2C+Li%C3%AAn+Ngh%C4%A9a%2C+%C4%90%E1%BB%A9c+Tr%E1%BB%8Dng%2C+L%C3%A2m+%C4%90%E1%BB%93ng",
     "website_url": null,
     "fanpage_url": null,
     "phone": null,
@@ -3626,7 +3628,7 @@
     "warnings": [
       "Giờ sáng xe tải và container đông ở vòng xoay Dầu Giây"
     ],
-    "image_url": "https://images.unsplash.com/photo-1558981806-ec527fa84c39?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/ut-fuel-01.jpg",
     "km_from_hcmc": 70,
     "dist_to_center_km": null,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=C%E1%BB%ADa+h%C3%A0ng+X%C4%83ng+d%E1%BA%A7u+Petrolimex+D%E1%BA%A7u+Gi%C3%A2y%2C+Ng%C3%A3+t%C6%B0+D%E1%BA%A7u+Gi%C3%A2y%2C+QL20%2C+Th%E1%BB%91ng+Nh%E1%BA%A5t%2C+%C4%90%E1%BB%93ng+Nai",
@@ -3669,7 +3671,7 @@
     "warnings": [
       "Nên hỏi giá trước khi thay phụ tùng lớn"
     ],
-    "image_url": "https://images.unsplash.com/photo-1558981806-ec527fa84c39?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/ut-fix-02.jpg",
     "km_from_hcmc": 115,
     "dist_to_center_km": null,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Ti%E1%BB%87m+S%E1%BB%ADa+Xe+%26+V%C3%A1+V%E1%BB%8F+L%C6%B0u+%C4%90%E1%BB%99ng+%C4%90%E1%BB%8Bnh+Qu%C3%A1n%2C+QL20%2C+Th%E1%BB%8B+tr%E1%BA%A5n+%C4%90%E1%BB%8Bnh+Qu%C3%A1n%2C+%C4%90%E1%BB%93ng+Nai",
@@ -3713,10 +3715,10 @@
     "warnings": [
       "Có mái che rộng để mặc áo mưa trước khi lên đèo"
     ],
-    "image_url": "https://images.unsplash.com/photo-1558981806-ec527fa84c39?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/ut-fuel-03.jpg",
     "km_from_hcmc": 160,
     "dist_to_center_km": null,
-    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Petrolimex+Ch%C3%A2n+%C4%90%C3%A8o+B%E1%BA%A3o+L%E1%BB%99c+%C2%B7+%C4%90%E1%BA%A1+Huoai%2C+QL20%2C+%C4%90%E1%BA%A1+M%27ri%2C+%C4%90%E1%BA%A1+Huoai%2C+L%C3%A2m+%C4%90%E1%BB%93ng",
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Petrolimex+Ch%C3%A2n+%C4%90%C3%A8o+B%E1%BA%A3o+L%E1%BB%99c%2C+QL20%2C+%C4%90%E1%BA%A1+M%27ri%2C+%C4%90%E1%BA%A1+Huoai%2C+L%C3%A2m+%C4%90%E1%BB%93ng",
     "website_url": null,
     "fanpage_url": null,
     "phone": null,
@@ -3756,7 +3758,7 @@
     "warnings": [
       "Nên ghé trước 18:00"
     ],
-    "image_url": "https://images.unsplash.com/photo-1558981806-ec527fa84c39?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/ut-fix-02.jpg",
     "km_from_hcmc": 186,
     "dist_to_center_km": null,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Trung+T%C3%A2m+S%E1%BB%ADa+Xe+%26+C%E1%BB%A9u+H%E1%BB%99+B%E1%BA%A3o+L%E1%BB%99c%2C+Tr%E1%BA%A7n+Ph%C3%BA%2C+Ph%C6%B0%E1%BB%9Dng+B%27Lao%2C+TP.+B%E1%BA%A3o+L%E1%BB%99c%2C+L%C3%A2m+%C4%90%E1%BB%93ng",
@@ -3800,10 +3802,10 @@
     "warnings": [
       "Chú ý sang đường an toàn trên QL20"
     ],
-    "image_url": "https://images.unsplash.com/photo-1558981806-ec527fa84c39?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/ut-fuel-05.jpg",
     "km_from_hcmc": 226,
     "dist_to_center_km": null,
-    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Petrolimex+Di+Linh+%C2%B7+QL20%2C+780+H%C3%B9ng+V%C6%B0%C6%A1ng%2C+Th%E1%BB%8B+tr%E1%BA%A5n+Di+Linh%2C+L%C3%A2m+%C4%90%E1%BB%93ng",
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Petrolimex+Di+Linh%2C+780+H%C3%B9ng+V%C6%B0%C6%A1ng%2C+Th%E1%BB%8B+tr%E1%BA%A5n+Di+Linh%2C+L%C3%A2m+%C4%90%E1%BB%93ng",
     "website_url": null,
     "fanpage_url": null,
     "phone": null,
@@ -3844,10 +3846,10 @@
     "warnings": [
       "Đông xe vào chiều thứ 6"
     ],
-    "image_url": "https://images.unsplash.com/photo-1558981806-ec527fa84c39?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/ut-fuel-06.jpg",
     "km_from_hcmc": 273,
     "dist_to_center_km": null,
-    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Petrolimex+Li%C3%AAn+Ngh%C4%A9a+%C2%B7+%C4%90%E1%BB%A9c+Tr%E1%BB%8Dng%2C+QL20%2C+Th%E1%BB%8B+tr%E1%BA%A5n+Li%C3%AAn+Ngh%C4%A9a%2C+%C4%90%E1%BB%A9c+Tr%E1%BB%8Dng%2C+L%C3%A2m+%C4%90%E1%BB%93ng",
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Petrolimex+Li%C3%AAn+Ngh%C4%A9a%2C+QL20%2C+Th%E1%BB%8B+tr%E1%BA%A5n+Li%C3%AAn+Ngh%C4%A9a%2C+%C4%90%E1%BB%A9c+Tr%E1%BB%8Dng%2C+L%C3%A2m+%C4%90%E1%BB%93ng",
     "website_url": null,
     "fanpage_url": null,
     "phone": null,
@@ -3888,10 +3890,10 @@
     "warnings": [
       "Giờ cao điểm hơi đông khách du lịch thuê xe"
     ],
-    "image_url": "https://images.unsplash.com/photo-1558981806-ec527fa84c39?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/ut-fuel-07.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 1.4,
-    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Petrolimex+%C4%90%C6%B0%E1%BB%9Dng+3%2F4+%C2%B7+Trung+t%C3%A2m+%C4%90%C3%A0+L%E1%BA%A1t%2C+01+%C4%90%C6%B0%E1%BB%9Dng+3%2F4%2C+Ph%C6%B0%E1%BB%9Dng+3%2C+%C4%90%C3%A0+L%E1%BA%A1t",
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Petrolimex+%C4%90%C6%B0%E1%BB%9Dng+3%2F4%2C+01+%C4%90%C6%B0%E1%BB%9Dng+3%2F4%2C+Ph%C6%B0%E1%BB%9Dng+3%2C+%C4%90%C3%A0+L%E1%BA%A1t",
     "website_url": null,
     "fanpage_url": null,
     "phone": null,
@@ -3931,10 +3933,10 @@
     "warnings": [
       "Nghỉ sau 19:30"
     ],
-    "image_url": "https://images.unsplash.com/photo-1558981806-ec527fa84c39?auto=format&fit=crop&w=900&q=80",
+    "image_url": "/api/v1/places/photos/ut-fix-02.jpg",
     "km_from_hcmc": null,
     "dist_to_center_km": 0.6,
-    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Ti%E1%BB%87m+S%E1%BB%ADa+Xe+M%C3%A1y+H%C3%B9ng+Ph%C3%A1t+%C2%B7+%C4%90%C3%A0+L%E1%BA%A1t%2C+186+Phan+%C4%90%C3%ACnh+Ph%C3%B9ng%2C+Ph%C6%B0%E1%BB%9Dng+2%2C+%C4%90%C3%A0+L%E1%BA%A1t",
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Ti%E1%BB%87m+S%E1%BB%ADa+Xe+M%C3%A1y+H%C3%B9ng+Ph%C3%A1t%2C+186+Phan+%C4%90%C3%ACnh+Ph%C3%B9ng%2C+Ph%C6%B0%E1%BB%9Dng+2%2C+%C4%90%C3%A0+L%E1%BA%A1t",
     "website_url": null,
     "fanpage_url": null,
     "phone": null,

@@ -5,8 +5,10 @@
 
 from __future__ import annotations
 
+import re
 import time
 from typing import Any
+from urllib.parse import quote_plus
 
 import httpx
 
@@ -311,24 +313,66 @@ def fetch_osrm_route(
     return result
 
 
-def build_google_maps_dir_url(points: list[tuple[float, float]]) -> str:
-    """Build an official Google Maps turn-by-turn motorbike directions URL."""
+_STOP_PREFIX_RE = re.compile(
+    r"^(?:[\U00010000-\U0010ffff\u2600-\u27bf\ufe0f\s]+|"
+    r"(?:Xuất phát|Về đích|Về chỗ nghỉ|Nhận phòng & nghỉ ngơi|Nghỉ trưa & nạp năng lượng|"
+    r"Nghỉ ngơi thư giãn|Trú mưa \d+p|Safety-First · [^·]+|Nghỉ chờ thông đường \d+p)\s*·\s*)+",
+    re.IGNORECASE,
+)
+
+
+def _format_gmaps_stop(stop: tuple[float, float] | dict[str, Any]) -> str:
+    """Format a route stop cleanly for Google Maps directions URL.
+
+    Uses verified 'Name, Address' for real named venues so Google Maps does not
+    reverse-geocode raw coordinates into unrelated nearby buildings (e.g. Viettel offices),
+    while keeping precise 'lat,lng' for custom GPS / hub origins and highway pass waypoints.
+    """
+    if isinstance(stop, dict):
+        lat = float(stop["lat"])
+        lng = float(stop["lng"])
+        use_coords = bool(stop.get("use_coords"))
+        address = str(stop.get("address") or "").strip()
+        raw_name = str(stop.get("canonical_name") or stop.get("name") or "").strip()
+        clean_name = _STOP_PREFIX_RE.sub("", raw_name).strip()
+        if not use_coords and clean_name and address and not clean_name.lower().startswith("vị trí gps"):
+            return quote_plus(f"{clean_name}, {address}")
+        return f"{lat:.5f},{lng:.5f}"
+    return f"{float(stop[0]):.5f},{float(stop[1]):.5f}"
+
+
+def build_google_maps_dir_url(points: list[tuple[float, float]] | list[dict[str, Any]]) -> str:
+    """Build an official Google Maps turn-by-turn motorbike directions URL.
+
+    Accepts either raw (lat, lng) tuples or rich stop dicts with name/address/coords.
+    Deduplicates adjacent identical stops and preserves up to 9 intermediate waypoints.
+    """
     if not points:
         return "https://www.google.com/maps"
-    if len(points) == 1:
-        lat, lng = points[0]
-        return f"https://www.google.com/maps/search/?api=1&query={lat:.5f},{lng:.5f}"
 
-    # Google Maps URL supports up to 9 intermediate waypoints reliably
-    origin = f"{points[0][0]:.5f},{points[0][1]:.5f}"
-    destination = f"{points[-1][0]:.5f},{points[-1][1]:.5f}"
-    mids = points[1:-1][:8]
+    formatted: list[str] = []
+    for pt in points:
+        token = _format_gmaps_stop(pt)
+        if not formatted or formatted[-1] != token:
+            formatted.append(token)
+
+    if len(formatted) == 1:
+        return f"https://www.google.com/maps/search/?api=1&query={formatted[0]}"
+
+    origin = formatted[0]
+    destination = formatted[-1]
+    mids = formatted[1:-1]
+    if len(mids) > 9:
+        # Evenly sample 9 intermediate stops so the full geographic arc stays synced
+        step = (len(mids) - 1) / 8.0
+        mids = [mids[round(i * step)] for i in range(9)]
+
     url = (
         f"https://www.google.com/maps/dir/?api=1"
         f"&origin={origin}&destination={destination}&travelmode=two-wheeler"
     )
     if mids:
-        wp_str = "|".join(f"{lat:.5f},{lng:.5f}" for lat, lng in mids)
+        wp_str = "|".join(mids)
         url += f"&waypoints={wp_str}"
     return url
 

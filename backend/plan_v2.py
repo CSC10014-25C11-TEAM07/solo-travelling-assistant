@@ -13,6 +13,7 @@ Features:
 from __future__ import annotations
 
 from datetime import date, timedelta
+import itertools
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query
@@ -263,13 +264,70 @@ def _select_stay_anchor(
     return filtered[0]
 
 
+def _path_distance_km(
+    start: tuple[float, float],
+    seq: list[dict[str, Any]],
+    end: tuple[float, float],
+) -> float:
+    if not seq:
+        return 0.0
+    total = ustore.haversine_km(start[0], start[1], seq[0]["lat"], seq[0]["lng"])
+    for a, b in zip(seq, seq[1:]):
+        total += ustore.haversine_km(a["lat"], a["lng"], b["lat"], b["lng"])
+    total += ustore.haversine_km(seq[-1]["lat"], seq[-1]["lng"], end[0], end[1])
+    return total
+
+
+def _two_opt_sequence(
+    start: tuple[float, float],
+    seq: list[dict[str, Any]],
+    end: tuple[float, float],
+) -> list[dict[str, Any]]:
+    """Eliminate crossing edges / zig-zags (A -> C -> B) with exact search (<=6) or 2-opt."""
+    if len(seq) <= 1:
+        return list(seq)
+    if len(seq) <= 6:
+        best_perm = min(
+            itertools.permutations(seq),
+            key=lambda perm: _path_distance_km(start, list(perm), end),
+        )
+        return list(best_perm)
+
+    # Greedy nearest-neighbor seed then 2-opt swap refinement
+    pool = list(seq)
+    ordered: list[dict[str, Any]] = []
+    cur = start
+    while pool:
+        nxt = min(pool, key=lambda c: ustore.haversine_km(cur[0], cur[1], c["lat"], c["lng"]))
+        ordered.append(nxt)
+        pool.remove(nxt)
+        cur = (nxt["lat"], nxt["lng"])
+
+    improved = True
+    while improved:
+        improved = False
+        best_dist = _path_distance_km(start, ordered, end)
+        for i in range(len(ordered) - 1):
+            for j in range(i + 1, len(ordered)):
+                candidate = ordered[:i] + list(reversed(ordered[i : j + 1])) + ordered[j + 1 :]
+                cand_dist = _path_distance_km(start, candidate, end)
+                if cand_dist + 0.05 < best_dist:
+                    ordered = candidate
+                    best_dist = cand_dist
+                    improved = True
+                    break
+            if improved:
+                break
+    return ordered
+
+
 def _order_places_nearest_neighbor(
     stay_place: dict[str, Any],
     places: list[dict[str, Any]],
     *,
     hunt_clouds: bool = False,
 ) -> list[dict[str, Any]]:
-    """Order Da Lat stops geographically using Nearest Neighbor from stay_place
+    """Order Da Lat stops along the shortest non-zig-zag geographic arc from stay_place
     while respecting early-morning cloud-hunting and late-evening food/night-market anchors.
     """
     if len(places) <= 1:
@@ -289,26 +347,18 @@ def _order_places_nearest_neighbor(
         else:
             core.append(p)
 
-    ordered: list[dict[str, Any]] = list(early_anchors)
-    cur_lat = ordered[-1]["lat"] if ordered else stay_place["lat"]
-    cur_lng = ordered[-1]["lng"] if ordered else stay_place["lng"]
-    pool = list(core)
+    stay_pt = (float(stay_place["lat"]), float(stay_place["lng"]))
+    core_start = (float(early_anchors[-1]["lat"]), float(early_anchors[-1]["lng"])) if early_anchors else stay_pt
+    core_end = (float(late_anchors[0]["lat"]), float(late_anchors[0]["lng"])) if late_anchors else stay_pt
 
-    while pool:
-        nxt = min(pool, key=lambda c: ustore.haversine_km(cur_lat, cur_lng, c["lat"], c["lng"]))
-        ordered.append(nxt)
-        pool.remove(nxt)
-        cur_lat, cur_lng = nxt["lat"], nxt["lng"]
-
-    # Order late anchors nearest to the last core stop
-    late_pool = list(late_anchors)
-    while late_pool:
-        nxt = min(late_pool, key=lambda c: ustore.haversine_km(cur_lat, cur_lng, c["lat"], c["lng"]))
-        ordered.append(nxt)
-        late_pool.remove(nxt)
-        cur_lat, cur_lng = nxt["lat"], nxt["lng"]
-
-    return ordered
+    ordered_core = _two_opt_sequence(core_start, core, core_end)
+    late_start = (
+        (float(ordered_core[-1]["lat"]), float(ordered_core[-1]["lng"]))
+        if ordered_core
+        else core_start
+    )
+    ordered_late = _two_opt_sequence(late_start, late_anchors, stay_pt)
+    return [*early_anchors, *ordered_core, *ordered_late]
 
 
 def _build_corridor_day(
@@ -458,7 +508,14 @@ def _build_dalat_exploration_day(
 
         if not rest_inserted and (cursor + travel_min >= _to_min("11:45") or (len(ordered) >= 3 and idx == 2)):
             rest_dur = max(60, min_rest_minutes)
-            rest_place = place if place["category"] == "FOOD" else stay_place
+            # Rest along the geographic route instead of backtracking far to stay_place!
+            dist_prev_stay = ustore.haversine_km(prev["lat"], prev["lng"], stay_place["lat"], stay_place["lng"])
+            if place["category"] == "FOOD" and not force_include_all:
+                rest_place = place
+            elif dist_prev_stay <= 3.0:
+                rest_place = stay_place
+            else:
+                rest_place = prev
             if rest_place["place_id"] != prev["place_id"]:
                 r_travel = ustore.estimate_motorbike_minutes(prev["lat"], prev["lng"], rest_place["lat"], rest_place["lng"])
                 activities.append({
@@ -713,6 +770,156 @@ def _generate_checklist(
     return items
 
 
+def build_day_route_stops(
+    day: dict[str, Any],
+    day_number: int,
+    total_days: int,
+    origin_point: dict[str, Any] | None,
+    stay_place: dict[str, Any],
+    catalog: dict[str, dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Single source of truth for ordered route stops, map markers, OSRM polyline,
+    and Google Maps directions URL for a day — stays 100% synced before & after ADAPT.
+    """
+    origin = origin_point or {
+        "name": catalog["SAIGON-PARIS"]["name"],
+        "lat": catalog["SAIGON-PARIS"]["lat"],
+        "lng": catalog["SAIGON-PARIS"]["lng"],
+    }
+    sorted_acts = sorted(day["activities"], key=lambda x: (x["start_time"], x.get("activity_id", "")))
+    first_time = sorted_acts[0]["start_time"] if sorted_acts else ("06:00" if day_number == 1 else "08:00")
+    last_time = sorted_acts[-1]["end_time"] if sorted_acts else "17:30"
+
+    stops: list[dict[str, Any]] = []
+    if day_number == 1:
+        stops.append({
+            "marker_id": "start",
+            "activity_id": None,
+            "place_id": None,
+            "name": origin["name"],
+            "canonical_name": origin["name"],
+            "address": "",
+            "lat": float(origin["lat"]),
+            "lng": float(origin["lng"]),
+            "type": "ORIGIN",
+            "category": "EN_ROUTE_REST",
+            "status": "DONE",
+            "time": first_time,
+            "use_coords": True,
+        })
+    else:
+        stops.append({
+            "marker_id": "stay-start",
+            "activity_id": None,
+            "place_id": stay_place.get("place_id"),
+            "name": f"Xuất phát · {stay_place['name']}",
+            "canonical_name": stay_place["name"],
+            "address": stay_place.get("address", ""),
+            "lat": float(stay_place["lat"]),
+            "lng": float(stay_place["lng"]),
+            "type": "STAY",
+            "category": "STAY",
+            "status": "DONE",
+            "time": first_time,
+            "use_coords": False,
+        })
+
+    mimosa_added = False
+    for a in sorted_acts:
+        if a.get("status", "PENDING") not in ("PENDING", "DONE"):
+            continue
+        pid = a.get("place_id")
+        if pid and pid in catalog:
+            p = catalog[pid]
+            stop = {
+                "marker_id": a.get("activity_id") or pid,
+                "activity_id": a.get("activity_id"),
+                "place_id": pid,
+                "name": a["name"],
+                "canonical_name": p["name"],
+                "address": p.get("address", ""),
+                "lat": float(p["lat"]),
+                "lng": float(p["lng"]),
+                "type": a["type"],
+                "category": p["category"],
+                "environment": p.get("environment", "MIXED"),
+                "status": a.get("status", "PENDING"),
+                "time": f"{a['start_time']}–{a['end_time']}",
+                "solo_tips": p.get("solo_tips", ""),
+                "use_coords": False,
+            }
+            if stops:
+                prev = stops[-1]
+                same_spot = (
+                    (prev.get("place_id") and prev.get("place_id") == pid)
+                    or ustore.haversine_km(prev["lat"], prev["lng"], stop["lat"], stop["lng"]) <= 0.08
+                )
+                if same_spot:
+                    # Upgrade synthetic stay-start placeholder with the real activity if identical location
+                    if prev.get("activity_id") is None and stop["activity_id"] is not None:
+                        stops[-1] = stop
+                    continue
+            stops.append(stop)
+        elif (
+            not mimosa_added
+            and a.get("type") == "TRAVEL"
+            and "mimosa" in str(a.get("name", "")).lower()
+        ):
+            mimosa_added = True
+            stops.append({
+                "marker_id": a.get("activity_id") or "mimosa-detour",
+                "activity_id": a.get("activity_id"),
+                "place_id": None,
+                "name": "Đèo Mimosa · Tuyến tránh kẹt",
+                "canonical_name": "Đèo Mimosa",
+                "address": "Đèo Mimosa, Phường 10, Đà Lạt, Lâm Đồng",
+                "lat": 11.9080,
+                "lng": 108.4720,
+                "type": "TRAVEL",
+                "category": "EN_ROUTE_REST",
+                "status": a.get("status", "PENDING"),
+                "time": f"{a['start_time']}–{a['end_time']}",
+                "solo_tips": "Tuyến tránh kẹt thay thế Đèo Prenn.",
+                "use_coords": True,
+            })
+
+    if day_number == total_days:
+        stops.append({
+            "marker_id": "end-hcmc",
+            "activity_id": None,
+            "place_id": None,
+            "name": f"Về đích · {origin['name']}",
+            "canonical_name": origin["name"],
+            "address": "",
+            "lat": float(origin["lat"]),
+            "lng": float(origin["lng"]),
+            "type": "DESTINATION",
+            "category": "EN_ROUTE_REST",
+            "status": "PENDING",
+            "time": last_time,
+            "use_coords": True,
+        })
+    elif day_number > 1 and stops:
+        stay_lat, stay_lng = float(stay_place["lat"]), float(stay_place["lng"])
+        if ustore.haversine_km(stops[-1]["lat"], stops[-1]["lng"], stay_lat, stay_lng) > 0.15:
+            stops.append({
+                "marker_id": "stay-end",
+                "activity_id": None,
+                "place_id": stay_place.get("place_id"),
+                "name": f"Về chỗ nghỉ · {stay_place['name']}",
+                "canonical_name": stay_place["name"],
+                "address": stay_place.get("address", ""),
+                "lat": stay_lat,
+                "lng": stay_lng,
+                "type": "STAY",
+                "category": "STAY",
+                "status": "PENDING",
+                "time": last_time,
+                "use_coords": False,
+            })
+    return stops
+
+
 def _compute_day_metrics(
     day: dict[str, Any],
     day_number: int,
@@ -722,39 +929,17 @@ def _compute_day_metrics(
     catalog: dict[str, dict[str, Any]],
 ) -> dict[str, Any]:
     """Compute realistic road km, riding minutes, and Google Maps motorbike route URL for a day."""
-    pts: list[tuple[float, float]] = []
-    if day_number == 1:
-        pts.append((float(origin_point["lat"]), float(origin_point["lng"])))
-    else:
-        pts.append((float(stay_place["lat"]), float(stay_place["lng"])))
-
-    for a in sorted(day["activities"], key=lambda x: (x["start_time"], x.get("activity_id", ""))):
-        if a.get("status", "PENDING") not in ("PENDING", "DONE"):
-            continue
-        pid = a.get("place_id")
-        if pid and pid in catalog:
-            p = catalog[pid]
-            coord = (float(p["lat"]), float(p["lng"]))
-            if not pts or ustore.haversine_km(pts[-1][0], pts[-1][1], coord[0], coord[1]) > 0.08:
-                pts.append(coord)
-
-    if day_number == total_days:
-        pts.append((float(origin_point["lat"]), float(origin_point["lng"])))
-    elif day_number > 1:
-        stay_coord = (float(stay_place["lat"]), float(stay_place["lng"]))
-        if pts and ustore.haversine_km(pts[-1][0], pts[-1][1], stay_coord[0], stay_coord[1]) > 0.08:
-            pts.append(stay_coord)
-
+    stops = build_day_route_stops(day, day_number, total_days, origin_point, stay_place, catalog)
     total_km = 0.0
     total_min = 0
-    for (la1, ln1), (la2, ln2) in zip(pts, pts[1:]):
-        total_km += ustore.haversine_km(la1, ln1, la2, ln2) * 1.32
-        total_min += ustore.estimate_motorbike_minutes(la1, ln1, la2, ln2)
+    for a, b in zip(stops, stops[1:]):
+        total_km += ustore.haversine_km(a["lat"], a["lng"], b["lat"], b["lng"]) * 1.32
+        total_min += ustore.estimate_motorbike_minutes(a["lat"], a["lng"], b["lat"], b["lng"])
 
     return {
         "distance_km": round(total_km, 1),
         "travel_minutes": total_min,
-        "google_maps_dir_url": ext.build_google_maps_dir_url(pts),
+        "google_maps_dir_url": ext.build_google_maps_dir_url(stops),
     }
 
 
@@ -1278,7 +1463,7 @@ def get_activity_alternatives(
     day_number: int = 2,
     user_id: Annotated[str, Depends(current_user)] = "",
 ):
-    """Suggest up to 6 real, unvisited, nearby & budget-compatible alternatives to swap into a slot."""
+    """Suggest up to 18 real, unvisited, nearby & budget-compatible alternatives to swap into a slot."""
     with store.connect() as db:
         itinerary = owned(db, itinerary_id, user_id)
 
@@ -1332,7 +1517,7 @@ def get_activity_alternatives(
     return {
         "activity_id": activity_id,
         "day_number": day_number,
-        "alternatives": [row[4] for row in scored[:6]],
+        "alternatives": [row[4] for row in scored[:18]],
     }
 
 

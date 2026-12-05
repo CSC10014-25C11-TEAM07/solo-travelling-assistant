@@ -1,5 +1,4 @@
-import { Ionicons } from '@expo/vector-icons';
-import { type ComponentProps, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Platform,
@@ -10,39 +9,42 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 
+import {
+  LiquidGlassCard,
+  LiquidGlassPressable,
+  glassShadow,
+} from '@/components/glass/LiquidGlass';
+import { AppIcon } from '@/components/ui/AppIcon';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import {
+  fonts,
   iconSize,
   mapWeatherIconName,
+  motion,
   radius,
   spacing,
   touchTarget,
+  type AppIconName,
   type AppPalette,
   type ThemeMode,
 } from '@/theme/highland';
 
-export type IoniconName = ComponentProps<typeof Ionicons>['name'];
+export type { AppIconName };
 
 export function cardShadow(theme: AppPalette): ViewStyle {
-  if (Platform.OS === 'web') {
-    return {
-      boxShadow: theme.isDark
-        ? '0 4px 16px rgba(0, 0, 0, 0.36)'
-        : '0 4px 16px rgba(10, 36, 33, 0.06)',
-    } as ViewStyle;
-  }
-  return {
-    shadowColor: theme.shadow,
-    shadowOpacity: theme.isDark ? 0.34 : 0.07,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: theme.isDark ? 4 : 2,
-  };
+  return glassShadow(theme, 'surface');
 }
 
 /**
- * 1-tap Sun / Moon theme switcher button with >=44pt touch target & clear accessibility state.
+ * 1-tap Liquid Glass Sun / Moon theme switcher button with tactile spring feedback (>=44pt).
  */
 export function ThemeToggleButton({
   variant = 'surface',
@@ -53,60 +55,90 @@ export function ThemeToggleButton({
 }) {
   const { theme, isDark, toggleTheme } = useAppTheme();
 
-  const bg = variant === 'hero' ? theme.heroSurface : theme.surface;
-  const border = variant === 'hero' ? theme.heroBorder : theme.border;
   const iconColor = variant === 'hero' ? theme.heroInk : isDark ? theme.warning : theme.pine;
 
   return (
-    <Pressable
+    <LiquidGlassPressable
       onPress={toggleTheme}
       accessibilityRole="button"
       accessibilityLabel={isDark ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối'}
       accessibilityState={{ selected: isDark }}
       hitSlop={4}
-      style={({ pressed }) => [
-        styles.themeBtn,
-        compact && styles.themeBtnCompact,
-        {
-          backgroundColor: bg,
-          borderColor: border,
-          opacity: pressed ? 0.78 : 1,
-        },
-      ]}
     >
-      <Ionicons
-        name={isDark ? 'sunny-outline' : 'moon-outline'}
-        size={iconSize.md}
-        color={iconColor}
-        accessibilityElementsHidden
-        importantForAccessibility="no"
-      />
-    </Pressable>
+      <LiquidGlassCard
+        variant={variant === 'hero' ? 'canopy' : 'clear'}
+        borderRadius={radius.pill}
+        contentStyle={[styles.themeBtn, compact && styles.themeBtnCompact]}
+      >
+        <AppIcon name={isDark ? 'sun' : 'moon'} size={iconSize.md} color={iconColor} weight="duotone" />
+      </LiquidGlassCard>
+    </LiquidGlassPressable>
   );
 }
 
 /**
- * Full 3-mode Appearance segmented switcher (Sáng / Tối / Tự động) for Profile / Settings.
+ * Animated Spring Liquid Glass 3-mode Appearance switcher (Sáng / Tối / Tự động).
  */
 export function ThemeModeSegmentedControl() {
   const { theme, mode, setMode, isDark } = useAppTheme();
+  const reducedMotion = useReducedMotion();
+  const [trackWidth, setTrackWidth] = useState(0);
 
-  const options: { id: ThemeMode; label: string; icon: IoniconName }[] = [
-    { id: 'light', label: 'Sáng', icon: 'sunny-outline' },
-    { id: 'dark', label: 'Tối', icon: 'moon-outline' },
-    { id: 'system', label: 'Tự động', icon: 'phone-portrait-outline' },
+  const options: { id: ThemeMode; label: string; icon: AppIconName }[] = [
+    { id: 'light', label: 'Sáng', icon: 'sun' },
+    { id: 'dark', label: 'Tối', icon: 'moon' },
+    { id: 'system', label: 'Tự động', icon: 'device' },
   ];
+
+  const activeIdx = Math.max(0, options.findIndex(o => o.id === mode));
+  const pillWidth = trackWidth > 8 ? (trackWidth - 8) / 3 : 0;
+
+  const indicatorStyle = useAnimatedStyle(() => {
+    const targetX = activeIdx * pillWidth;
+    return {
+      transform: [
+        {
+          translateX: reducedMotion
+            ? targetX
+            : withSpring(targetX, {
+                damping: motion.pillDamping,
+                stiffness: motion.pillStiffness,
+                mass: motion.pillMass,
+              }),
+        },
+      ],
+    };
+  }, [activeIdx, pillWidth, reducedMotion]);
 
   return (
     <View style={{ gap: spacing.xs }}>
       <View
+        onLayout={e => setTrackWidth(e.nativeEvent.layout.width)}
         style={[
           styles.segmentedTrack,
-          { backgroundColor: theme.surfaceMuted, borderColor: theme.border },
+          {
+            backgroundColor: theme.glassInset,
+            borderColor: theme.border,
+          },
         ]}
         accessibilityRole="radiogroup"
         accessibilityLabel="Chế độ hiển thị giao diện"
       >
+        {pillWidth > 0 && (
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.segmentedActiveThumb,
+              {
+                width: pillWidth,
+                backgroundColor: theme.surfaceElevated,
+                borderColor: theme.glassRimTop,
+              },
+              glassShadow(theme, 'surface'),
+              indicatorStyle,
+            ]}
+          />
+        )}
         {options.map(opt => {
           const active = mode === opt.id;
           return (
@@ -118,29 +150,22 @@ export function ThemeModeSegmentedControl() {
               accessibilityLabel={`Giao diện ${opt.label}`}
               style={({ pressed }) => [
                 styles.segmentedItem,
-                active && [
-                  styles.segmentedItemActive,
-                  {
-                    backgroundColor: theme.surface,
-                    borderColor: theme.border,
-                  },
-                  cardShadow(theme),
-                ],
-                pressed && !active && { opacity: 0.75 },
+                pressed && !active && { opacity: 0.72 },
               ]}
             >
-              <Ionicons
+              <AppIcon
                 name={opt.icon}
                 size={iconSize.sm}
                 color={active ? theme.pine : theme.muted}
-                accessibilityElementsHidden
-                importantForAccessibility="no"
+                weight={active ? 'duotone' : 'regular'}
               />
               <Text
                 style={[
                   styles.segmentedLabel,
-                  { color: active ? theme.ink : theme.muted },
-                  active && { fontWeight: '800' },
+                  {
+                    color: active ? theme.ink : theme.muted,
+                    fontFamily: active ? fonts.sansBold : fonts.sansSemiBold,
+                  },
                 ]}
               >
                 {opt.label}
@@ -151,17 +176,17 @@ export function ThemeModeSegmentedControl() {
       </View>
       <Text style={[styles.modeHint, { color: theme.muted }]}>
         {mode === 'system'
-          ? `Đang đồng bộ theo thiết bị (hiện tại: ${isDark ? 'Đêm Rừng Thông · Tối' : 'Sương Sớm · Sáng'}).`
+          ? `Đang đồng bộ theo thiết bị (hiện tại: ${isDark ? 'Đêm Rừng Thông Sương · Tối' : 'Sương Sớm Rừng Thông · Sáng'}).`
           : isDark
-            ? 'Đêm Rừng Thông (Tối) — dịu mắt khi chạy đèo buổi tối và tiết kiệm pin OLED.'
-            : 'Sương Sớm Cao Nguyên (Sáng) — độ tương phản cao, dễ đọc dưới ánh nắng ngoài trời.'}
+            ? 'Đêm Rừng Thông Sương (Tối) — ánh kính dịu mắt khi chạy đèo buổi tối và tiết kiệm pin OLED.'
+            : 'Sương Sớm Rừng Thông (Sáng) — sắc sương lạnh trong trẻo, độ tương phản cao ngoài trời.'}
       </Text>
     </View>
   );
 }
 
 /**
- * Tinted rounded square icon container for Bento cards & section titles.
+ * Tinted glass icon container using Phosphor duotone icons.
  */
 export function IconBadge({
   name,
@@ -169,14 +194,14 @@ export function IconBadge({
   bg,
   size = 'md',
 }: {
-  name: IoniconName;
+  name: AppIconName;
   color: string;
   bg: string;
   size?: 'sm' | 'md' | 'lg';
 }) {
-  const box = size === 'sm' ? 30 : size === 'lg' ? 46 : 38;
-  const r = size === 'sm' ? 9 : size === 'lg' ? 14 : 12;
-  const iSize = size === 'sm' ? 15 : size === 'lg' ? 22 : 19;
+  const box = size === 'sm' ? 32 : size === 'lg' ? 48 : 40;
+  const r = size === 'sm' ? 10 : size === 'lg' ? 16 : 13;
+  const iSize = size === 'sm' ? 16 : size === 'lg' ? 23 : 20;
 
   return (
     <View
@@ -191,13 +216,13 @@ export function IconBadge({
       accessibilityElementsHidden
       importantForAccessibility="no"
     >
-      <Ionicons name={name} size={iSize} color={color} />
+      <AppIcon name={name} size={iSize} color={color} weight="duotone" />
     </View>
   );
 }
 
 /**
- * Semantic pill with optional vector icon and AA-checked foreground/background pairing.
+ * Semantic pill with Phosphor icon and AA-checked foreground/background pairing.
  */
 export function BadgePill({
   icon,
@@ -205,12 +230,14 @@ export function BadgePill({
   color,
   bg,
   borderColor,
+  mono = false,
 }: {
-  icon?: IoniconName;
+  icon?: AppIconName;
   label: string;
   color: string;
   bg: string;
   borderColor?: string;
+  mono?: boolean;
 }) {
   return (
     <View
@@ -223,22 +250,75 @@ export function BadgePill({
         },
       ]}
     >
-      {icon ? (
-        <Ionicons
-          name={icon}
-          size={13}
-          color={color}
-          accessibilityElementsHidden
-          importantForAccessibility="no"
-        />
-      ) : null}
-      <Text style={[styles.pillText, { color }]}>{label}</Text>
+      {icon ? <AppIcon name={icon} size={13} color={color} weight="duotone" /> : null}
+      <Text
+        style={[
+          styles.pillText,
+          { color, fontFamily: mono ? fonts.monoBold : fonts.sansBold },
+          mono && { fontVariant: ['tabular-nums'] },
+        ]}
+      >
+        {label}
+      </Text>
     </View>
   );
 }
 
 /**
- * Consistent editorial section header with vector icon & optional right action.
+ * Joyful animated "Làm mới" (Refresh / Shuffle suggestions) Liquid Glass pill button.
+ */
+export function RefreshPillButton({
+  label = 'Làm mới',
+  onPress,
+  compact = false,
+}: {
+  label?: string;
+  onPress: () => void;
+  compact?: boolean;
+}) {
+  const { theme } = useAppTheme();
+  const reducedMotion = useReducedMotion();
+  const spin = useSharedValue(0);
+
+  const iconAnim = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${spin.value}deg` }],
+  }));
+
+  function handleTap() {
+    if (!reducedMotion) {
+      spin.set(withTiming(spin.get() + 360, { duration: 420 }));
+    }
+    onPress();
+  }
+
+  return (
+    <LiquidGlassPressable
+      onPress={handleTap}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      hitSlop={4}
+    >
+      <View
+        style={[
+          styles.refreshBtn,
+          compact && styles.refreshBtnCompact,
+          {
+            backgroundColor: theme.pineSoft,
+            borderColor: theme.pineBorder,
+          },
+        ]}
+      >
+        <Animated.View style={iconAnim}>
+          <AppIcon name="refresh" size={14} color={theme.pine} weight="bold" />
+        </Animated.View>
+        <Text style={[styles.refreshText, { color: theme.pine }]}>{label}</Text>
+      </View>
+    </LiquidGlassPressable>
+  );
+}
+
+/**
+ * Editorial section header with Phosphor duotone icon & optional right action.
  */
 export function SectionHeader({
   icon,
@@ -246,13 +326,15 @@ export function SectionHeader({
   iconBg,
   title,
   subtitle,
+  serif = false,
   right,
 }: {
-  icon?: IoniconName;
+  icon?: AppIconName;
   iconColor?: string;
   iconBg?: string;
   title: string;
   subtitle?: string;
+  serif?: boolean;
   right?: ReactNode;
 }) {
   const { theme } = useAppTheme();
@@ -268,7 +350,17 @@ export function SectionHeader({
           />
         ) : null}
         <View style={{ flex: 1, gap: 2 }}>
-          <Text accessibilityRole="header" style={[styles.sectionTitle, { color: theme.ink }]}>
+          <Text
+            accessibilityRole="header"
+            style={[
+              styles.sectionTitle,
+              {
+                color: theme.ink,
+                fontFamily: serif ? fonts.serifBold : fonts.sansBold,
+              },
+              serif && { fontSize: 19, letterSpacing: -0.3 },
+            ]}
+          >
             {title}
           </Text>
           {subtitle ? (
@@ -282,7 +374,7 @@ export function SectionHeader({
 }
 
 /**
- * Accessible 48pt button with clear pressed/disabled states and vector icon support.
+ * Tactile 48pt button with UI-thread spring press, specular highlight bevel & Phosphor icon.
  */
 export function ActionButton({
   label,
@@ -294,7 +386,7 @@ export function ActionButton({
   style,
 }: {
   label: string;
-  icon?: IoniconName;
+  icon?: AppIconName;
   variant?: 'primary' | 'accent' | 'secondary' | 'danger' | 'heroPrimary' | 'heroSecondary';
   loading?: boolean;
   disabled?: boolean;
@@ -305,106 +397,103 @@ export function ActionButton({
 
   let bg = theme.pine;
   let fg = theme.onPine;
+  let borderTop = 'rgba(255, 255, 255, 0.28)';
   let border = 'transparent';
 
   if (variant === 'accent') {
     bg = theme.accent;
     fg = theme.onAccent;
+    borderTop = 'rgba(255, 255, 255, 0.34)';
   } else if (variant === 'secondary') {
-    bg = theme.surface;
+    bg = theme.glassSurface;
     fg = theme.ink;
     border = theme.border;
+    borderTop = theme.glassRimTop;
   } else if (variant === 'danger') {
     bg = theme.dangerSoft;
     fg = theme.danger;
     border = theme.dangerBorder;
+    borderTop = theme.dangerBorder;
   } else if (variant === 'heroPrimary') {
     bg = theme.heroPrimaryBtnBg;
     fg = theme.heroPrimaryBtnText;
+    borderTop = 'rgba(255, 255, 255, 0.92)';
   } else if (variant === 'heroSecondary') {
     bg = theme.heroSecondaryBtnBg;
     fg = theme.heroSecondaryBtnText;
     border = theme.heroBorder;
+    borderTop = theme.heroBorder;
   }
 
   const isDisabled = disabled || loading;
 
   return (
-    <Pressable
+    <LiquidGlassPressable
       disabled={isDisabled}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled: isDisabled, busy: loading }}
-      style={({ pressed }) => [
+      style={[
         styles.actionBtn,
         {
           backgroundColor: bg,
-          borderColor: border,
-          borderWidth: border === 'transparent' ? 0 : 1,
-          opacity: isDisabled ? 0.5 : pressed ? 0.84 : 1,
+          borderColor: border === 'transparent' ? bg : border,
+          borderTopColor: borderTop,
+          borderWidth: 1,
+          opacity: isDisabled ? 0.52 : 1,
         },
+        Platform.OS === 'web' &&
+          variant === 'secondary' &&
+          ({
+            backdropFilter: 'blur(12px) saturate(140%)',
+            WebkitBackdropFilter: 'blur(12px) saturate(140%)',
+          } as ViewStyle),
         style,
       ]}
     >
       {loading ? (
         <ActivityIndicator color={fg} size="small" />
       ) : icon ? (
-        <Ionicons
-          name={icon}
-          size={18}
-          color={fg}
-          accessibilityElementsHidden
-          importantForAccessibility="no"
-        />
+        <AppIcon name={icon} size={18} color={fg} weight="duotone" />
       ) : null}
       <Text style={[styles.actionBtnText, { color: fg }]} numberOfLines={1}>
         {label}
       </Text>
-    </Pressable>
+    </LiquidGlassPressable>
   );
 }
 
 /**
- * Vector weather icon mapped from backend Open-Meteo icon string & rain probability.
+ * Vector Phosphor weather icon mapped from Open-Meteo icon string & rain probability.
  */
 export function WeatherConditionIcon({
   rawIcon,
   rainProbPct,
-  size = 22,
+  size = 24,
 }: {
   rawIcon?: string;
   rainProbPct?: number;
   size?: number;
 }) {
   const { theme } = useAppTheme();
-  const iconName = mapWeatherIconName(rawIcon, rainProbPct) as IoniconName;
+  const iconName = mapWeatherIconName(rawIcon, rainProbPct);
   const color =
-    iconName === 'thunderstorm-outline' || (rainProbPct ?? 0) >= 60
+    iconName === 'storm' || (rainProbPct ?? 0) >= 60
       ? theme.danger
-      : iconName === 'rainy-outline'
-        ? theme.info
-        : iconName === 'sunny-outline' || iconName === 'partly-sunny-outline'
+      : iconName === 'rain'
+        ? theme.coolAccent
+        : iconName === 'sun' || iconName === 'cloudSun'
           ? theme.warning
           : theme.muted;
 
-  return (
-    <Ionicons
-      name={iconName}
-      size={size}
-      color={color}
-      accessibilityElementsHidden
-      importantForAccessibility="no"
-    />
-  );
+  return <AppIcon name={iconName} size={size} color={color} weight="duotone" />;
 }
 
 const styles = StyleSheet.create({
   themeBtn: {
     width: touchTarget.minWidth,
     height: touchTarget.minHeight,
-    borderRadius: radius.pill,
-    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -414,42 +503,66 @@ const styles = StyleSheet.create({
   },
   segmentedTrack: {
     flexDirection: 'row',
-    borderRadius: radius.md,
+    borderRadius: radius.lg,
     borderWidth: 1,
     padding: 4,
-    gap: 4,
+    position: 'relative',
+  },
+  segmentedActiveThumb: {
+    position: 'absolute',
+    top: 4,
+    bottom: 4,
+    left: 4,
+    borderRadius: 13,
+    borderWidth: 1,
   },
   segmentedItem: {
     flex: 1,
     minHeight: 44,
-    borderRadius: 11,
+    borderRadius: 13,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    borderWidth: 1,
-    borderColor: 'transparent',
+    zIndex: 1,
   },
-  segmentedItemActive: {},
   segmentedLabel: {
     fontSize: 13,
-    fontWeight: '700',
   },
   modeHint: {
     fontSize: 12,
-    lineHeight: 17,
+    lineHeight: 18,
+    fontFamily: fonts.sans,
   },
   pill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
     borderRadius: radius.pill,
   },
   pillText: {
     fontSize: 11,
-    fontWeight: '700',
+  },
+  refreshBtn: {
+    minHeight: 36,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  refreshBtnCompact: {
+    minHeight: 32,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  refreshText: {
+    fontSize: 12,
+    fontFamily: fonts.sansBold,
   },
   sectionHeaderRow: {
     flexDirection: 'row',
@@ -465,12 +578,12 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     fontSize: 16,
-    fontWeight: '800',
     letterSpacing: -0.2,
   },
   sectionSub: {
     fontSize: 12,
     lineHeight: 17,
+    fontFamily: fonts.sans,
   },
   actionBtn: {
     minHeight: 48,
@@ -484,7 +597,7 @@ const styles = StyleSheet.create({
   },
   actionBtnText: {
     fontSize: 14,
-    fontWeight: '800',
+    fontFamily: fonts.sansBold,
     letterSpacing: -0.1,
   },
 });

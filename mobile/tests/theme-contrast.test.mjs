@@ -98,22 +98,30 @@ test('resolveThemeScheme honors explicit light/dark overrides and system fallbac
   assert.equal(getPalette('light').isDark, false);
 });
 
-test('mapWeatherIconName maps weather conditions cleanly to vector Ionicons names', () => {
-  assert.equal(mapWeatherIconName('⛈️', 80), 'thunderstorm-outline');
-  assert.equal(mapWeatherIconName('🌧️', 65), 'rainy-outline');
-  assert.equal(mapWeatherIconName('⛅', 20), 'partly-sunny-outline');
-  assert.equal(mapWeatherIconName('☀️', 5), 'sunny-outline');
+test('mapWeatherIconName maps weather conditions cleanly to Phosphor AppIconName values', () => {
+  assert.equal(mapWeatherIconName('⛈️', 80), 'storm');
+  assert.equal(mapWeatherIconName('🌧️', 65), 'rain');
+  assert.equal(mapWeatherIconName('⛅', 20), 'cloudSun');
+  assert.equal(mapWeatherIconName('☀️', 5), 'sun');
 });
 
-test('buildLeafletHtml adapts base map tiles and theme colors for dark and light modes', () => {
+test('buildLeafletHtml includes ONLY OSM & Esri Satellite (no CartoDB) and adapts Sylvan theme colors', () => {
   const darkHtml = buildLeafletHtml({ markers: [], darkMode: true });
   const lightHtml = buildLeafletHtml({ markers: [], darkMode: false });
 
+  for (const html of [darkHtml, lightHtml]) {
+    assert.match(html, /tile\.openstreetmap\.org/);
+    assert.match(html, /World_Imagery/);
+    assert.match(html, /Đường phố \(OSM\)/);
+    assert.match(html, /Vệ tinh/);
+    assert.doesNotMatch(html, /cartocdn/i);
+    assert.doesNotMatch(html, /dark_all/);
+    assert.doesNotMatch(html, /rastertiles\/voyager/);
+  }
+
   assert.match(darkHtml, /const IS_DARK = true/);
-  assert.match(darkHtml, /dark_all/);
-  assert.match(darkHtml, /#0B1211/);
+  assert.match(darkHtml, /#071313/);
 
   assert.match(lightHtml, /const IS_DARK = false/);
-  assert.match(lightHtml, /rastertiles\/voyager/);
-  assert.match(lightHtml, /#ECEFE9/);
+  assert.match(lightHtml, /#E6F1EF/);
 });

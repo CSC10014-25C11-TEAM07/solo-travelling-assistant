@@ -1,6 +1,5 @@
-import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Linking,
@@ -14,11 +13,13 @@ import {
   View,
 } from 'react-native';
 
+import { AppIcon } from '@/components/ui/AppIcon';
 import {
   ActionButton,
   BadgePill,
+  RefreshPillButton,
   cardShadow,
-  type IoniconName,
+  type AppIconName,
 } from '@/components/ui/travel-primitives';
 import { useAssistant } from '@/features/v2/context';
 import {
@@ -39,6 +40,7 @@ import {
 } from '@/services/v2-api';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import {
+  fonts,
   formatPriceRange,
   formatVnd,
   getDifficultyMeta,
@@ -65,6 +67,21 @@ function addDaysFromIso(iso: string, add: number): string {
   return `${y}-${m}-${day}`;
 }
 
+/** Deterministic non-mutating shuffle for "Làm mới" suggestion controls. */
+function shuffleWithSeed<T>(items: T[], seed: number): T[] {
+  if (seed <= 0 || items.length <= 1) return items;
+  const copy = [...items];
+  let s = (seed * 2654435761) >>> 0;
+  for (let i = copy.length - 1; i > 0; i--) {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    const j = s % (i + 1);
+    const tmp = copy[i];
+    copy[i] = copy[j];
+    copy[j] = tmp;
+  }
+  return copy;
+}
+
 const DEFAULT_ORIGIN: HcmcOrigin = {
   id: 'HCMC-Q1',
   name: 'Quận 1 · Trung tâm TP.HCM',
@@ -73,25 +90,27 @@ const DEFAULT_ORIGIN: HcmcOrigin = {
   exit_tip: 'Đi qua Hầm Thủ Thiêm / Xa lộ Hà Nội → Cầu Đồng Nai; tránh giờ cao điểm 07:00–08:30.',
 };
 
-const INTEREST_OPTIONS: { id: string; label: string; icon: IoniconName }[] = [
-  { id: 'nature', label: 'Thiên nhiên', icon: 'leaf-outline' },
-  { id: 'coffee', label: 'Cafe săn mây', icon: 'cafe-outline' },
-  { id: 'food', label: 'Ẩm thực nóng', icon: 'restaurant-outline' },
-  { id: 'culture', label: 'Văn hóa', icon: 'business-outline' },
-  { id: 'chill', label: 'Chữa lành', icon: 'water-outline' },
-  { id: 'photo', label: 'Check-in', icon: 'camera-outline' },
+const INTEREST_OPTIONS: { id: string; label: string; icon: AppIconName }[] = [
+  { id: 'nature', label: 'Thiên nhiên', icon: 'leaf' },
+  { id: 'coffee', label: 'Cafe săn mây', icon: 'coffee' },
+  { id: 'food', label: 'Ẩm thực nóng', icon: 'food' },
+  { id: 'culture', label: 'Văn hóa', icon: 'book' },
+  { id: 'chill', label: 'Chữa lành', icon: 'drop' },
+  { id: 'photo', label: 'Check-in', icon: 'camera' },
 ];
 
 const PACE_OPTIONS: {
   id: 'RELAXED' | 'BALANCED' | 'PACKED';
   label: string;
   desc: string;
-  icon: IoniconName;
+  icon: AppIconName;
 }[] = [
-  { id: 'RELAXED', label: 'Thong thả', desc: '3 điểm/ngày', icon: 'leaf-outline' },
-  { id: 'BALANCED', label: 'Cân bằng', desc: '4–5 điểm/ngày', icon: 'options-outline' },
-  { id: 'PACKED', label: 'Khám phá nhiều', desc: '6 điểm/ngày', icon: 'flash-outline' },
+  { id: 'RELAXED', label: 'Thong thả', desc: '3 điểm/ngày', icon: 'leaf' },
+  { id: 'BALANCED', label: 'Cân bằng', desc: '4–5 điểm/ngày', icon: 'sliders' },
+  { id: 'PACKED', label: 'Khám phá nhiều', desc: '6 điểm/ngày', icon: 'bolt' },
 ];
+
+const SWAP_PAGE_SIZE = 5;
 
 export function PlanBuilderModal({
   visible,
@@ -102,7 +121,8 @@ export function PlanBuilderModal({
   onClose: () => void;
   onConfirmed: (enriched: EnrichedTrip) => void;
 }) {
-  const { profile, selectedStayId, setSelectedStay } = useAssistant();
+  const { profile, selectedStayId, selectedStayName, selectedStayPlace, setSelectedStay } =
+    useAssistant();
   const { theme } = useAppTheme();
   const s = useMemo(() => createStyles(theme), [theme]);
   const diffMap = useMemo(() => getDifficultyMeta(theme), [theme]);
@@ -139,6 +159,7 @@ export function PlanBuilderModal({
   const [stayMode, setStayMode] = useState<'CATALOG' | 'CUSTOM' | 'AUTO'>('CATALOG');
   const [chosenStayId, setChosenStayId] = useState<string | null>(selectedStayId);
   const [staySearch, setStaySearch] = useState('');
+  const [stayShuffleSeed, setStayShuffleSeed] = useState(0);
   const [customStayName, setCustomStayName] = useState('');
   const [customStayAddr, setCustomStayAddr] = useState('');
   const [customStayPrice, setCustomStayPrice] = useState('550000');
@@ -152,6 +173,7 @@ export function PlanBuilderModal({
   const [mustVisitIds, setMustVisitIds] = useState<string[]>([]);
   const [spotCategory, setSpotCategory] = useState<'ALL' | 'COFFEE' | 'FOOD' | 'SIGHTSEEING'>('ALL');
   const [spotSearch, setSpotSearch] = useState('');
+  const [spotShuffleSeed, setSpotShuffleSeed] = useState(0);
 
   const [draft, setDraft] = useState<(EnrichedTrip & { draft_id: string }) | null>(null);
   const [busy, setBusy] = useState(false);
@@ -166,23 +188,41 @@ export function PlanBuilderModal({
     activityName: string;
   } | null>(null);
   const [swapAlts, setSwapAlts] = useState<RichPlace[]>([]);
+  const [swapPage, setSwapPage] = useState(0);
   const [swapLoading, setSwapLoading] = useState(false);
 
   const [addDayNumber, setAddDayNumber] = useState<number | null>(null);
   const [addTab, setAddTab] = useState<'CATALOG' | 'SEARCH_REAL'>('CATALOG');
   const [addSearch, setAddSearch] = useState('');
+  const [addShuffleSeed, setAddShuffleSeed] = useState(0);
   const [addGeoResults, setAddGeoResults] = useState<GeocodeResult[]>([]);
   const [addGeoBusy, setAddGeoBusy] = useState(false);
   const [addCustomCat, setAddCustomCat] = useState<'COFFEE' | 'FOOD' | 'SIGHTSEEING'>('COFFEE');
   const [addCustomPrice, setAddCustomPrice] = useState('65000');
+
+  const populateCustomStayFromPlace = useCallback((place: Partial<RichPlace> | null | undefined) => {
+    if (!place) return;
+    if (place.name) setCustomStayName(place.name);
+    if (place.address) setCustomStayAddr(place.address);
+    const minP = place.price_min_vnd ?? 0;
+    const maxP = place.price_max_vnd ?? 0;
+    const avgPrice =
+      minP > 0 && maxP > 0
+        ? Math.round(((minP + maxP) / 2) / 10000) * 10000
+        : minP || maxP || 550000;
+    setCustomStayPrice(String(Math.max(100000, avgPrice)));
+    if (typeof place.lat === 'number' && typeof place.lng === 'number') {
+      setCustomStayCoords({ lat: place.lat, lng: place.lng });
+    }
+  }, []);
 
   useEffect(() => {
     if (!visible || catalogLoaded) return;
     let active = true;
     Promise.all([
       getPlanPresets().catch(() => null),
-      fetchRichPlaces({ category: 'STAY', limit: 30 }).catch(() => null),
-      fetchRichPlaces({ limit: 90 }).catch(() => null),
+      fetchRichPlaces({ category: 'STAY', limit: 40 }).catch(() => null),
+      fetchRichPlaces({ limit: 100 }).catch(() => null),
     ]).then(([presetsRes, staysRes, allRes]) => {
       if (!active) return;
       if (presetsRes) {
@@ -208,6 +248,36 @@ export function PlanBuilderModal({
     };
   }, [visible, catalogLoaded]);
 
+  // Feedback #3 & #4: Sync Explore-selected homestay into Step 2 AND auto-fill Custom Stay fields
+  const syncStayKey =
+    visible && selectedStayId
+      ? `${selectedStayId}|${staysCatalog.some(st => st.place_id === selectedStayId) ? 'cat' : 'ctx'}`
+      : '';
+  const [lastSyncedStayKey, setLastSyncedStayKey] = useState('');
+  if (!visible && lastSyncedStayKey) {
+    setLastSyncedStayKey('');
+  } else if (syncStayKey && syncStayKey !== lastSyncedStayKey) {
+    setLastSyncedStayKey(syncStayKey);
+    setChosenStayId(selectedStayId);
+    const matched = staysCatalog.find(st => st.place_id === selectedStayId) ?? selectedStayPlace;
+    if (matched) {
+      populateCustomStayFromPlace(matched);
+    } else if (selectedStayName) {
+      setCustomStayName(prev => prev || selectedStayName);
+    }
+  }
+
+  const activeChosenStayObj = useMemo<Partial<RichPlace> | null>(() => {
+    if (!chosenStayId) return null;
+    return (
+      staysCatalog.find(st => st.place_id === chosenStayId) ??
+      (selectedStayPlace?.place_id === chosenStayId ? selectedStayPlace : null) ??
+      (selectedStayId === chosenStayId && selectedStayName
+        ? { place_id: chosenStayId, name: selectedStayName }
+        : null)
+    );
+  }, [chosenStayId, staysCatalog, selectedStayId, selectedStayName, selectedStayPlace]);
+
   const budgetVnd = Math.max(500000, Number(budgetInput.replace(/[^0-9]/g, '')) || 2500000);
   const nights = Math.max(1, daysCount - 1);
   const suggestedNightlyCap = Math.round((budgetVnd * 0.4) / nights / 10000) * 10000;
@@ -218,22 +288,27 @@ export function PlanBuilderModal({
       if (!q) return true;
       return `${st.name} ${st.address} ${st.solo_tips}`.toLowerCase().includes(q);
     });
-    return [...list].sort((a, b) => {
+    const ranked = [...list].sort((a, b) => {
       const aFit = a.price_min_vnd <= suggestedNightlyCap ? 1 : 0;
       const bFit = b.price_min_vnd <= suggestedNightlyCap ? 1 : 0;
       if (aFit !== bFit) return bFit - aFit;
       return b.rating - a.rating;
     });
-  }, [staysCatalog, staySearch, suggestedNightlyCap]);
+    const pinned = chosenStayId ? ranked.find(st => st.place_id === chosenStayId) : undefined;
+    const rest = pinned ? ranked.filter(st => st.place_id !== pinned.place_id) : ranked;
+    const orderedRest = stayShuffleSeed > 0 ? shuffleWithSeed(rest, stayShuffleSeed) : rest;
+    return pinned ? [pinned, ...orderedRest] : orderedRest;
+  }, [staysCatalog, staySearch, suggestedNightlyCap, chosenStayId, stayShuffleSeed]);
 
   const filteredSpots = useMemo(() => {
     const q = spotSearch.trim().toLowerCase();
-    return spotsCatalog.filter(sp => {
+    const matched = spotsCatalog.filter(sp => {
       if (spotCategory !== 'ALL' && sp.category !== spotCategory) return false;
       if (!q) return true;
       return `${sp.name} ${sp.address} ${sp.solo_tips}`.toLowerCase().includes(q);
     });
-  }, [spotsCatalog, spotCategory, spotSearch]);
+    return spotShuffleSeed > 0 ? shuffleWithSeed(matched, spotShuffleSeed) : matched;
+  }, [spotsCatalog, spotCategory, spotSearch, spotShuffleSeed]);
 
   const usedDraftPlaceIds = useMemo(() => {
     const ids = new Set<string>();
@@ -247,13 +322,32 @@ export function PlanBuilderModal({
     return ids;
   }, [draft]);
 
-  const addableCatalogSpots = useMemo(() => {
+  const addableCatalogPool = useMemo(() => {
     const q = addSearch.trim().toLowerCase();
     return spotsCatalog
       .filter(sp => !usedDraftPlaceIds.has(sp.place_id))
-      .filter(sp => (!q ? true : `${sp.name} ${sp.address}`.toLowerCase().includes(q)))
-      .slice(0, 14);
+      .filter(sp => (!q ? true : `${sp.name} ${sp.address}`.toLowerCase().includes(q)));
   }, [spotsCatalog, usedDraftPlaceIds, addSearch]);
+
+  const addableCatalogSpots = useMemo(() => {
+    const ordered =
+      addShuffleSeed > 0
+        ? shuffleWithSeed(addableCatalogPool, addShuffleSeed)
+        : addableCatalogPool;
+    return ordered.slice(0, 10);
+  }, [addableCatalogPool, addShuffleSeed]);
+
+  const visibleSwapAlts = useMemo(() => {
+    if (swapAlts.length <= SWAP_PAGE_SIZE) {
+      return swapPage > 0 ? shuffleWithSeed(swapAlts, swapPage) : swapAlts;
+    }
+    const start = (swapPage * SWAP_PAGE_SIZE) % swapAlts.length;
+    const batch: RichPlace[] = [];
+    for (let i = 0; i < Math.min(SWAP_PAGE_SIZE, swapAlts.length); i++) {
+      batch.push(swapAlts[(start + i) % swapAlts.length]);
+    }
+    return batch;
+  }, [swapAlts, swapPage]);
 
   function resetAndClose() {
     setDraft(null);
@@ -263,6 +357,25 @@ export function PlanBuilderModal({
     setSwapTarget(null);
     setAddDayNumber(null);
     onClose();
+  }
+
+  function handleSelectStayMode(nextMode: 'CATALOG' | 'CUSTOM' | 'AUTO') {
+    setStayMode(nextMode);
+    if (nextMode === 'CUSTOM' && !customStayName.trim() && activeChosenStayObj) {
+      populateCustomStayFromPlace(activeChosenStayObj);
+    }
+  }
+
+  function handleToggleCatalogStay(st: RichPlace) {
+    const isSame = chosenStayId === st.place_id;
+    if (isSame) {
+      setChosenStayId(null);
+      setSelectedStay(null, null, null);
+    } else {
+      setChosenStayId(st.place_id);
+      setSelectedStay(st.place_id, st.name, st);
+      populateCustomStayFromPlace(st);
+    }
   }
 
   function toggleInterest(id: string) {
@@ -440,6 +553,7 @@ export function PlanBuilderModal({
     setSwapTarget({ dayNumber, activityId, activityName });
     setSwapLoading(true);
     setSwapAlts([]);
+    setSwapPage(0);
     try {
       const res = await getActivityAlternatives(draft.draft_id, activityId, dayNumber);
       setSwapAlts(res.alternatives);
@@ -474,7 +588,12 @@ export function PlanBuilderModal({
     try {
       const confirmed = await confirmPlanV2(draft.draft_id);
       if (confirmed.metadata?.stay_place_id) {
-        setSelectedStay(confirmed.metadata.stay_place_id, confirmed.metadata.stay_place_name);
+        const matched = staysCatalog.find(st => st.place_id === confirmed.metadata?.stay_place_id);
+        setSelectedStay(
+          confirmed.metadata.stay_place_id,
+          confirmed.metadata.stay_place_name,
+          matched ?? null
+        );
       }
       resetAndClose();
       onConfirmed(confirmed);
@@ -495,6 +614,9 @@ export function PlanBuilderModal({
         ? theme.warning
         : theme.success;
 
+  const shownStays = filteredStays.slice(0, 10);
+  const shownSpots = filteredSpots.slice(0, 12);
+
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={resetAndClose}>
       <View style={s.backdrop}>
@@ -505,7 +627,7 @@ export function PlanBuilderModal({
           <View style={s.header}>
             <View style={{ flex: 1, gap: 2 }}>
               <View style={s.eyebrowRow}>
-                <Ionicons name="sparkles" size={13} color={theme.accentDark} />
+                <AppIcon name="sparkle" size={13} color={theme.accentDark} weight="duotone" />
                 <Text style={s.eyebrow}>STUDIO LẬP KẾ HOẠCH ĐÀ LẠT · AI CO-PILOT</Text>
               </View>
               <Text accessibilityRole="header" style={s.title}>
@@ -522,7 +644,7 @@ export function PlanBuilderModal({
               accessibilityLabel="Đóng Studio lập kế hoạch"
               style={({ pressed }) => [s.closeBtn, pressed && { opacity: 0.78 }]}
             >
-              <Ionicons name="close" size={18} color={theme.ink} />
+              <AppIcon name="close" size={18} color={theme.ink} weight="bold" />
             </Pressable>
           </View>
 
@@ -547,7 +669,7 @@ export function PlanBuilderModal({
                     passed && s.stepPillDone,
                   ]}
                 >
-                  {passed && <Ionicons name="checkmark" size={13} color={theme.pine} />}
+                  {passed && <AppIcon name="check" size={13} color={theme.pine} weight="bold" />}
                   <Text
                     style={[
                       s.stepText,
@@ -569,7 +691,7 @@ export function PlanBuilderModal({
                 {profile?.ai_memory_summary ? (
                   <View style={s.memoryBox}>
                     <View style={s.inlineTitleRow}>
-                      <Ionicons name="hardware-chip-outline" size={14} color={theme.pine} />
+                      <AppIcon name="cpu" size={15} color={theme.pine} weight="duotone" />
                       <Text style={s.memoryTitle}>Hồ sơ Tay lái đang áp dụng</Text>
                     </View>
                     <Text style={s.memorySub}>{profile.ai_memory_summary}</Text>
@@ -580,7 +702,7 @@ export function PlanBuilderModal({
                 <View style={s.card}>
                   <View style={s.rowBetween}>
                     <View style={s.inlineTitleRow}>
-                      <Ionicons name="location-outline" size={16} color={theme.pine} />
+                      <AppIcon name="pin" size={16} color={theme.pine} weight="duotone" />
                       <Text style={s.label}>Điểm xuất phát (TP.HCM & lân cận)</Text>
                     </View>
                     <Pressable
@@ -588,14 +710,14 @@ export function PlanBuilderModal({
                       onPress={() => void handleDetectOriginGps()}
                       style={s.gpsBtn}
                     >
-                      <Ionicons name="locate-outline" size={14} color={theme.info} />
+                      <AppIcon name="gps" size={14} color={theme.info} weight="duotone" />
                       <Text style={s.gpsBtnText}>{gpsBusy ? 'Định vị…' : 'Lấy GPS'}</Text>
                     </Pressable>
                   </View>
 
                   <View style={s.originBanner}>
                     <View style={s.inlineTitleRow}>
-                      <Ionicons name="checkmark-circle" size={15} color={theme.pine} />
+                      <AppIcon name="checkCircle" size={15} color={theme.pine} weight="fill" />
                       <Text style={s.originChosenName}>{origin.name}</Text>
                     </View>
                     {!!origin.exit_tip && (
@@ -673,7 +795,7 @@ export function PlanBuilderModal({
                 {/* Duration, Date & Time */}
                 <View style={s.card}>
                   <View style={s.inlineTitleRow}>
-                    <Ionicons name="calendar-outline" size={16} color={theme.pine} />
+                    <AppIcon name="calendar" size={16} color={theme.pine} weight="duotone" />
                     <Text style={s.label}>Thời gian & Giờ xuất phát</Text>
                   </View>
                   <View style={s.row}>
@@ -730,7 +852,15 @@ export function PlanBuilderModal({
                         onPress={() => setDepartureTime(t)}
                         style={[s.chip, departureTime === t && s.chipActive]}
                       >
-                        <Text style={[s.chipText, departureTime === t && s.chipTextActive]}>{t}</Text>
+                        <Text
+                          style={[
+                            s.chipText,
+                            { fontFamily: fonts.monoBold },
+                            departureTime === t && s.chipTextActive,
+                          ]}
+                        >
+                          {t}
+                        </Text>
                       </Pressable>
                     ))}
                   </View>
@@ -740,7 +870,7 @@ export function PlanBuilderModal({
                 <View style={s.card}>
                   <View style={s.rowBetween}>
                     <View style={s.inlineTitleRow}>
-                      <Ionicons name="wallet-outline" size={16} color={theme.pine} />
+                      <AppIcon name="wallet" size={16} color={theme.pine} weight="duotone" />
                       <Text style={s.label}>Tổng ngân sách chuyến đi (VNĐ)</Text>
                     </View>
                     <Text style={s.budgetHighlight}>{formatVnd(budgetVnd)}</Text>
@@ -771,7 +901,7 @@ export function PlanBuilderModal({
                   </View>
                   <Text style={s.budgetHint}>
                     Phân bổ gợi ý cho {daysCount}N{nights}Đ: Phòng ≤{' '}
-                    <Text style={{ fontWeight: '800', color: theme.pine }}>
+                    <Text style={{ fontFamily: fonts.sansBold, color: theme.pine }}>
                       {formatVnd(suggestedNightlyCap)}/đêm
                     </Text>{' '}
                     · Xăng xe máy ~{formatVnd(210000)} · Ăn uống & Cafe còn ~
@@ -782,7 +912,7 @@ export function PlanBuilderModal({
                 {/* Pace, Cloud Hunting & Presets */}
                 <View style={s.card}>
                   <View style={s.inlineTitleRow}>
-                    <Ionicons name="leaf-outline" size={16} color={theme.pine} />
+                    <AppIcon name="pine" size={16} color={theme.pine} weight="duotone" />
                     <Text style={s.label}>Nhịp độ & Phong cách khám phá Đà Lạt</Text>
                   </View>
                   <View style={s.row}>
@@ -794,10 +924,11 @@ export function PlanBuilderModal({
                           onPress={() => setTripPace(p.id)}
                           style={[s.chip, active && s.chipActive]}
                         >
-                          <Ionicons
+                          <AppIcon
                             name={p.icon}
                             size={14}
                             color={active ? theme.onPine : theme.muted}
+                            weight={active ? 'fill' : 'duotone'}
                           />
                           <Text style={[s.chipText, active && s.chipTextActive]}>
                             {p.label} ({p.desc})
@@ -813,10 +944,11 @@ export function PlanBuilderModal({
                     accessibilityState={{ checked: huntClouds }}
                     style={[s.toggleRow, huntClouds && s.toggleRowActive]}
                   >
-                    <Ionicons
-                      name={huntClouds ? 'checkbox' : 'square-outline'}
+                    <AppIcon
+                      name={huntClouds ? 'checkSquare' : 'square'}
                       size={20}
                       color={huntClouds ? theme.pine : theme.muted}
+                      weight={huntClouds ? 'fill' : 'regular'}
                     />
                     <Text style={[s.toggleText, huntClouds && { color: theme.pine }]}>
                       Lịch trình Săn mây sáng sớm (khởi hành 05:15 tại Đà Lạt)
@@ -833,10 +965,11 @@ export function PlanBuilderModal({
                           onPress={() => toggleInterest(item.id)}
                           style={[s.chip, active && s.chipActive]}
                         >
-                          <Ionicons
+                          <AppIcon
                             name={item.icon}
                             size={14}
                             color={active ? theme.onPine : theme.muted}
+                            weight={active ? 'fill' : 'duotone'}
                           />
                           <Text style={[s.chipText, active && s.chipTextActive]}>{item.label}</Text>
                         </Pressable>
@@ -892,15 +1025,16 @@ export function PlanBuilderModal({
                   <View style={s.card}>
                     <Pressable onPress={() => setShowPrepTips(v => !v)} style={s.rowBetween}>
                       <View style={s.inlineTitleRow}>
-                        <Ionicons name="book-outline" size={16} color={theme.pine} />
+                        <AppIcon name="book" size={16} color={theme.pine} weight="duotone" />
                         <Text style={s.label}>
                           Cẩm nang đi xe máy Đà Lạt ({prepTips.length} lưu ý)
                         </Text>
                       </View>
-                      <Ionicons
-                        name={showPrepTips ? 'chevron-up' : 'chevron-down'}
+                      <AppIcon
+                        name={showPrepTips ? 'caretUp' : 'caretDown'}
                         size={18}
                         color={theme.pine}
+                        weight="bold"
                       />
                     </Pressable>
                     {showPrepTips &&
@@ -915,14 +1049,14 @@ export function PlanBuilderModal({
 
                 {!!error && (
                   <View accessibilityRole="alert" style={s.errorBox}>
-                    <Ionicons name="alert-circle-outline" size={18} color={theme.danger} />
+                    <AppIcon name="warning" size={18} color={theme.danger} weight="duotone" />
                     <Text style={s.errorText}>{error}</Text>
                   </View>
                 )}
 
                 <ActionButton
                   label="Tiếp tục: Chọn Lưu trú & Điểm muốn đi"
-                  icon="arrow-forward"
+                  icon="arrowRight"
                   variant="primary"
                   onPress={() => {
                     setError('');
@@ -936,14 +1070,50 @@ export function PlanBuilderModal({
             {step === 2 && (
               <>
                 <View style={s.card}>
-                  <View style={s.inlineTitleRow}>
-                    <Ionicons name="home-outline" size={16} color={theme.pine} />
-                    <Text style={s.label}>Chọn nơi lưu trú tại Đà Lạt ({nights} đêm)</Text>
+                  <View style={s.rowBetween}>
+                    <View style={s.inlineTitleRow}>
+                      <AppIcon name="home" size={16} color={theme.pine} weight="duotone" />
+                      <Text style={s.label}>Chọn nơi lưu trú ({nights} đêm)</Text>
+                    </View>
+                    {stayMode === 'CATALOG' && staysCatalog.length > 1 && (
+                      <RefreshPillButton
+                        compact
+                        label="Làm mới"
+                        onPress={() => setStayShuffleSeed(v => v + 1)}
+                      />
+                    )}
                   </View>
                   <Text style={s.subLabel}>
-                    Dữ liệu 100% có thật kèm link Google Maps / Website / Fanpage để bạn tự kiểm
-                    chứng giá & phòng trước khi đặt.
+                    Dữ liệu có thật kèm link Google Maps / Website / Fanpage để bạn tự kiểm chứng
+                    giá & phòng trước khi đặt.
                   </Text>
+
+                  {activeChosenStayObj?.name && (
+                    <View style={s.originBanner}>
+                      <View style={s.rowBetween}>
+                        <View style={s.inlineTitleRow}>
+                          <AppIcon name="checkCircle" size={15} color={theme.pine} weight="fill" />
+                          <Text style={s.originChosenName} numberOfLines={1}>
+                            Đang chọn: {activeChosenStayObj.name}
+                          </Text>
+                        </View>
+                        <Pressable
+                          onPress={() => {
+                            setChosenStayId(null);
+                            setSelectedStay(null, null, null);
+                          }}
+                          hitSlop={8}
+                        >
+                          <Text style={{ fontSize: 11, color: theme.danger, fontFamily: fonts.sansBold }}>
+                            Bỏ chọn
+                          </Text>
+                        </Pressable>
+                      </View>
+                      <Text style={s.originTip}>
+                        Đã tự động đồng bộ từ mục Khám phá và điền sẵn vào tab &quot;Tự nhập chỗ đã đặt&quot;.
+                      </Text>
+                    </View>
+                  )}
 
                   <View style={s.row}>
                     {(
@@ -955,7 +1125,7 @@ export function PlanBuilderModal({
                     ).map(tab => (
                       <Pressable
                         key={tab.id}
-                        onPress={() => setStayMode(tab.id)}
+                        onPress={() => handleSelectStayMode(tab.id)}
                         style={[s.chip, stayMode === tab.id && s.chipActive]}
                       >
                         <Text style={[s.chipText, stayMode === tab.id && s.chipTextActive]}>
@@ -977,6 +1147,24 @@ export function PlanBuilderModal({
 
                   {stayMode === 'CUSTOM' && (
                     <View style={{ gap: 8, marginTop: 4 }}>
+                      {activeChosenStayObj?.name && (
+                        <View style={s.prefillBanner}>
+                          <AppIcon name="sparkle" size={14} color={theme.pine} weight="duotone" />
+                          <Text style={s.prefillText} numberOfLines={2}>
+                            {customStayName.trim() === activeChosenStayObj.name
+                              ? `Đã tự động điền từ "${activeChosenStayObj.name}". Bạn có thể sửa lại giá hoặc địa chỉ bên dưới.`
+                              : `Muốn lấy lại thông tin từ "${activeChosenStayObj.name}"?`}
+                          </Text>
+                          {customStayName.trim() !== activeChosenStayObj.name && (
+                            <Pressable
+                              onPress={() => populateCustomStayFromPlace(activeChosenStayObj)}
+                              style={s.prefillBtn}
+                            >
+                              <Text style={s.prefillBtnText}>Điền lại</Text>
+                            </Pressable>
+                          )}
+                        </View>
+                      )}
                       <TextInput
                         value={customStayName}
                         onChangeText={setCustomStayName}
@@ -1030,7 +1218,7 @@ export function PlanBuilderModal({
                         placeholderTextColor={theme.muted}
                         style={s.input}
                       />
-                      <Text style={s.subLabel}>
+                      <Text style={[s.subLabel, { fontFamily: fonts.mono }]}>
                         Tọa độ neo bản đồ: {customStayCoords.lat.toFixed(4)},{' '}
                         {customStayCoords.lng.toFixed(4)}
                       </Text>
@@ -1046,7 +1234,11 @@ export function PlanBuilderModal({
                         placeholderTextColor={theme.muted}
                         style={s.input}
                       />
-                      {filteredStays.slice(0, 16).map(st => {
+                      <Text style={s.countHint}>
+                        Hiển thị {shownStays.length}/{filteredStays.length} nơi lưu trú · Bấm
+                        &quot;Làm mới&quot; để xáo trộn gợi ý khác
+                      </Text>
+                      {shownStays.map(st => {
                         const selected = chosenStayId === st.place_id;
                         const fitsBudget = st.price_min_vnd <= suggestedNightlyCap;
                         const diff = diffMap[st.road_difficulty] ?? diffMap.EASY;
@@ -1060,13 +1252,20 @@ export function PlanBuilderModal({
                                 {st.name}
                               </Text>
                               <View style={s.ratingRow}>
-                                <Ionicons name="star" size={12} color={theme.accentDark} />
+                                <AppIcon
+                                  name="star"
+                                  size={12}
+                                  color={theme.accentDark}
+                                  weight="fill"
+                                />
                                 <Text style={s.stayRating}>{st.rating.toFixed(1)}</Text>
                               </View>
                             </View>
                             <Text style={s.stayAddr} numberOfLines={2}>
                               {st.address}
-                              {st.dist_to_center_km ? ` · Cách Chợ ĐL ~${st.dist_to_center_km}km` : ''}
+                              {st.dist_to_center_km != null
+                                ? ` · Cách Chợ ĐL ~${st.dist_to_center_km}km`
+                                : ''}
                             </Text>
                             <View style={s.row}>
                               <BadgePill
@@ -1084,7 +1283,7 @@ export function PlanBuilderModal({
                                   onPress={() => void Linking.openURL(st.google_maps_url!)}
                                   style={s.linkChip}
                                 >
-                                  <Ionicons name="map-outline" size={13} color={theme.ink} />
+                                  <AppIcon name="map" size={13} color={theme.ink} weight="duotone" />
                                   <Text style={s.linkChipText}>Maps</Text>
                                 </Pressable>
                               )}
@@ -1093,7 +1292,7 @@ export function PlanBuilderModal({
                                   onPress={() => void Linking.openURL(st.website_url!)}
                                   style={s.linkChip}
                                 >
-                                  <Ionicons name="globe-outline" size={13} color={theme.ink} />
+                                  <AppIcon name="globe" size={13} color={theme.ink} weight="duotone" />
                                   <Text style={s.linkChipText}>Web</Text>
                                 </Pressable>
                               )}
@@ -1102,12 +1301,17 @@ export function PlanBuilderModal({
                                   onPress={() => void Linking.openURL(st.fanpage_url!)}
                                   style={s.linkChip}
                                 >
-                                  <Ionicons name="logo-facebook" size={13} color={theme.ink} />
+                                  <AppIcon
+                                    name="facebook"
+                                    size={13}
+                                    color={theme.ink}
+                                    weight="duotone"
+                                  />
                                   <Text style={s.linkChipText}>Page</Text>
                                 </Pressable>
                               )}
                               <Pressable
-                                onPress={() => setChosenStayId(selected ? null : st.place_id)}
+                                onPress={() => handleToggleCatalogStay(st)}
                                 style={[s.selectStayBtn, selected && s.selectStayBtnActive]}
                               >
                                 <Text
@@ -1128,16 +1332,31 @@ export function PlanBuilderModal({
                 <View style={s.card}>
                   <View style={s.rowBetween}>
                     <View style={s.inlineTitleRow}>
-                      <Ionicons name="pin-outline" size={16} color={theme.pine} />
-                      <Text style={s.label}>Các điểm MUỐN ghé ({mustVisitIds.length}/10)</Text>
+                      <AppIcon name="pushPin" size={16} color={theme.pine} weight="duotone" />
+                      <Text style={s.label}>Điểm MUỐN ghé ({mustVisitIds.length}/10)</Text>
                     </View>
-                    {mustVisitIds.length > 0 && (
-                      <Pressable onPress={() => setMustVisitIds([])} hitSlop={8}>
-                        <Text style={{ fontSize: 12, color: theme.danger, fontWeight: '700' }}>
-                          Bỏ chọn hết
-                        </Text>
-                      </Pressable>
-                    )}
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      {mustVisitIds.length > 0 && (
+                        <Pressable onPress={() => setMustVisitIds([])} hitSlop={8}>
+                          <Text
+                            style={{
+                              fontSize: 12,
+                              color: theme.danger,
+                              fontFamily: fonts.sansBold,
+                            }}
+                          >
+                            Bỏ hết
+                          </Text>
+                        </Pressable>
+                      )}
+                      {filteredSpots.length > 1 && (
+                        <RefreshPillButton
+                          compact
+                          label="Làm mới"
+                          onPress={() => setSpotShuffleSeed(v => v + 1)}
+                        />
+                      )}
+                    </View>
                   </View>
                   <Text style={s.subLabel}>
                     Chọn trước quán cafe, món ngon, điểm tham quan yêu thích (hoặc bỏ trống để AI tự
@@ -1156,7 +1375,7 @@ export function PlanBuilderModal({
                             style={s.selectedTag}
                           >
                             <Text style={s.selectedTagText}>{found.name}</Text>
-                            <Ionicons name="close" size={13} color={theme.onPine} />
+                            <AppIcon name="close" size={12} color={theme.onPine} weight="bold" />
                           </Pressable>
                         );
                       })}
@@ -1192,8 +1411,13 @@ export function PlanBuilderModal({
                     style={s.input}
                   />
 
+                  <Text style={s.countHint}>
+                    Hiển thị {shownSpots.length}/{filteredSpots.length} địa điểm · Bấm &quot;Làm
+                    mới&quot; để xem bộ gợi ý khác
+                  </Text>
+
                   <View style={{ gap: 6 }}>
-                    {filteredSpots.slice(0, 15).map(sp => {
+                    {shownSpots.map(sp => {
                       const picked = mustVisitIds.includes(sp.place_id);
                       const diff = diffMap[sp.road_difficulty] ?? diffMap.EASY;
                       return (
@@ -1212,7 +1436,7 @@ export function PlanBuilderModal({
                               accessibilityLabel={`Xem ${sp.name} trên bản đồ`}
                               style={s.miniMapBtn}
                             >
-                              <Ionicons name="map-outline" size={15} color={theme.ink} />
+                              <AppIcon name="map" size={15} color={theme.ink} weight="duotone" />
                             </Pressable>
                           )}
                           <Pressable
@@ -1231,7 +1455,7 @@ export function PlanBuilderModal({
 
                 {!!error && (
                   <View accessibilityRole="alert" style={s.errorBox}>
-                    <Ionicons name="alert-circle-outline" size={18} color={theme.danger} />
+                    <AppIcon name="warning" size={18} color={theme.danger} weight="duotone" />
                     <Text style={s.errorText}>{error}</Text>
                   </View>
                 )}
@@ -1242,14 +1466,14 @@ export function PlanBuilderModal({
                       ? 'Đang tính tuyến đường & gom cụm địa điểm…'
                       : 'Tạo bản nháp & Mở Studio chỉnh sửa'
                   }
-                  icon="sparkles-outline"
+                  icon="sparkle"
                   variant="primary"
                   loading={busy}
                   onPress={() => void handleGenerateDraft()}
                 />
                 <ActionButton
                   label="Quay lại Bước 1 (Xuất phát & Ngân sách)"
-                  icon="arrow-back"
+                  icon="arrowLeft"
                   variant="secondary"
                   onPress={() => setStep(1)}
                 />
@@ -1264,18 +1488,20 @@ export function PlanBuilderModal({
                   <Text style={s.draftSummary}>{draft.metadata?.ai_summary}</Text>
                   <View style={s.statsRow}>
                     <View style={s.statPill}>
-                      <Ionicons name="location-outline" size={12} color={theme.heroInk} />
+                      <AppIcon name="pin" size={12} color={theme.heroInk} weight="duotone" />
                       <Text style={s.statVal}>
                         {draft.metadata?.origin?.name?.split('·')[0].trim() || 'TP.HCM'}
                       </Text>
                     </View>
                     <View style={s.statPill}>
-                      <Ionicons name="home-outline" size={12} color={theme.heroInk} />
+                      <AppIcon name="home" size={12} color={theme.heroInk} weight="duotone" />
                       <Text style={s.statVal}>{draft.metadata?.stay_place_name}</Text>
                     </View>
                     <View style={s.statPill}>
-                      <Ionicons name="speedometer-outline" size={12} color={theme.heroInk} />
-                      <Text style={s.statVal}>~{budgetInfo?.total_distance_km ?? 620} km</Text>
+                      <AppIcon name="gauge" size={12} color={theme.heroInk} weight="duotone" />
+                      <Text style={[s.statVal, { fontFamily: fonts.monoBold }]}>
+                        ~{budgetInfo?.total_distance_km ?? 620} km
+                      </Text>
                     </View>
                   </View>
                 </View>
@@ -1284,13 +1510,13 @@ export function PlanBuilderModal({
                 <View style={s.card}>
                   <View style={s.rowBetween}>
                     <View style={s.inlineTitleRow}>
-                      <Ionicons name="wallet-outline" size={16} color={theme.pine} />
+                      <AppIcon name="wallet" size={16} color={theme.pine} weight="duotone" />
                       <Text style={s.label}>Kiểm soát ngân sách thực tế</Text>
                     </View>
                     <Text
                       style={{
-                        fontSize: 14,
-                        fontWeight: '800',
+                        fontSize: 13,
+                        fontFamily: fonts.monoBold,
                         color: budgetColor,
                         fontVariant: ['tabular-nums'],
                       }}
@@ -1321,7 +1547,7 @@ export function PlanBuilderModal({
                 {warnings.length > 0 && (
                   <View style={s.warningCard}>
                     <View style={s.inlineTitleRow}>
-                      <Ionicons name="warning-outline" size={16} color={theme.warning} />
+                      <AppIcon name="warning" size={16} color={theme.warning} weight="duotone" />
                       <Text style={s.warningHead}>
                         Phát hiện {warnings.length} điểm cần lưu ý trong lịch trình
                       </Text>
@@ -1338,7 +1564,7 @@ export function PlanBuilderModal({
                           ? 'Đang tối ưu lộ trình…'
                           : 'Tự động tối ưu đường gần nhất'
                       }
-                      icon="flash-outline"
+                      icon="bolt"
                       variant="accent"
                       loading={editBusy}
                       onPress={() => void handleEditMutation({ action: 'AUTO_OPTIMIZE' })}
@@ -1348,14 +1574,14 @@ export function PlanBuilderModal({
 
                 {!!changeNotice && (
                   <View style={s.noticeBanner}>
-                    <Ionicons name="checkmark-circle" size={16} color={theme.success} />
+                    <AppIcon name="checkCircle" size={16} color={theme.success} weight="fill" />
                     <Text style={s.noticeText}>{changeNotice}</Text>
                   </View>
                 )}
 
                 {draft.weather?.summary && (
                   <View style={s.weatherStrip}>
-                    <Ionicons name="partly-sunny-outline" size={16} color={theme.info} />
+                    <AppIcon name="cloudSun" size={16} color={theme.info} weight="duotone" />
                     <Text style={s.weatherText}>{draft.weather.summary}</Text>
                   </View>
                 )}
@@ -1380,7 +1606,7 @@ export function PlanBuilderModal({
                           onPress={() => void Linking.openURL(day.google_maps_dir_url!)}
                           style={s.gmapsBtn}
                         >
-                          <Ionicons name="navigate-outline" size={14} color={theme.info} />
+                          <AppIcon name="navigate" size={14} color={theme.info} weight="duotone" />
                           <Text style={s.gmapsBtnText}>
                             Xem tuyến xe máy Ngày {day.day_number} trên Google Maps
                           </Text>
@@ -1397,10 +1623,11 @@ export function PlanBuilderModal({
                                 <Text style={s.actTime}>{a.start_time}</Text>
                                 <View style={{ flex: 1, gap: 2 }}>
                                   <View style={s.inlineTitleRow}>
-                                    <Ionicons
-                                      name={a.type === 'REST' ? 'cafe-outline' : 'location-outline'}
+                                    <AppIcon
+                                      name={a.type === 'REST' ? 'coffee' : 'pin'}
                                       size={14}
                                       color={a.type === 'REST' ? theme.warning : theme.pine}
+                                      weight="duotone"
                                     />
                                     <Text style={s.actName} numberOfLines={2}>
                                       {a.name}
@@ -1424,7 +1651,7 @@ export function PlanBuilderModal({
                                       onPress={() => void Linking.openURL(a.place!.google_maps_url!)}
                                       style={s.actEditBtn}
                                     >
-                                      <Ionicons name="map-outline" size={13} color={theme.ink} />
+                                      <AppIcon name="map" size={13} color={theme.ink} weight="duotone" />
                                       <Text style={s.actEditText}>Maps</Text>
                                     </Pressable>
                                   )}
@@ -1435,7 +1662,7 @@ export function PlanBuilderModal({
                                     }
                                     style={s.actEditBtn}
                                   >
-                                    <Ionicons name="swap-horizontal-outline" size={13} color={theme.ink} />
+                                    <AppIcon name="swap" size={13} color={theme.ink} weight="duotone" />
                                     <Text style={s.actEditText}>Đổi điểm</Text>
                                   </Pressable>
                                   <Pressable
@@ -1455,7 +1682,7 @@ export function PlanBuilderModal({
                                       },
                                     ]}
                                   >
-                                    <Ionicons name="trash-outline" size={13} color={theme.danger} />
+                                    <AppIcon name="trash" size={13} color={theme.danger} weight="duotone" />
                                     <Text style={[s.actEditText, { color: theme.danger }]}>Bỏ</Text>
                                   </Pressable>
                                 </View>
@@ -1470,14 +1697,16 @@ export function PlanBuilderModal({
                           onPress={() => {
                             setAddDayNumber(addDayNumber === day.day_number ? null : day.day_number);
                             setAddSearch('');
+                            setAddShuffleSeed(0);
                             setAddGeoResults([]);
                           }}
                           style={s.addDayBtn}
                         >
-                          <Ionicons
-                            name={addDayNumber === day.day_number ? 'chevron-up' : 'add-circle-outline'}
+                          <AppIcon
+                            name={addDayNumber === day.day_number ? 'caretUp' : 'plusCircle'}
                             size={15}
                             color={theme.pine}
+                            weight="duotone"
                           />
                           <Text style={s.addDayBtnText}>
                             {addDayNumber === day.day_number
@@ -1489,25 +1718,34 @@ export function PlanBuilderModal({
 
                       {addDayNumber === day.day_number && (
                         <View style={s.inlineDrawer}>
-                          <View style={s.row}>
-                            <Pressable
-                              onPress={() => setAddTab('CATALOG')}
-                              style={[s.chip, addTab === 'CATALOG' && s.chipActive]}
-                            >
-                              <Text style={[s.chipText, addTab === 'CATALOG' && s.chipTextActive]}>
-                                Danh mục Đà Lạt
-                              </Text>
-                            </Pressable>
-                            <Pressable
-                              onPress={() => setAddTab('SEARCH_REAL')}
-                              style={[s.chip, addTab === 'SEARCH_REAL' && s.chipActive]}
-                            >
-                              <Text
-                                style={[s.chipText, addTab === 'SEARCH_REAL' && s.chipTextActive]}
+                          <View style={s.rowBetween}>
+                            <View style={s.row}>
+                              <Pressable
+                                onPress={() => setAddTab('CATALOG')}
+                                style={[s.chip, addTab === 'CATALOG' && s.chipActive]}
                               >
-                                Tìm địa chỉ thật (OSM)
-                              </Text>
-                            </Pressable>
+                                <Text style={[s.chipText, addTab === 'CATALOG' && s.chipTextActive]}>
+                                  Danh mục Đà Lạt
+                                </Text>
+                              </Pressable>
+                              <Pressable
+                                onPress={() => setAddTab('SEARCH_REAL')}
+                                style={[s.chip, addTab === 'SEARCH_REAL' && s.chipActive]}
+                              >
+                                <Text
+                                  style={[s.chipText, addTab === 'SEARCH_REAL' && s.chipTextActive]}
+                                >
+                                  Tìm địa chỉ thật (OSM)
+                                </Text>
+                              </Pressable>
+                            </View>
+                            {addTab === 'CATALOG' && addableCatalogPool.length > 1 && (
+                              <RefreshPillButton
+                                compact
+                                label="Làm mới"
+                                onPress={() => setAddShuffleSeed(v => v + 1)}
+                              />
+                            )}
                           </View>
 
                           <View style={s.searchRow}>
@@ -1641,46 +1879,63 @@ export function PlanBuilderModal({
                       <Text style={[s.label, { flex: 1 }]}>
                         {`Đổi "${swapTarget.activityName}" (Ngày ${swapTarget.dayNumber})`}
                       </Text>
-                      <Pressable onPress={() => setSwapTarget(null)} hitSlop={8}>
-                        <Ionicons name="close" size={18} color={theme.muted} />
-                      </Pressable>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                        {swapAlts.length > 1 && (
+                          <RefreshPillButton
+                            compact
+                            label="Làm mới"
+                            onPress={() => setSwapPage(v => v + 1)}
+                          />
+                        )}
+                        <Pressable onPress={() => setSwapTarget(null)} hitSlop={8}>
+                          <AppIcon name="close" size={18} color={theme.muted} weight="bold" />
+                        </Pressable>
+                      </View>
                     </View>
                     {swapLoading ? (
                       <ActivityIndicator color={theme.pine} />
-                    ) : swapAlts.length === 0 ? (
+                    ) : visibleSwapAlts.length === 0 ? (
                       <Text style={s.subLabel}>Không còn điểm thay thế gần khu vực này.</Text>
                     ) : (
-                      swapAlts.map(alt => (
-                        <Pressable
-                          key={alt.place_id}
-                          disabled={editBusy}
-                          onPress={() =>
-                            void handleEditMutation({
-                              action: 'SWAP',
-                              day_number: swapTarget.dayNumber,
-                              activity_id: swapTarget.activityId,
-                              new_place_id: alt.place_id,
-                            })
-                          }
-                          style={s.altRow}
-                        >
-                          <View style={{ flex: 1 }}>
-                            <Text style={s.spotName}>{alt.name}</Text>
-                            <Text style={s.spotMeta}>
-                              Cách {alt.distance_km ?? '?'}km (~{alt.eta_minutes ?? '?'}p) ·{' '}
-                              {formatPriceRange(alt.price_min_vnd, alt.price_max_vnd)}
-                            </Text>
-                          </View>
-                          <Text style={s.altChoose}>Chọn đổi</Text>
-                        </Pressable>
-                      ))
+                      <>
+                        {swapAlts.length > SWAP_PAGE_SIZE && (
+                          <Text style={s.countHint}>
+                            Hiển thị {visibleSwapAlts.length}/{swapAlts.length} điểm thay thế phù hợp ·
+                            Bấm &quot;Làm mới&quot; để xem thêm
+                          </Text>
+                        )}
+                        {visibleSwapAlts.map(alt => (
+                          <Pressable
+                            key={alt.place_id}
+                            disabled={editBusy}
+                            onPress={() =>
+                              void handleEditMutation({
+                                action: 'SWAP',
+                                day_number: swapTarget.dayNumber,
+                                activity_id: swapTarget.activityId,
+                                new_place_id: alt.place_id,
+                              })
+                            }
+                            style={s.altRow}
+                          >
+                            <View style={{ flex: 1 }}>
+                              <Text style={s.spotName}>{alt.name}</Text>
+                              <Text style={s.spotMeta}>
+                                Cách {alt.distance_km ?? '?'}km (~{alt.eta_minutes ?? '?'}p) ·{' '}
+                                {formatPriceRange(alt.price_min_vnd, alt.price_max_vnd)}
+                              </Text>
+                            </View>
+                            <Text style={s.altChoose}>Chọn đổi</Text>
+                          </Pressable>
+                        ))}
+                      </>
                     )}
                   </View>
                 )}
 
                 {!!error && (
                   <View accessibilityRole="alert" style={s.errorBox}>
-                    <Ionicons name="alert-circle-outline" size={18} color={theme.danger} />
+                    <AppIcon name="warning" size={18} color={theme.danger} weight="duotone" />
                     <Text style={s.errorText}>{error}</Text>
                   </View>
                 )}
@@ -1691,7 +1946,7 @@ export function PlanBuilderModal({
                       ? 'Đang kích hoạt hành trình…'
                       : 'Xác nhận & Kích hoạt Live Tracking'
                   }
-                  icon="checkmark-circle-outline"
+                  icon="checkCircle"
                   variant="primary"
                   loading={confirming}
                   disabled={editBusy}
@@ -1699,7 +1954,7 @@ export function PlanBuilderModal({
                 />
                 <ActionButton
                   label="Quay lại Bước 2 (Đổi chỗ ở / Điểm muốn đi)"
-                  icon="arrow-back"
+                  icon="arrowLeft"
                   variant="secondary"
                   onPress={() => setStep(2)}
                 />
@@ -1720,7 +1975,7 @@ const createStyles = (t: AppPalette) =>
       borderTopLeftRadius: radius.xxl,
       borderTopRightRadius: radius.xxl,
       borderTopWidth: 1,
-      borderColor: t.border,
+      borderColor: t.glassRimTop,
       maxHeight: '94%',
       paddingHorizontal: 16,
       paddingTop: 10,
@@ -1739,15 +1994,26 @@ const createStyles = (t: AppPalette) =>
     },
     header: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10 },
     eyebrowRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-    eyebrow: { fontSize: 11, fontWeight: '800', color: t.accentDark, letterSpacing: 0.6 },
-    title: { fontSize: 19, fontWeight: '900', color: t.ink, letterSpacing: -0.3 },
+    eyebrow: {
+      fontSize: 10,
+      fontFamily: fonts.monoBold,
+      color: t.accentDark,
+      letterSpacing: 0.9,
+    },
+    title: {
+      fontSize: 20,
+      fontFamily: fonts.serifBold,
+      color: t.ink,
+      letterSpacing: -0.3,
+    },
     closeBtn: {
       width: 42,
       height: 42,
       borderRadius: radius.pill,
-      backgroundColor: t.surface,
+      backgroundColor: t.glassSurface,
       borderWidth: 1,
       borderColor: t.border,
+      borderTopColor: t.glassRimTop,
       alignItems: 'center',
       justifyContent: 'center',
     },
@@ -1756,17 +2022,19 @@ const createStyles = (t: AppPalette) =>
       flex: 1,
       minHeight: 38,
       borderRadius: radius.md,
-      backgroundColor: t.surfaceMuted,
+      backgroundColor: t.glassInset,
+      borderWidth: 1,
+      borderColor: t.border,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
       gap: 4,
     },
-    stepPillActive: { backgroundColor: t.pine },
+    stepPillActive: { backgroundColor: t.pine, borderColor: t.pine },
     stepPillDone: { backgroundColor: t.pineSoft, borderWidth: 1, borderColor: t.pineBorder },
-    stepText: { fontSize: 12, fontWeight: '700', color: t.muted },
-    stepTextActive: { color: t.onPine, fontWeight: '800' },
-    stepTextDone: { color: t.pine, fontWeight: '800' },
+    stepText: { fontSize: 12, fontFamily: fonts.sansSemiBold, color: t.muted },
+    stepTextActive: { color: t.onPine, fontFamily: fonts.sansBold },
+    stepTextDone: { color: t.pine, fontFamily: fonts.sansBold },
     body: { gap: 12, paddingBottom: 28 },
     inlineTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
     memoryBox: {
@@ -1779,18 +2047,24 @@ const createStyles = (t: AppPalette) =>
       padding: 12,
       gap: 3,
     },
-    memoryTitle: { fontSize: 12, fontWeight: '800', color: t.pine },
-    memorySub: { fontSize: 13, color: t.ink, lineHeight: 19 },
+    memoryTitle: { fontSize: 12, fontFamily: fonts.sansBold, color: t.pine },
+    memorySub: { fontSize: 13, fontFamily: fonts.sans, color: t.ink, lineHeight: 19 },
     card: {
-      backgroundColor: t.surface,
+      backgroundColor: t.glassSurface,
       borderRadius: radius.xl,
       padding: 15,
       borderWidth: 1,
       borderColor: t.border,
+      borderTopColor: t.glassRimTop,
       gap: 9,
     },
-    label: { fontSize: 14, fontWeight: '800', color: t.ink, flexShrink: 1 },
-    subLabel: { fontSize: 12, color: t.muted, lineHeight: 18 },
+    label: { fontSize: 14, fontFamily: fonts.sansBold, color: t.ink, flexShrink: 1 },
+    subLabel: { fontSize: 12, fontFamily: fonts.sans, color: t.muted, lineHeight: 18 },
+    countHint: {
+      fontSize: 11,
+      fontFamily: fonts.mono,
+      color: t.muted,
+    },
     row: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
     rowBetween: {
       flexDirection: 'row',
@@ -1803,7 +2077,7 @@ const createStyles = (t: AppPalette) =>
       paddingHorizontal: 11,
       paddingVertical: 7,
       borderRadius: radius.sm,
-      backgroundColor: t.surfaceMuted,
+      backgroundColor: t.glassInset,
       borderWidth: 1,
       borderColor: t.border,
       flexDirection: 'row',
@@ -1811,16 +2085,17 @@ const createStyles = (t: AppPalette) =>
       gap: 5,
     },
     chipActive: { backgroundColor: t.pine, borderColor: t.pine },
-    chipText: { fontSize: 12, fontWeight: '700', color: t.ink },
-    chipTextActive: { color: t.onPine },
+    chipText: { fontSize: 12, fontFamily: fonts.sansSemiBold, color: t.ink },
+    chipTextActive: { color: t.onPine, fontFamily: fonts.sansBold },
     input: {
-      backgroundColor: t.surfaceSubtle,
+      backgroundColor: t.glassInset,
       borderWidth: 1,
       borderColor: t.border,
       borderRadius: radius.md,
       paddingHorizontal: 12,
       paddingVertical: 10,
       fontSize: 13,
+      fontFamily: fonts.sans,
       color: t.ink,
       minHeight: 44,
     },
@@ -1832,7 +2107,7 @@ const createStyles = (t: AppPalette) =>
       borderRadius: radius.md,
       justifyContent: 'center',
     },
-    searchBtnText: { color: t.onPine, fontWeight: '800', fontSize: 13 },
+    searchBtnText: { color: t.onPine, fontFamily: fonts.sansBold, fontSize: 13 },
     gpsBtn: {
       minHeight: 36,
       backgroundColor: t.infoSoft,
@@ -1844,7 +2119,7 @@ const createStyles = (t: AppPalette) =>
       alignItems: 'center',
       gap: 4,
     },
-    gpsBtnText: { color: t.info, fontWeight: '800', fontSize: 12 },
+    gpsBtnText: { color: t.info, fontFamily: fonts.sansBold, fontSize: 12 },
     originBanner: {
       backgroundColor: t.pineSoft,
       borderWidth: 1,
@@ -1853,8 +2128,26 @@ const createStyles = (t: AppPalette) =>
       padding: 11,
       gap: 4,
     },
-    originChosenName: { fontSize: 13, fontWeight: '800', color: t.pine, flexShrink: 1 },
-    originTip: { fontSize: 12, color: t.inkSecondary, lineHeight: 17 },
+    originChosenName: { fontSize: 13, fontFamily: fonts.sansBold, color: t.pine, flexShrink: 1 },
+    originTip: { fontSize: 12, fontFamily: fonts.sans, color: t.inkSecondary, lineHeight: 17 },
+    prefillBanner: {
+      backgroundColor: t.pineSoft,
+      borderWidth: 1,
+      borderColor: t.pineBorder,
+      borderRadius: radius.md,
+      padding: 10,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    prefillText: { flex: 1, fontSize: 12, fontFamily: fonts.sansSemiBold, color: t.pine, lineHeight: 17 },
+    prefillBtn: {
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderRadius: radius.sm,
+      backgroundColor: t.pine,
+    },
+    prefillBtnText: { fontSize: 11, fontFamily: fonts.sansBold, color: t.onPine },
     geoList: {
       backgroundColor: t.surfaceSubtle,
       borderRadius: radius.md,
@@ -1863,19 +2156,20 @@ const createStyles = (t: AppPalette) =>
       overflow: 'hidden',
     },
     geoItem: { padding: 11, borderBottomWidth: 1, borderBottomColor: t.border, gap: 2 },
-    geoTitle: { fontSize: 13, fontWeight: '700', color: t.ink },
-    geoAddr: { fontSize: 11, color: t.muted },
+    geoTitle: { fontSize: 13, fontFamily: fonts.sansBold, color: t.ink },
+    geoAddr: { fontSize: 11, fontFamily: fonts.sans, color: t.muted },
     budgetHighlight: {
       fontSize: 16,
-      fontWeight: '900',
+      fontFamily: fonts.monoBold,
       color: t.pine,
       fontVariant: ['tabular-nums'],
     },
     budgetHint: {
       fontSize: 12,
+      fontFamily: fonts.sans,
       color: t.inkSecondary,
       lineHeight: 18,
-      backgroundColor: t.surfaceSubtle,
+      backgroundColor: t.glassInset,
       padding: 10,
       borderRadius: radius.sm,
     },
@@ -1883,7 +2177,7 @@ const createStyles = (t: AppPalette) =>
       minHeight: 44,
       padding: 11,
       borderRadius: radius.md,
-      backgroundColor: t.surfaceMuted,
+      backgroundColor: t.glassInset,
       borderWidth: 1,
       borderColor: t.border,
       flexDirection: 'row',
@@ -1891,26 +2185,26 @@ const createStyles = (t: AppPalette) =>
       gap: 8,
     },
     toggleRowActive: { backgroundColor: t.pineSoft, borderColor: t.pineBorder },
-    toggleText: { flex: 1, fontSize: 13, fontWeight: '700', color: t.ink },
+    toggleText: { flex: 1, fontSize: 13, fontFamily: fonts.sansBold, color: t.ink },
     presetCard: {
       padding: 12,
       borderRadius: radius.md,
-      backgroundColor: t.surfaceSubtle,
+      backgroundColor: t.glassInset,
       borderWidth: 1,
       borderColor: t.border,
       gap: 3,
     },
     presetCardActive: { backgroundColor: t.pineSoft, borderColor: t.pine, borderWidth: 1.5 },
-    presetTitle: { fontSize: 13, fontWeight: '800', color: t.ink },
-    presetDesc: { fontSize: 12, color: t.muted, lineHeight: 17 },
+    presetTitle: { fontSize: 13, fontFamily: fonts.sansBold, color: t.ink },
+    presetDesc: { fontSize: 12, fontFamily: fonts.sans, color: t.muted, lineHeight: 17 },
     tipItem: {
-      backgroundColor: t.surfaceSubtle,
+      backgroundColor: t.glassInset,
       borderRadius: radius.md,
       padding: 11,
       gap: 3,
     },
-    tipTitle: { fontSize: 13, fontWeight: '800', color: t.ink },
-    tipDetail: { fontSize: 12, color: t.muted, lineHeight: 18 },
+    tipTitle: { fontSize: 13, fontFamily: fonts.sansBold, color: t.ink },
+    tipDetail: { fontSize: 12, fontFamily: fonts.sans, color: t.muted, lineHeight: 18 },
     infoBox: {
       backgroundColor: t.pineSoft,
       borderWidth: 1,
@@ -1918,9 +2212,9 @@ const createStyles = (t: AppPalette) =>
       borderRadius: radius.md,
       padding: 12,
     },
-    infoBoxText: { fontSize: 12, color: t.pine, lineHeight: 18, fontWeight: '600' },
+    infoBoxText: { fontSize: 12, color: t.pine, lineHeight: 18, fontFamily: fonts.sansSemiBold },
     stayCard: {
-      backgroundColor: t.surfaceSubtle,
+      backgroundColor: t.glassInset,
       borderRadius: radius.md,
       padding: 12,
       borderWidth: 1,
@@ -1928,15 +2222,15 @@ const createStyles = (t: AppPalette) =>
       gap: 7,
     },
     stayCardSelected: { borderColor: t.pine, borderWidth: 2, backgroundColor: t.pineSoft },
-    stayName: { fontSize: 14, fontWeight: '800', color: t.ink, flex: 1 },
+    stayName: { fontSize: 14, fontFamily: fonts.sansBold, color: t.ink, flex: 1 },
     ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
     stayRating: {
       fontSize: 12,
-      fontWeight: '800',
+      fontFamily: fonts.monoBold,
       color: t.accentDark,
       fontVariant: ['tabular-nums'],
     },
-    stayAddr: { fontSize: 12, color: t.muted, lineHeight: 17 },
+    stayAddr: { fontSize: 12, fontFamily: fonts.sans, color: t.muted, lineHeight: 17 },
     linkActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center', marginTop: 2 },
     linkChip: {
       minHeight: 36,
@@ -1949,7 +2243,7 @@ const createStyles = (t: AppPalette) =>
       alignItems: 'center',
       gap: 4,
     },
-    linkChipText: { fontSize: 11, fontWeight: '700', color: t.ink },
+    linkChipText: { fontSize: 11, fontFamily: fonts.sansSemiBold, color: t.ink },
     selectStayBtn: {
       marginLeft: 'auto',
       minHeight: 36,
@@ -1961,7 +2255,7 @@ const createStyles = (t: AppPalette) =>
       justifyContent: 'center',
     },
     selectStayBtnActive: { backgroundColor: t.pine },
-    selectStayText: { fontSize: 12, fontWeight: '800', color: t.pine },
+    selectStayText: { fontSize: 12, fontFamily: fonts.sansBold, color: t.pine },
     selectedTag: {
       backgroundColor: t.pine,
       paddingHorizontal: 10,
@@ -1971,20 +2265,20 @@ const createStyles = (t: AppPalette) =>
       alignItems: 'center',
       gap: 5,
     },
-    selectedTagText: { color: t.onPine, fontSize: 11, fontWeight: '700' },
+    selectedTagText: { color: t.onPine, fontSize: 11, fontFamily: fonts.sansBold },
     spotRow: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 8,
-      backgroundColor: t.surfaceSubtle,
+      backgroundColor: t.glassInset,
       padding: 10,
       borderRadius: radius.md,
       borderWidth: 1,
       borderColor: t.border,
     },
     spotRowPicked: { backgroundColor: t.pineSoft, borderColor: t.pine },
-    spotName: { fontSize: 13, fontWeight: '700', color: t.ink },
-    spotMeta: { fontSize: 11, color: t.muted },
+    spotName: { fontSize: 13, fontFamily: fonts.sansBold, color: t.ink },
+    spotMeta: { fontSize: 11, fontFamily: fonts.sans, color: t.muted },
     miniMapBtn: {
       width: 36,
       height: 36,
@@ -2005,7 +2299,7 @@ const createStyles = (t: AppPalette) =>
       justifyContent: 'center',
     },
     miniAddBtnActive: { backgroundColor: t.pine },
-    miniAddText: { fontSize: 11, fontWeight: '800', color: t.pine },
+    miniAddText: { fontSize: 11, fontFamily: fonts.sansBold, color: t.pine },
     errorBox: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -2016,7 +2310,7 @@ const createStyles = (t: AppPalette) =>
       padding: 11,
       borderRadius: radius.md,
     },
-    errorText: { flex: 1, color: t.danger, fontSize: 13, fontWeight: '600' },
+    errorText: { flex: 1, color: t.danger, fontSize: 13, fontFamily: fonts.sansSemiBold },
     draftHero: {
       backgroundColor: t.heroBg,
       borderColor: t.heroBorder,
@@ -2025,8 +2319,8 @@ const createStyles = (t: AppPalette) =>
       padding: 16,
       gap: 6,
     },
-    draftTitle: { color: t.heroInk, fontSize: 18, fontWeight: '900' },
-    draftSummary: { color: t.heroSub, fontSize: 12, lineHeight: 18 },
+    draftTitle: { color: t.heroInk, fontSize: 20, fontFamily: fonts.serifBold },
+    draftSummary: { color: t.heroSub, fontSize: 12, fontFamily: fonts.sans, lineHeight: 18 },
     statsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 },
     statPill: {
       backgroundColor: t.heroSurface,
@@ -2037,7 +2331,7 @@ const createStyles = (t: AppPalette) =>
       alignItems: 'center',
       gap: 4,
     },
-    statVal: { color: t.heroInk, fontSize: 11, fontWeight: '700' },
+    statVal: { color: t.heroInk, fontSize: 11, fontFamily: fonts.sansBold },
     meterTrack: {
       height: 9,
       borderRadius: 6,
@@ -2047,9 +2341,9 @@ const createStyles = (t: AppPalette) =>
     meterFill: { height: '100%', borderRadius: 6 },
     budgetChip: {
       fontSize: 11,
-      fontWeight: '700',
+      fontFamily: fonts.monoBold,
       color: t.inkSecondary,
-      backgroundColor: t.surfaceSubtle,
+      backgroundColor: t.glassInset,
       paddingHorizontal: 9,
       paddingVertical: 5,
       borderRadius: radius.sm,
@@ -2063,10 +2357,10 @@ const createStyles = (t: AppPalette) =>
       borderColor: t.warningBorder,
       gap: 8,
     },
-    warningHead: { fontSize: 13, fontWeight: '800', color: t.warning, flexShrink: 1 },
+    warningHead: { fontSize: 13, fontFamily: fonts.sansBold, color: t.warning, flexShrink: 1 },
     warningItem: { gap: 2 },
-    warningTitle: { fontSize: 12, fontWeight: '800', color: t.ink },
-    warningDetail: { fontSize: 12, color: t.inkSecondary, lineHeight: 17 },
+    warningTitle: { fontSize: 12, fontFamily: fonts.sansBold, color: t.ink },
+    warningDetail: { fontSize: 12, fontFamily: fonts.sans, color: t.inkSecondary, lineHeight: 17 },
     noticeBanner: {
       backgroundColor: t.successSoft,
       borderColor: t.successBorder,
@@ -2077,7 +2371,7 @@ const createStyles = (t: AppPalette) =>
       alignItems: 'center',
       gap: 8,
     },
-    noticeText: { flex: 1, color: t.success, fontSize: 12, fontWeight: '700' },
+    noticeText: { flex: 1, color: t.success, fontSize: 12, fontFamily: fonts.sansBold },
     weatherStrip: {
       backgroundColor: t.infoSoft,
       borderColor: t.infoBorder,
@@ -2088,23 +2382,24 @@ const createStyles = (t: AppPalette) =>
       alignItems: 'center',
       gap: 8,
     },
-    weatherText: { flex: 1, color: t.info, fontSize: 12, fontWeight: '600', lineHeight: 17 },
+    weatherText: { flex: 1, color: t.info, fontSize: 12, fontFamily: fonts.sansSemiBold, lineHeight: 17 },
     dayPreviewCard: {
-      backgroundColor: t.surface,
+      backgroundColor: t.glassSurface,
       borderRadius: radius.lg,
       padding: 14,
       borderWidth: 1,
       borderColor: t.border,
+      borderTopColor: t.glassRimTop,
       gap: 8,
     },
-    dayHead: { fontSize: 14, fontWeight: '800', color: t.pine },
+    dayHead: { fontSize: 14, fontFamily: fonts.sansBold, color: t.pine },
     dayMetric: {
       fontSize: 11,
-      fontWeight: '800',
+      fontFamily: fonts.monoBold,
       color: t.accentDark,
       fontVariant: ['tabular-nums'],
     },
-    dayTheme: { fontSize: 12, color: t.muted },
+    dayTheme: { fontSize: 12, fontFamily: fonts.sans, color: t.muted },
     gmapsBtn: {
       minHeight: 38,
       backgroundColor: t.infoSoft,
@@ -2117,19 +2412,19 @@ const createStyles = (t: AppPalette) =>
       justifyContent: 'center',
       gap: 6,
     },
-    gmapsBtnText: { color: t.info, fontSize: 12, fontWeight: '800' },
-    studioActCard: { backgroundColor: t.surfaceSubtle, borderRadius: radius.md, padding: 11, gap: 7 },
+    gmapsBtnText: { color: t.info, fontSize: 12, fontFamily: fonts.sansBold },
+    studioActCard: { backgroundColor: t.glassInset, borderRadius: radius.md, padding: 11, gap: 7 },
     actRow: { flexDirection: 'row', gap: 8, alignItems: 'flex-start' },
     actTime: {
-      width: 44,
+      width: 48,
       fontSize: 12,
-      fontWeight: '800',
+      fontFamily: fonts.monoBold,
       color: t.accentDark,
       fontVariant: ['tabular-nums'],
     },
-    actName: { fontSize: 13, fontWeight: '700', color: t.ink, flexShrink: 1 },
-    actSub: { fontSize: 11, color: t.muted },
-    actEditRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginLeft: 52 },
+    actName: { fontSize: 13, fontFamily: fonts.sansBold, color: t.ink, flexShrink: 1 },
+    actSub: { fontSize: 11, fontFamily: fonts.sans, color: t.muted },
+    actEditRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginLeft: 56 },
     actEditBtn: {
       minHeight: 34,
       paddingHorizontal: 10,
@@ -2141,7 +2436,7 @@ const createStyles = (t: AppPalette) =>
       alignItems: 'center',
       gap: 4,
     },
-    actEditText: { fontSize: 11, fontWeight: '700', color: t.ink },
+    actEditText: { fontSize: 11, fontFamily: fonts.sansBold, color: t.ink },
     addDayBtn: {
       minHeight: 40,
       borderRadius: radius.md,
@@ -2154,9 +2449,9 @@ const createStyles = (t: AppPalette) =>
       justifyContent: 'center',
       gap: 6,
     },
-    addDayBtnText: { fontSize: 12, fontWeight: '800', color: t.pine },
+    addDayBtnText: { fontSize: 12, fontFamily: fonts.sansBold, color: t.pine },
     inlineDrawer: {
-      backgroundColor: t.surfaceSubtle,
+      backgroundColor: t.glassInset,
       borderRadius: radius.md,
       padding: 10,
       borderWidth: 1,
@@ -2164,7 +2459,7 @@ const createStyles = (t: AppPalette) =>
       gap: 8,
     },
     swapBox: {
-      backgroundColor: t.surface,
+      backgroundColor: t.glassSurface,
       borderRadius: radius.lg,
       padding: 14,
       borderWidth: 1.5,
@@ -2175,11 +2470,11 @@ const createStyles = (t: AppPalette) =>
       flexDirection: 'row',
       alignItems: 'center',
       gap: 8,
-      backgroundColor: t.surfaceSubtle,
+      backgroundColor: t.glassInset,
       padding: 11,
       borderRadius: radius.md,
       borderWidth: 1,
       borderColor: t.border,
     },
-    altChoose: { fontSize: 12, fontWeight: '800', color: t.pine },
+    altChoose: { fontSize: 12, fontFamily: fonts.sansBold, color: t.pine },
   });

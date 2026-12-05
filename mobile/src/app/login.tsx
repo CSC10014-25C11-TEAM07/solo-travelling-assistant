@@ -1,4 +1,3 @@
-import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import {
@@ -14,16 +13,19 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
-  ActionButton,
-  ThemeToggleButton,
-  cardShadow,
-} from '@/components/ui/travel-primitives';
+  LiquidGlassCard,
+  LiquidGlassPressable,
+  StaggerView,
+  SylvanScene,
+} from '@/components/glass/LiquidGlass';
+import { AppIcon } from '@/components/ui/AppIcon';
+import { ActionButton, ThemeToggleButton } from '@/components/ui/travel-primitives';
 import { login } from '@/features/plan/api';
 import { usePlan } from '@/features/plan/state';
 import { useAssistant } from '@/features/v2/context';
 import { demoLogin } from '@/services/v2-api';
 import { useAppTheme } from '@/theme/ThemeProvider';
-import { iconSize, radius, spacing } from '@/theme/highland';
+import { fonts, iconSize, radius, spacing, type AppIconName } from '@/theme/highland';
 
 export default function Login() {
   const { setAccount } = usePlan();
@@ -79,261 +81,205 @@ export default function Login() {
   }
 
   return (
-    <SafeAreaView style={[styles.screen, { backgroundColor: theme.bg }]}>
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <ScrollView
-          contentContainerStyle={styles.content}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
+    <SylvanScene>
+      <SafeAreaView style={styles.screen}>
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
-          {/* Top utility bar with 1-tap theme toggle */}
-          <View style={styles.topUtility}>
-            <View
-              style={[
-                styles.routePill,
-                { backgroundColor: theme.pineSoft, borderColor: theme.pineBorder },
-              ]}
-            >
-              <Ionicons
-                name="compass-outline"
-                size={15}
-                color={theme.pine}
-                accessibilityElementsHidden
-                importantForAccessibility="no"
-              />
-              <Text style={[styles.routePillText, { color: theme.pine }]}>
-                TP.HCM ⇄ ĐÀ LẠT
-              </Text>
-            </View>
-            <ThemeToggleButton />
-          </View>
-
-          {/* Atmospheric Highland Editorial Hero */}
-          <View
-            style={[
-              styles.hero,
-              {
-                backgroundColor: theme.heroBg,
-                borderColor: theme.heroBorder,
-              },
-              cardShadow(theme),
-            ]}
+          <ScrollView
+            contentContainerStyle={styles.content}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
           >
-            <View style={[styles.heroOrbLarge, { borderColor: theme.heroBorder }]} pointerEvents="none" />
-            <View style={[styles.heroOrbSmall, { backgroundColor: theme.heroBadgeBg }]} pointerEvents="none" />
-
-            <View style={[styles.badge, { backgroundColor: theme.heroBadgeBg }]}>
-              <Ionicons
-                name="sparkles"
-                size={13}
-                color={theme.heroBadgeText}
-                accessibilityElementsHidden
-                importantForAccessibility="no"
-              />
-              <Text style={[styles.badgeText, { color: theme.heroBadgeText }]}>
-                AI RIDING & TRAVEL CO-PILOT
-              </Text>
-            </View>
-
-            <Text accessibilityRole="header" style={[styles.brand, { color: theme.heroInk }]}>
-              Solo Travelling{'\n'}Đà Lạt
-            </Text>
-            <Text style={[styles.tagline, { color: theme.heroSub }]}>
-              Lập lịch xe máy cá nhân hóa theo tay lái, theo dõi bản đồ thực và điều chỉnh 1 chạm
-              khi gặp mưa, mệt hay kẹt đèo.
-            </Text>
-
-            <View style={styles.heroStats}>
-              {[
-                { icon: 'location-outline' as const, text: '87+ điểm thật' },
-                { icon: 'map-outline' as const, text: 'Live Map QL20' },
-                { icon: 'flash-outline' as const, text: '1-Tap ADAPT' },
-              ].map(item => (
-                <View
-                  key={item.text}
-                  style={[styles.heroStatPill, { backgroundColor: theme.heroSurface }]}
+            {/* Top Utility Bar */}
+            <StaggerView index={0}>
+              <View style={styles.topUtility}>
+                <LiquidGlassCard
+                  variant="clear"
+                  borderRadius={radius.pill}
+                  contentStyle={styles.routePill}
                 >
-                  <Ionicons
-                    name={item.icon}
-                    size={13}
-                    color={theme.heroInk}
-                    accessibilityElementsHidden
-                    importantForAccessibility="no"
-                  />
-                  <Text style={[styles.heroStatText, { color: theme.heroInk }]}>{item.text}</Text>
+                  <AppIcon name="pine" size={15} color={theme.pine} weight="duotone" />
+                  <Text style={[styles.routePillText, { color: theme.pine }]}>
+                    TP.HCM ⇄ ĐÀ LẠT · 1,500M
+                  </Text>
+                </LiquidGlassCard>
+                <ThemeToggleButton />
+              </View>
+            </StaggerView>
+
+            {/* Canopy Liquid Glass Brand Hero */}
+            <StaggerView index={1}>
+              <LiquidGlassCard variant="canopy" contentStyle={styles.hero}>
+                <View style={[styles.badge, { backgroundColor: theme.heroBadgeBg }]}>
+                  <AppIcon name="sparkle" size={13} color={theme.heroBadgeText} weight="fill" />
+                  <Text style={[styles.badgeText, { color: theme.heroBadgeText }]}>
+                    AI RIDING & TRAVEL CO-PILOT
+                  </Text>
                 </View>
-              ))}
-            </View>
-          </View>
 
-          {/* Auth Card */}
-          <View
-            style={[
-              styles.card,
-              { backgroundColor: theme.surface, borderColor: theme.border },
-              cardShadow(theme),
-            ]}
-          >
-            <View style={{ gap: 4 }}>
-              <Text accessibilityRole="header" style={[styles.heading, { color: theme.ink }]}>
-                Đăng nhập hành trình
-              </Text>
-              <Text style={[styles.subheading, { color: theme.muted }]}>
-                Đồng bộ hồ sơ tay lái, lịch trình và nhật ký Đà Lạt của bạn.
-              </Text>
-            </View>
+                <Text accessibilityRole="header" style={[styles.brand, { color: theme.heroInk }]}>
+                  Solo Travelling{'\n'}Đà Lạt
+                </Text>
+                <Text style={[styles.tagline, { color: theme.heroSub }]}>
+                  Lập lịch xe máy cá nhân hóa theo tay lái, theo dõi bản đồ thực và điều chỉnh 1
+                  chạm khi gặp mưa, mệt hay kẹt đèo.
+                </Text>
 
-            <View style={styles.fieldWrap}>
-              <Text style={[styles.label, { color: theme.ink }]}>Tên đăng nhập</Text>
-              <View
-                style={[
-                  styles.inputShell,
-                  { backgroundColor: theme.surfaceSubtle, borderColor: theme.border },
-                ]}
-              >
-                <Ionicons
-                  name="person-outline"
-                  size={iconSize.sm}
-                  color={theme.muted}
-                  accessibilityElementsHidden
-                  importantForAccessibility="no"
-                />
-                <TextInput
-                  value={username}
-                  onChangeText={setUsername}
-                  autoCapitalize="none"
-                  autoComplete="username"
-                  textContentType="username"
-                  accessibilityLabel="Tên đăng nhập"
-                  placeholder="vd: minhnhat_rider"
-                  placeholderTextColor={theme.muted}
-                  style={[styles.input, { color: theme.ink }]}
-                />
-              </View>
-            </View>
+                <View style={styles.heroStats}>
+                  {(
+                    [
+                      { icon: 'pin', text: '87 điểm thật' },
+                      { icon: 'map', text: 'Live Map QL20' },
+                      { icon: 'bolt', text: '1-Tap ADAPT' },
+                    ] as { icon: AppIconName; text: string }[]
+                  ).map(item => (
+                    <View
+                      key={item.text}
+                      style={[styles.heroStatPill, { backgroundColor: theme.heroSurface }]}
+                    >
+                      <AppIcon name={item.icon} size={13} color={theme.heroInk} weight="duotone" />
+                      <Text style={[styles.heroStatText, { color: theme.heroInk }]}>
+                        {item.text}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              </LiquidGlassCard>
+            </StaggerView>
 
-            <View style={styles.fieldWrap}>
-              <Text style={[styles.label, { color: theme.ink }]}>Mật khẩu (tối thiểu 6 ký tự)</Text>
-              <View
-                style={[
-                  styles.inputShell,
-                  { backgroundColor: theme.surfaceSubtle, borderColor: theme.border },
-                ]}
-              >
-                <Ionicons
-                  name="lock-closed-outline"
-                  size={iconSize.sm}
-                  color={theme.muted}
-                  accessibilityElementsHidden
-                  importantForAccessibility="no"
+            {/* Liquid Glass Auth Card */}
+            <StaggerView index={2}>
+              <LiquidGlassCard variant="surface" contentStyle={styles.card}>
+                <View style={{ gap: 4 }}>
+                  <Text accessibilityRole="header" style={[styles.heading, { color: theme.ink }]}>
+                    Đăng nhập hành trình
+                  </Text>
+                  <Text style={[styles.subheading, { color: theme.muted }]}>
+                    Đồng bộ hồ sơ tay lái, lịch trình và nhật ký Đà Lạt của bạn.
+                  </Text>
+                </View>
+
+                <View style={styles.fieldWrap}>
+                  <Text style={[styles.label, { color: theme.ink }]}>Tên đăng nhập</Text>
+                  <View
+                    style={[
+                      styles.inputShell,
+                      { backgroundColor: theme.glassInset, borderColor: theme.border },
+                    ]}
+                  >
+                    <AppIcon name="user" size={iconSize.sm} color={theme.muted} weight="duotone" />
+                    <TextInput
+                      value={username}
+                      onChangeText={setUsername}
+                      autoCapitalize="none"
+                      autoComplete="username"
+                      textContentType="username"
+                      accessibilityLabel="Tên đăng nhập"
+                      placeholder="vd: minhnhat_rider"
+                      placeholderTextColor={theme.muted}
+                      style={[styles.input, { color: theme.ink }]}
+                    />
+                  </View>
+                </View>
+
+                <View style={styles.fieldWrap}>
+                  <Text style={[styles.label, { color: theme.ink }]}>Mật khẩu (tối thiểu 6 ký tự)</Text>
+                  <View
+                    style={[
+                      styles.inputShell,
+                      { backgroundColor: theme.glassInset, borderColor: theme.border },
+                    ]}
+                  >
+                    <AppIcon name="lock" size={iconSize.sm} color={theme.muted} weight="duotone" />
+                    <TextInput
+                      value={password}
+                      onChangeText={setPassword}
+                      secureTextEntry={!show}
+                      autoCapitalize="none"
+                      autoComplete="current-password"
+                      textContentType="password"
+                      accessibilityLabel="Mật khẩu"
+                      placeholder="Nhập mật khẩu"
+                      placeholderTextColor={theme.muted}
+                      style={[styles.input, { color: theme.ink }]}
+                      onSubmitEditing={() => void submit()}
+                    />
+                    <Pressable
+                      onPress={() => setShow(v => !v)}
+                      accessibilityRole="button"
+                      accessibilityLabel={show ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                      hitSlop={6}
+                      style={styles.eyeBtn}
+                    >
+                      <AppIcon
+                        name={show ? 'eyeOff' : 'eye'}
+                        size={19}
+                        color={theme.muted}
+                        weight="duotone"
+                      />
+                    </Pressable>
+                  </View>
+                </View>
+
+                {!!error && (
+                  <View
+                    accessibilityRole="alert"
+                    style={[
+                      styles.errorBox,
+                      { backgroundColor: theme.dangerSoft, borderColor: theme.dangerBorder },
+                    ]}
+                  >
+                    <AppIcon name="warning" size={18} color={theme.danger} weight="duotone" />
+                    <Text style={[styles.errorText, { color: theme.danger }]}>{error}</Text>
+                  </View>
+                )}
+
+                <ActionButton
+                  label={busy ? 'Đang đăng nhập…' : 'Đăng nhập'}
+                  icon="login"
+                  variant="primary"
+                  loading={busy}
+                  onPress={() => void submit()}
                 />
-                <TextInput
-                  value={password}
-                  onChangeText={setPassword}
-                  secureTextEntry={!show}
-                  autoCapitalize="none"
-                  autoComplete="current-password"
-                  textContentType="password"
-                  accessibilityLabel="Mật khẩu"
-                  placeholder="Nhập mật khẩu"
-                  placeholderTextColor={theme.muted}
-                  style={[styles.input, { color: theme.ink }]}
-                  onSubmitEditing={() => void submit()}
-                />
-                <Pressable
-                  onPress={() => setShow(v => !v)}
+
+                <LiquidGlassPressable
+                  disabled={busy}
+                  onPress={() => void quickDemo()}
                   accessibilityRole="button"
-                  accessibilityLabel={show ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-                  hitSlop={6}
-                  style={styles.eyeBtn}
+                  accessibilityLabel="Dùng thử nhanh 1 chạm với tài khoản Demo Rider"
+                  style={[
+                    styles.demoBtn,
+                    {
+                      backgroundColor: theme.accentSoft,
+                      borderColor: theme.accentBorder,
+                      opacity: busy ? 0.5 : 1,
+                    },
+                  ]}
                 >
-                  <Ionicons
-                    name={show ? 'eye-off-outline' : 'eye-outline'}
-                    size={19}
-                    color={theme.muted}
-                    accessibilityElementsHidden
-                    importantForAccessibility="no"
-                  />
+                  <AppIcon name="bolt" size={18} color={theme.accentDark} weight="duotone" />
+                  <Text style={[styles.demoBtnText, { color: theme.accentDark }]}>
+                    Dùng thử nhanh 1 chạm (Demo Rider)
+                  </Text>
+                </LiquidGlassPressable>
+
+                <Pressable
+                  onPress={() => router.push('/register')}
+                  accessibilityRole="button"
+                  style={({ pressed }) => [styles.linkBtn, pressed && { opacity: 0.7 }]}
+                >
+                  <Text style={[styles.linkText, { color: theme.pine }]}>
+                    Chưa có tài khoản? Tạo tài khoản mới
+                  </Text>
+                  <AppIcon name="arrowRight" size={16} color={theme.pine} weight="bold" />
                 </Pressable>
-              </View>
-            </View>
-
-            {!!error && (
-              <View
-                accessibilityRole="alert"
-                style={[
-                  styles.errorBox,
-                  { backgroundColor: theme.dangerSoft, borderColor: theme.dangerBorder },
-                ]}
-              >
-                <Ionicons
-                  name="alert-circle-outline"
-                  size={18}
-                  color={theme.danger}
-                  accessibilityElementsHidden
-                  importantForAccessibility="no"
-                />
-                <Text style={[styles.errorText, { color: theme.danger }]}>{error}</Text>
-              </View>
-            )}
-
-            <ActionButton
-              label={busy ? 'Đang đăng nhập…' : 'Đăng nhập'}
-              icon="log-in-outline"
-              variant="primary"
-              loading={busy}
-              onPress={() => void submit()}
-            />
-
-            <Pressable
-              disabled={busy}
-              onPress={() => void quickDemo()}
-              accessibilityRole="button"
-              accessibilityLabel="Dùng thử nhanh 1 chạm với tài khoản Demo Rider"
-              style={({ pressed }) => [
-                styles.demoBtn,
-                {
-                  backgroundColor: theme.accentSoft,
-                  borderColor: theme.accentBorder,
-                  opacity: busy ? 0.5 : pressed ? 0.84 : 1,
-                },
-              ]}
-            >
-              <Ionicons
-                name="flash-outline"
-                size={18}
-                color={theme.accentDark}
-                accessibilityElementsHidden
-                importantForAccessibility="no"
-              />
-              <Text style={[styles.demoBtnText, { color: theme.accentDark }]}>
-                Dùng thử nhanh 1 chạm (Demo Rider)
-              </Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => router.push('/register')}
-              accessibilityRole="button"
-              style={({ pressed }) => [styles.linkBtn, pressed && { opacity: 0.7 }]}
-            >
-              <Text style={[styles.linkText, { color: theme.pine }]}>
-                Chưa có tài khoản? Tạo tài khoản mới
-              </Text>
-              <Ionicons
-                name="arrow-forward"
-                size={16}
-                color={theme.pine}
-                accessibilityElementsHidden
-                importantForAccessibility="no"
-              />
-            </Pressable>
-          </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+              </LiquidGlassCard>
+            </StaggerView>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    </SylvanScene>
   );
 }
 
@@ -357,42 +303,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: radius.pill,
-    borderWidth: 1,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
   },
   routePillText: {
     fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.7,
+    fontFamily: fonts.monoBold,
+    letterSpacing: 0.6,
   },
   hero: {
-    borderRadius: radius.xxl,
-    borderWidth: 1,
     padding: spacing.xl,
     gap: spacing.sm,
-    overflow: 'hidden',
-    position: 'relative',
-  },
-  heroOrbLarge: {
-    position: 'absolute',
-    top: -54,
-    right: -46,
-    width: 170,
-    height: 170,
-    borderRadius: 85,
-    borderWidth: 1.5,
-    opacity: 0.55,
-  },
-  heroOrbSmall: {
-    position: 'absolute',
-    bottom: -44,
-    right: 26,
-    width: 108,
-    height: 108,
-    borderRadius: 54,
-    opacity: 0.5,
   },
   badge: {
     alignSelf: 'flex-start',
@@ -404,18 +325,19 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
   },
   badgeText: {
-    fontSize: 11,
-    fontWeight: '800',
+    fontSize: 10.5,
+    fontFamily: fonts.monoBold,
     letterSpacing: 0.5,
   },
   brand: {
-    fontSize: 33,
-    fontWeight: '900',
-    lineHeight: 39,
-    letterSpacing: -0.9,
+    fontSize: 34,
+    fontFamily: fonts.serifBold,
+    lineHeight: 41,
+    letterSpacing: -0.6,
   },
   tagline: {
     fontSize: 14,
+    fontFamily: fonts.sans,
     lineHeight: 21,
   },
   heroStats: {
@@ -434,27 +356,26 @@ const styles = StyleSheet.create({
   },
   heroStatText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontFamily: fonts.sansSemiBold,
   },
   card: {
-    borderRadius: radius.xl,
     padding: spacing.lg,
-    borderWidth: 1,
     gap: spacing.md,
   },
   heading: {
-    fontSize: 22,
-    fontWeight: '800',
-    letterSpacing: -0.4,
+    fontSize: 23,
+    fontFamily: fonts.serifBold,
+    letterSpacing: -0.3,
   },
   subheading: {
     fontSize: 13,
+    fontFamily: fonts.sans,
     lineHeight: 19,
   },
   fieldWrap: { gap: 6 },
   label: {
     fontSize: 13,
-    fontWeight: '700',
+    fontFamily: fonts.sansBold,
   },
   inputShell: {
     flexDirection: 'row',
@@ -469,6 +390,7 @@ const styles = StyleSheet.create({
   input: {
     flex: 1,
     fontSize: 15,
+    fontFamily: fonts.sans,
     paddingVertical: 11,
   },
   eyeBtn: {
@@ -488,7 +410,7 @@ const styles = StyleSheet.create({
   errorText: {
     flex: 1,
     fontSize: 13,
-    fontWeight: '600',
+    fontFamily: fonts.sansSemiBold,
     lineHeight: 18,
   },
   demoBtn: {
@@ -503,7 +425,7 @@ const styles = StyleSheet.create({
   },
   demoBtnText: {
     fontSize: 14,
-    fontWeight: '800',
+    fontFamily: fonts.sansBold,
   },
   linkBtn: {
     minHeight: 44,
@@ -514,6 +436,6 @@ const styles = StyleSheet.create({
   },
   linkText: {
     fontSize: 14,
-    fontWeight: '700',
+    fontFamily: fonts.sansBold,
   },
 });

@@ -1,10 +1,12 @@
 /**
- * Da Lat Highland Editorial + Map-First Co-Pilot Design System
- * Supports adaptive Light ("Sương Sớm Cao Nguyên") and Dark ("Đêm Rừng Thông") modes.
+ * Sylvan Liquid Glass × Highland Editorial Design System
+ * Re-exports 3-layer Light ("Sương Sớm Rừng Thông") and Dark ("Đêm Rừng Thông Sương") tokens,
+ * Triple-Voice Typography, Motion physics, and formatting utilities.
  */
 
 import {
   darkPalette,
+  fonts,
   getCategoryMeta,
   getDifficultyMeta,
   getPalette,
@@ -12,10 +14,13 @@ import {
   iconSize,
   lightPalette,
   mapWeatherIconName,
+  motion,
+  primitives,
   radius,
   resolveThemeScheme,
   spacing,
   touchTarget,
+  type AppIconName,
   type AppPalette,
   type CategoryMetaItem,
   type ResolvedScheme,
@@ -24,6 +29,7 @@ import {
 
 export {
   darkPalette,
+  fonts,
   getCategoryMeta,
   getDifficultyMeta,
   getPalette,
@@ -31,10 +37,13 @@ export {
   iconSize,
   lightPalette,
   mapWeatherIconName,
+  motion,
+  primitives,
   radius,
   resolveThemeScheme,
   spacing,
   touchTarget,
+  type AppIconName,
   type AppPalette,
   type CategoryMetaItem,
   type ResolvedScheme,

@@ -1,4 +1,3 @@
-import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -11,12 +10,9 @@ import {
   View,
 } from 'react-native';
 
-import {
-  ActionButton,
-  BadgePill,
-  cardShadow,
-  type IoniconName,
-} from '@/components/ui/travel-primitives';
+import { LiquidGlassCard } from '@/components/glass/LiquidGlass';
+import { AppIcon } from '@/components/ui/AppIcon';
+import { ActionButton, BadgePill, cardShadow } from '@/components/ui/travel-primitives';
 import {
   quickAdaptDecide,
   quickAdaptPropose,
@@ -26,19 +22,19 @@ import {
   type QuickAdaptScenario,
 } from '@/services/v2-api';
 import { useAppTheme } from '@/theme/ThemeProvider';
-import { radius, spacing, type AppPalette } from '@/theme/highland';
+import { fonts, radius, spacing, type AppIconName, type AppPalette } from '@/theme/highland';
 
 const SCENARIOS: {
   id: QuickAdaptScenario;
-  icon: IoniconName;
+  icon: AppIconName;
   label: string;
   desc: string;
 }[] = [
-  { id: 'RAIN', icon: 'rainy-outline', label: 'Trời mưa', desc: 'Tìm mái che / điểm trong nhà gần nhất' },
-  { id: 'FATIGUE', icon: 'cafe-outline', label: 'Mệt / Nghỉ thêm', desc: 'Nghỉ hồi sức + giữ giờ về an toàn' },
-  { id: 'TRAFFIC_INCIDENT', icon: 'alert-circle-outline', label: 'Kẹt xe / Đèo', desc: 'Đổi sang Đèo Mimosa hoặc tuyến vòng' },
-  { id: 'VEHICLE_FUEL', icon: 'construct-outline', label: 'Xăng / Sửa xe', desc: 'Chèn cây xăng / tiệm sửa xe gần GPS' },
-  { id: 'CUSTOM_AI', icon: 'chatbubble-ellipses-outline', label: 'Nhắn AI tự do', desc: 'VD: Quán này đông quá, đổi chỗ vắng hơn' },
+  { id: 'RAIN', icon: 'rain', label: 'Trời mưa', desc: 'Tìm mái che / điểm trong nhà gần nhất' },
+  { id: 'FATIGUE', icon: 'coffee', label: 'Mệt / Nghỉ thêm', desc: 'Nghỉ hồi sức + giữ giờ về an toàn' },
+  { id: 'TRAFFIC_INCIDENT', icon: 'warning', label: 'Kẹt xe / Đèo', desc: 'Đổi sang Đèo Mimosa hoặc tuyến vòng' },
+  { id: 'VEHICLE_FUEL', icon: 'wrench', label: 'Xăng / Sửa xe', desc: 'Chèn cây xăng / tiệm sửa xe gần GPS' },
+  { id: 'CUSTOM_AI', icon: 'chat', label: 'Nhắn AI tự do', desc: 'VD: Quán này đông quá, đổi chỗ vắng hơn' },
 ];
 
 export function QuickAdaptSheet({
@@ -156,7 +152,7 @@ export function QuickAdaptSheet({
           <View style={s.header}>
             <View style={{ flex: 1, gap: 2 }}>
               <View style={s.eyebrowRow}>
-                <Ionicons name="flash" size={13} color={theme.accentDark} />
+                <AppIcon name="bolt" size={13} color={theme.accentDark} weight="fill" />
                 <Text style={s.eyebrow}>1-TAP ADAPT · NGÀY {dayNumber}</Text>
               </View>
               <Text accessibilityRole="header" style={s.title}>
@@ -169,12 +165,11 @@ export function QuickAdaptSheet({
               accessibilityLabel="Đóng bảng thích ứng"
               style={({ pressed }) => [s.closeBtn, pressed && { opacity: 0.78 }]}
             >
-              <Ionicons name="close" size={18} color={theme.ink} />
+              <AppIcon name="close" size={18} color={theme.ink} weight="bold" />
             </Pressable>
           </View>
 
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.scrollBody}>
-            {/* Scenario 1-tap chips */}
             <View style={s.chipGrid}>
               {SCENARIOS.map(item => {
                 const active = scenario === item.id;
@@ -193,10 +188,11 @@ export function QuickAdaptSheet({
                     accessibilityState={{ selected: active }}
                     style={[s.scenarioChip, active && s.scenarioChipActive]}
                   >
-                    <Ionicons
+                    <AppIcon
                       name={item.icon}
                       size={16}
-                      color={active ? theme.onPine : theme.muted}
+                      color={active ? theme.onPine : theme.pine}
+                      weight={active ? 'fill' : 'duotone'}
                     />
                     <Text style={[s.chipLabel, active && s.chipLabelActive]}>{item.label}</Text>
                   </Pressable>
@@ -204,9 +200,8 @@ export function QuickAdaptSheet({
               })}
             </View>
 
-            {/* Extra controls for FATIGUE */}
             {scenario === 'FATIGUE' && (
-              <View style={s.subControl}>
+              <LiquidGlassCard variant="surface" borderRadius={radius.lg} contentStyle={s.subControl}>
                 <Text style={s.subLabel}>Bạn muốn nghỉ thêm bao lâu?</Text>
                 <View style={s.restRow}>
                   {[30, 60, 90, 120].map(mins => {
@@ -227,12 +222,11 @@ export function QuickAdaptSheet({
                     <Text style={s.recalcText}>Tính lại</Text>
                   </Pressable>
                 </View>
-              </View>
+              </LiquidGlassCard>
             )}
 
-            {/* Extra controls for CUSTOM_AI */}
             {scenario === 'CUSTOM_AI' && (
-              <View style={s.subControl}>
+              <LiquidGlassCard variant="surface" borderRadius={radius.lg} contentStyle={s.subControl}>
                 <Text style={s.subLabel}>Nói cho AI biết bạn muốn đổi gì:</Text>
                 <TextInput
                   value={customNote}
@@ -245,11 +239,11 @@ export function QuickAdaptSheet({
                 />
                 <ActionButton
                   label="Nhờ AI tìm phương án thay thế"
-                  icon="sparkles-outline"
+                  icon="sparkle"
                   variant="accent"
                   onPress={() => void runPropose('CUSTOM_AI')}
                 />
-              </View>
+              </LiquidGlassCard>
             )}
 
             {busy && (
@@ -263,7 +257,7 @@ export function QuickAdaptSheet({
 
             {!!error && (
               <View accessibilityRole="alert" style={s.errorBox}>
-                <Ionicons name="alert-circle-outline" size={18} color={theme.danger} />
+                <AppIcon name="warning" size={18} color={theme.danger} weight="duotone" />
                 <Text style={s.errorText}>{error}</Text>
               </View>
             )}
@@ -273,20 +267,17 @@ export function QuickAdaptSheet({
                 <View style={s.aiBanner}>
                   <Text style={s.bannerTitle}>{proposal.headline}</Text>
                   <View style={s.bannerTipRow}>
-                    <Ionicons
-                      name="shield-checkmark-outline"
-                      size={15}
-                      color={theme.pine}
-                      style={{ marginTop: 2 }}
-                    />
+                    <AppIcon name="shield" size={15} color={theme.pine} weight="duotone" />
                     <Text style={s.bannerTip}>{proposal.rider_safety_tip}</Text>
                   </View>
                 </View>
 
                 {proposal.options.map((opt, idx) => (
-                  <View
+                  <LiquidGlassCard
                     key={opt.option_id}
-                    style={[s.optionCard, opt.safety_first && s.safetyCard, cardShadow(theme)]}
+                    variant="surface"
+                    tintBorder={opt.safety_first ? theme.danger : undefined}
+                    contentStyle={s.optionCard}
                   >
                     <View style={s.optHeader}>
                       <View
@@ -311,7 +302,7 @@ export function QuickAdaptSheet({
                             color={opt.safety_first ? theme.danger : theme.pine}
                             bg={opt.safety_first ? theme.dangerSoft : theme.pineSoft}
                           />
-                          <Text style={s.optEta}>Về: {opt.estimated_end_time}</Text>
+                          <Text style={s.optEta}>VỀ: {opt.estimated_end_time}</Text>
                         </View>
                         <Text style={s.optTitle}>{opt.title}</Text>
                       </View>
@@ -329,11 +320,11 @@ export function QuickAdaptSheet({
                     </View>
 
                     <Text style={s.optMeta}>
-                      <Text style={{ fontWeight: '800', color: theme.pine }}>Lý do: </Text>
+                      <Text style={{ fontFamily: fonts.sansBold, color: theme.pine }}>Lý do: </Text>
                       {opt.reason}
                     </Text>
                     <Text style={s.optMeta}>
-                      <Text style={{ fontWeight: '800', color: theme.warning }}>Đánh đổi: </Text>
+                      <Text style={{ fontFamily: fonts.sansBold, color: theme.warning }}>Đánh đổi: </Text>
                       {opt.tradeoff}
                     </Text>
 
@@ -343,7 +334,7 @@ export function QuickAdaptSheet({
                           ? 'Đang cập nhật lịch trình…'
                           : `Áp dụng Phương án ${String.fromCharCode(65 + idx)} ngay`
                       }
-                      icon="checkmark-circle-outline"
+                      icon="checkCircle"
                       variant="primary"
                       loading={applyingId === opt.option_id}
                       disabled={!!applyingId && applyingId !== opt.option_id}
@@ -354,7 +345,7 @@ export function QuickAdaptSheet({
                           : undefined
                       }
                     />
-                  </View>
+                  </LiquidGlassCard>
                 ))}
 
                 <ActionButton
@@ -383,7 +374,7 @@ const createStyles = (t: AppPalette) =>
       borderTopLeftRadius: radius.xxl,
       borderTopRightRadius: radius.xxl,
       borderTopWidth: 1,
-      borderColor: t.border,
+      borderColor: t.glassRimTop,
       maxHeight: '89%',
       paddingHorizontal: 18,
       paddingTop: 10,
@@ -402,8 +393,8 @@ const createStyles = (t: AppPalette) =>
     },
     header: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 14 },
     eyebrowRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-    eyebrow: { fontSize: 11, fontWeight: '800', color: t.accentDark, letterSpacing: 0.7 },
-    title: { fontSize: 21, fontWeight: '900', color: t.ink, letterSpacing: -0.3 },
+    eyebrow: { fontSize: 10.5, fontFamily: fonts.monoBold, color: t.accentDark, letterSpacing: 0.7 },
+    title: { fontSize: 22, fontFamily: fonts.serifBold, color: t.ink, letterSpacing: -0.3 },
     closeBtn: {
       width: 42,
       height: 42,
@@ -429,17 +420,10 @@ const createStyles = (t: AppPalette) =>
       borderColor: t.border,
     },
     scenarioChipActive: { backgroundColor: t.pine, borderColor: t.pine },
-    chipLabel: { fontSize: 13, fontWeight: '700', color: t.ink },
+    chipLabel: { fontSize: 13, fontFamily: fonts.sansSemiBold, color: t.ink },
     chipLabelActive: { color: t.onPine },
-    subControl: {
-      backgroundColor: t.surface,
-      borderRadius: radius.lg,
-      padding: 14,
-      borderWidth: 1,
-      borderColor: t.border,
-      gap: 10,
-    },
-    subLabel: { fontSize: 13, fontWeight: '700', color: t.ink },
+    subControl: { padding: 14, gap: 10 },
+    subLabel: { fontSize: 13, fontFamily: fonts.sansBold, color: t.ink },
     restRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
     miniPill: {
       minHeight: 40,
@@ -451,7 +435,7 @@ const createStyles = (t: AppPalette) =>
       justifyContent: 'center',
     },
     miniPillActive: { backgroundColor: t.pine, borderColor: t.pine },
-    miniPillText: { fontSize: 13, fontWeight: '700', color: t.ink, fontVariant: ['tabular-nums'] },
+    miniPillText: { fontSize: 13, fontFamily: fonts.monoBold, color: t.ink, fontVariant: ['tabular-nums'] },
     recalcBtn: {
       marginLeft: 'auto',
       minHeight: 40,
@@ -460,20 +444,21 @@ const createStyles = (t: AppPalette) =>
       backgroundColor: t.accent,
       justifyContent: 'center',
     },
-    recalcText: { color: t.onAccent, fontWeight: '800', fontSize: 13 },
+    recalcText: { color: t.onAccent, fontFamily: fonts.sansBold, fontSize: 13 },
     input: {
-      backgroundColor: t.surfaceSubtle,
+      backgroundColor: t.glassInset,
       borderRadius: radius.md,
       borderWidth: 1,
       borderColor: t.border,
       padding: 12,
       fontSize: 14,
+      fontFamily: fonts.sans,
       color: t.ink,
       minHeight: 76,
       textAlignVertical: 'top',
     },
     loadingBox: { alignItems: 'center', paddingVertical: 28, gap: 10 },
-    loadingText: { fontSize: 13, color: t.muted, textAlign: 'center', lineHeight: 19 },
+    loadingText: { fontSize: 13, fontFamily: fonts.sans, color: t.muted, textAlign: 'center', lineHeight: 19 },
     errorBox: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -484,7 +469,7 @@ const createStyles = (t: AppPalette) =>
       borderRadius: radius.md,
       padding: 12,
     },
-    errorText: { flex: 1, color: t.danger, fontSize: 13, fontWeight: '600' },
+    errorText: { flex: 1, color: t.danger, fontSize: 13, fontFamily: fonts.sansSemiBold },
     aiBanner: {
       backgroundColor: t.pineSoft,
       borderRadius: radius.lg,
@@ -495,18 +480,10 @@ const createStyles = (t: AppPalette) =>
       borderLeftWidth: 4,
       borderLeftColor: t.pine,
     },
-    bannerTitle: { fontSize: 15, fontWeight: '800', color: t.ink },
+    bannerTitle: { fontSize: 15, fontFamily: fonts.sansBold, color: t.ink },
     bannerTipRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
-    bannerTip: { flex: 1, fontSize: 12, color: t.inkSecondary, lineHeight: 18 },
-    optionCard: {
-      backgroundColor: t.surface,
-      borderRadius: radius.xl,
-      padding: spacing.md,
-      borderWidth: 1,
-      borderColor: t.border,
-      gap: 10,
-    },
-    safetyCard: { borderColor: t.danger, borderWidth: 1.5 },
+    bannerTip: { flex: 1, fontSize: 12, fontFamily: fonts.sans, color: t.inkSecondary, lineHeight: 18 },
+    optionCard: { padding: spacing.md, gap: 10 },
     optHeader: { flexDirection: 'row', gap: 10, alignItems: 'center' },
     optLetter: {
       width: 36,
@@ -516,18 +493,18 @@ const createStyles = (t: AppPalette) =>
       alignItems: 'center',
       justifyContent: 'center',
     },
-    optLetterText: { color: t.onPine, fontSize: 16, fontWeight: '900' },
+    optLetterText: { color: t.onPine, fontSize: 16, fontFamily: fonts.monoBold },
     optBadgeRow: {
       flexDirection: 'row',
       justifyContent: 'space-between',
       alignItems: 'center',
       gap: 6,
     },
-    optEta: { fontSize: 12, fontWeight: '800', color: t.accentDark, fontVariant: ['tabular-nums'] },
-    optTitle: { fontSize: 16, fontWeight: '800', color: t.ink },
-    optSummary: { fontSize: 13, color: t.inkSecondary, lineHeight: 19 },
+    optEta: { fontSize: 11.5, fontFamily: fonts.monoBold, color: t.accentDark, fontVariant: ['tabular-nums'] },
+    optTitle: { fontSize: 17, fontFamily: fonts.serifBold, color: t.ink },
+    optSummary: { fontSize: 13, fontFamily: fonts.sans, color: t.inkSecondary, lineHeight: 19 },
     diffBox: {
-      backgroundColor: t.surfaceSubtle,
+      backgroundColor: t.glassInset,
       borderRadius: radius.md,
       borderWidth: 1,
       borderColor: t.border,
@@ -535,7 +512,7 @@ const createStyles = (t: AppPalette) =>
       gap: 5,
     },
     diffRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
-    diffLabel: { fontSize: 12, fontWeight: '800', color: t.ink },
-    diffDetail: { fontSize: 12, color: t.muted, flexShrink: 1 },
-    optMeta: { fontSize: 12, color: t.inkSecondary, lineHeight: 18 },
+    diffLabel: { fontSize: 12, fontFamily: fonts.sansBold, color: t.ink },
+    diffDetail: { fontSize: 12, fontFamily: fonts.sans, color: t.muted, flexShrink: 1 },
+    optMeta: { fontSize: 12, fontFamily: fonts.sans, color: t.inkSecondary, lineHeight: 18 },
   });

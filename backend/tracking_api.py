@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 import external_services as ext
 import itinerary_store as store
 from itinerary_api import APIError, current_user, owned
+from plan_v2 import build_day_route_stops
 import upgrade_store as ustore
 
 router = APIRouter(prefix="/api/v2/tracking", tags=["Live Tracking & Safety Companion"])
@@ -83,72 +84,8 @@ def _day_waypoints(
     catalog: dict[str, dict[str, Any]],
     origin_point: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    """Collect ordered map markers with coordinates for a given itinerary day."""
-    origin = origin_point or {
-        "name": catalog["SAIGON-PARIS"]["name"],
-        "lat": catalog["SAIGON-PARIS"]["lat"],
-        "lng": catalog["SAIGON-PARIS"]["lng"],
-    }
-    markers: list[dict[str, Any]] = []
-    if day_number == 1:
-        markers.append({
-            "marker_id": "start",
-            "activity_id": None,
-            "name": origin["name"],
-            "lat": float(origin["lat"]),
-            "lng": float(origin["lng"]),
-            "type": "ORIGIN",
-            "category": "EN_ROUTE_REST",
-            "status": "DONE",
-            "time": day["activities"][0]["start_time"] if day["activities"] else "06:00",
-        })
-    else:
-        markers.append({
-            "marker_id": "stay-start",
-            "activity_id": None,
-            "name": f"Xuất phát · {stay_place['name']}",
-            "lat": stay_place["lat"],
-            "lng": stay_place["lng"],
-            "type": "STAY",
-            "category": "STAY",
-            "status": "DONE",
-            "time": day["activities"][0]["start_time"] if day["activities"] else "08:00",
-        })
-
-    for a in sorted(day["activities"], key=lambda x: (x["start_time"], x["activity_id"])):
-        if a["status"] not in ("PENDING", "DONE"):
-            continue
-        pid = a.get("place_id")
-        if pid and pid in catalog:
-            p = catalog[pid]
-            markers.append({
-                "marker_id": a["activity_id"],
-                "activity_id": a["activity_id"],
-                "place_id": pid,
-                "name": a["name"],
-                "lat": p["lat"],
-                "lng": p["lng"],
-                "type": a["type"],
-                "category": p["category"],
-                "environment": p.get("environment", "MIXED"),
-                "status": a["status"],
-                "time": f"{a['start_time']}–{a['end_time']}",
-                "solo_tips": p.get("solo_tips", ""),
-            })
-
-    if day_number == total_days:
-        markers.append({
-            "marker_id": "end-hcmc",
-            "activity_id": None,
-            "name": f"Về đích · {origin['name']}",
-            "lat": float(origin["lat"]),
-            "lng": float(origin["lng"]),
-            "type": "DESTINATION",
-            "category": "EN_ROUTE_REST",
-            "status": "PENDING",
-            "time": day["activities"][-1]["end_time"] if day["activities"] else "17:30",
-        })
-    return markers
+    """Collect ordered map markers with coordinates using the unified route builder."""
+    return build_day_route_stops(day, day_number, total_days, origin_point, stay_place, catalog)
 
 
 def _interpolate_polyline(coords: list[list[float]], progress: float) -> tuple[float, float]:
@@ -222,7 +159,7 @@ def get_map_data(
     markers = _day_waypoints(day, day_number, total_days, stay_place, catalog, origin_point=origin_point)
     wp_coords = [(m["lat"], m["lng"]) for m in markers]
     route = ext.fetch_osrm_route(wp_coords, alternatives=(day_number in (1, total_days)))
-    google_maps_dir_url = ext.build_google_maps_dir_url(wp_coords)
+    google_maps_dir_url = ext.build_google_maps_dir_url(markers)
     tracking = ustore.get_tracking_state(itinerary_id)
     weather = ext.fetch_corridor_weather(day["date"])
 

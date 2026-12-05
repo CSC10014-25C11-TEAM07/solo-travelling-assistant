@@ -1,15 +1,17 @@
-import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import {
-  BadgePill,
-  cardShadow,
-  type IoniconName,
-} from '@/components/ui/travel-primitives';
+  LiquidGlassCard,
+  LiquidGlassPressable,
+} from '@/components/glass/LiquidGlass';
+import { AppIcon } from '@/components/ui/AppIcon';
+import { BadgePill } from '@/components/ui/travel-primitives';
+import { resolveAssetUrl } from '@/features/plan/api';
 import type { RichPlace } from '@/services/v2-api';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import {
+  fonts,
   formatPriceRange,
   getCategoryMeta,
   getDifficultyMeta,
@@ -35,24 +37,21 @@ export function PlaceCard({
   const diffMap = getDifficultyMeta(theme);
   const cat = catMap[place.category || 'SIGHTSEEING'] ?? catMap.SIGHTSEEING;
   const diff = diffMap[place.road_difficulty || 'EASY'] ?? diffMap.EASY;
+  const resolvedImage = resolveAssetUrl(place.image_url);
 
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole={onPress ? 'button' : undefined}
-      accessibilityLabel={place.name ? `Xem chi tiết ${place.name}` : undefined}
-      style={({ pressed }) => [
-        styles.card,
+  const cardInner = (
+    <LiquidGlassCard
+      variant="surface"
+      borderRadius={radius.xl}
+      tintBorder={selectedStay ? theme.pine : undefined}
+      style={[
+        styles.cardOuter,
         compact && styles.compactCard,
-        {
-          backgroundColor: theme.surface,
-          borderColor: selectedStay ? theme.pine : theme.border,
-          borderWidth: selectedStay ? 2 : 1,
-          opacity: pressed && onPress ? 0.92 : 1,
-        },
-        cardShadow(theme),
+        selectedStay && { borderWidth: 1.5, borderColor: theme.pine },
       ]}
+      contentStyle={styles.cardContent}
     >
+      {/* Polarsteps 16:10 photographic window */}
       <View
         style={[
           styles.imageWrap,
@@ -60,8 +59,13 @@ export function PlaceCard({
           { backgroundColor: theme.surfaceMuted },
         ]}
       >
-        {place.image_url ? (
-          <Image source={{ uri: place.image_url }} contentFit="cover" style={StyleSheet.absoluteFill} />
+        {resolvedImage ? (
+          <Image
+            source={{ uri: resolvedImage }}
+            contentFit="cover"
+            transition={220}
+            style={StyleSheet.absoluteFill}
+          />
         ) : (
           <View
             style={[
@@ -69,52 +73,32 @@ export function PlaceCard({
               { backgroundColor: cat.bg, alignItems: 'center', justifyContent: 'center' },
             ]}
           >
-            <Ionicons
-              name={cat.icon as IoniconName}
-              size={34}
-              color={cat.color}
-              accessibilityElementsHidden
-              importantForAccessibility="no"
-            />
+            <AppIcon name={cat.icon} size={36} color={cat.color} weight="duotone" />
           </View>
         )}
 
         <View style={styles.topBadges}>
-          <View style={[styles.floatingBadge, { backgroundColor: theme.floatingBg }]}>
-            <Ionicons
-              name={cat.icon as IoniconName}
-              size={13}
-              color={cat.color}
-              accessibilityElementsHidden
-              importantForAccessibility="no"
-            />
+          <View
+            style={[
+              styles.floatingBadge,
+              { backgroundColor: theme.floatingBg, borderColor: theme.glassRimTop },
+            ]}
+          >
+            <AppIcon name={cat.icon} size={13} color={cat.color} weight="duotone" />
             <Text style={[styles.badgeText, { color: theme.ink }]}>{cat.short}</Text>
           </View>
+
           {place.rating ? (
             <View style={[styles.floatingBadge, { backgroundColor: theme.floatingDarkBg }]}>
-              <Ionicons
-                name="star"
-                size={12}
-                color="#FBBF24"
-                accessibilityElementsHidden
-                importantForAccessibility="no"
-              />
-              <Text style={[styles.badgeText, { color: '#FFFFFF', fontVariant: ['tabular-nums'] }]}>
-                {place.rating.toFixed(1)}
-              </Text>
+              <AppIcon name="star" size={12} color="#FBBF24" weight="fill" />
+              <Text style={styles.ratingBadgeText}>{place.rating.toFixed(1)}</Text>
             </View>
           ) : null}
         </View>
 
         {selectedStay && (
           <View style={[styles.stayTag, { backgroundColor: theme.pine }]}>
-            <Ionicons
-              name="checkmark-circle"
-              size={13}
-              color={theme.onPine}
-              accessibilityElementsHidden
-              importantForAccessibility="no"
-            />
+            <AppIcon name="checkCircle" size={13} color={theme.onPine} weight="fill" />
             <Text style={[styles.stayTagText, { color: theme.onPine }]}>
               Đang chọn làm điểm lưu trú
             </Text>
@@ -129,13 +113,7 @@ export function PlaceCard({
 
         {!!place.address && (
           <View style={styles.addressRow}>
-            <Ionicons
-              name="location-outline"
-              size={13}
-              color={theme.muted}
-              accessibilityElementsHidden
-              importantForAccessibility="no"
-            />
+            <AppIcon name="pin" size={13} color={theme.pine} weight="duotone" />
             <Text numberOfLines={1} style={[styles.address, { color: theme.muted }]}>
               {place.address}
             </Text>
@@ -143,14 +121,10 @@ export function PlaceCard({
         )}
 
         <View style={styles.metaRow}>
+          <BadgePill icon={diff.icon} label={diff.label} color={diff.color} bg={diff.bg} />
           <BadgePill
-            icon={diff.icon as IoniconName}
-            label={diff.label}
-            color={diff.color}
-            bg={diff.bg}
-          />
-          <BadgePill
-            icon="pricetag-outline"
+            icon="tag"
+            mono
             label={`${formatPriceRange(place.price_min_vnd, place.price_max_vnd)}${
               place.category === 'STAY' ? '/đêm' : ''
             }`}
@@ -159,7 +133,7 @@ export function PlaceCard({
           />
           {place.environment === 'INDOOR' && (
             <BadgePill
-              icon="umbrella-outline"
+              icon="umbrella"
               label="Trong nhà"
               color={theme.info}
               bg={theme.infoSoft}
@@ -171,7 +145,7 @@ export function PlaceCard({
           <View
             style={[
               styles.quoteBox,
-              { backgroundColor: theme.surfaceSubtle, borderLeftColor: theme.pine },
+              { backgroundColor: theme.glassInset, borderLeftColor: theme.pine },
             ]}
           >
             <Text numberOfLines={2} style={[styles.highlight, { color: theme.inkSecondary }]}>
@@ -182,14 +156,7 @@ export function PlaceCard({
 
         {!!place.solo_tips && (
           <View style={styles.tipRow}>
-            <Ionicons
-              name="bulb-outline"
-              size={14}
-              color={theme.accentDark}
-              style={{ marginTop: 2 }}
-              accessibilityElementsHidden
-              importantForAccessibility="no"
-            />
+            <AppIcon name="bulb" size={14} color={theme.accentDark} weight="duotone" />
             <Text numberOfLines={2} style={[styles.tip, { color: theme.muted }]}>
               {place.solo_tips}
             </Text>
@@ -197,25 +164,23 @@ export function PlaceCard({
         )}
 
         {primaryAction && (
-          <Pressable
+          <LiquidGlassPressable
             onPress={primaryAction.onPress}
             accessibilityRole="button"
             accessibilityLabel={primaryAction.label}
-            style={({ pressed }) => [
+            style={[
               styles.actionBtn,
               {
                 backgroundColor: selectedStay ? theme.pine : theme.pineSoft,
                 borderColor: selectedStay ? theme.pine : theme.pineBorder,
-                opacity: pressed ? 0.82 : 1,
               },
             ]}
           >
-            <Ionicons
-              name={selectedStay ? 'checkmark-circle' : 'add-circle-outline'}
+            <AppIcon
+              name={selectedStay ? 'checkCircle' : 'plusCircle'}
               size={16}
               color={selectedStay ? theme.onPine : theme.pine}
-              accessibilityElementsHidden
-              importantForAccessibility="no"
+              weight={selectedStay ? 'fill' : 'duotone'}
             />
             <Text
               style={[
@@ -226,30 +191,45 @@ export function PlaceCard({
             >
               {primaryAction.label.replace(/^[✓🏡+\s]+/, '')}
             </Text>
-          </Pressable>
+          </LiquidGlassPressable>
         )}
       </View>
-    </Pressable>
+    </LiquidGlassCard>
+  );
+
+  if (!onPress) return cardInner;
+
+  return (
+    <LiquidGlassPressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={place.name ? `Xem chi tiết ${place.name}` : undefined}
+    >
+      {cardInner}
+    </LiquidGlassPressable>
   );
 }
 
 const styles = StyleSheet.create({
-  card: {
-    borderRadius: radius.xl,
+  cardOuter: {
     overflow: 'hidden',
   },
-  compactCard: { width: 258 },
+  cardContent: {
+    overflow: 'hidden',
+    borderRadius: radius.xl,
+  },
+  compactCard: { width: 266 },
   imageWrap: {
     width: '100%',
-    height: 168,
+    height: 186,
     position: 'relative',
   },
-  compactImageWrap: { height: 124 },
+  compactImageWrap: { height: 132 },
   topBadges: {
     position: 'absolute',
-    top: 10,
-    left: 10,
-    right: 10,
+    top: 11,
+    left: 11,
+    right: 11,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
@@ -261,44 +241,53 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.22)',
   },
   badgeText: {
     fontSize: 11,
-    fontWeight: '800',
+    fontFamily: fonts.sansBold,
+  },
+  ratingBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontFamily: fonts.monoBold,
+    fontVariant: ['tabular-nums'],
   },
   stayTag: {
     position: 'absolute',
-    bottom: 10,
-    left: 10,
+    bottom: 11,
+    left: 11,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 10,
+    paddingHorizontal: 11,
     paddingVertical: 5,
     borderRadius: radius.pill,
   },
   stayTagText: {
     fontSize: 11,
-    fontWeight: '800',
+    fontFamily: fonts.sansBold,
   },
   body: {
     padding: spacing.md,
     gap: spacing.xs,
   },
   name: {
-    fontSize: 16,
-    fontWeight: '800',
-    lineHeight: 22,
+    fontSize: 17,
+    fontFamily: fonts.serifBold,
+    lineHeight: 23,
     letterSpacing: -0.2,
   },
   addressRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 5,
   },
   address: {
     flex: 1,
     fontSize: 12,
+    fontFamily: fonts.sans,
   },
   metaRow: {
     flexDirection: 'row',
@@ -308,23 +297,25 @@ const styles = StyleSheet.create({
   },
   quoteBox: {
     borderLeftWidth: 3,
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
+    borderRadius: 10,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
   },
   highlight: {
-    fontSize: 12,
-    fontStyle: 'italic',
-    lineHeight: 18,
+    fontSize: 13,
+    fontFamily: fonts.serifItalic,
+    lineHeight: 19,
   },
   tipRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 6,
+    marginTop: 1,
   },
   tip: {
     flex: 1,
     fontSize: 12,
+    fontFamily: fonts.sans,
     lineHeight: 18,
   },
   actionBtn: {
@@ -337,10 +328,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 7,
   },
   actionText: {
     fontSize: 13,
-    fontWeight: '800',
+    fontFamily: fonts.sansBold,
   },
 });

@@ -21,29 +21,21 @@ def _dist_km(lat1, lng1, lat2, lng2):
     a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
     return round(r * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a)), 1)
 
-# Reliable high-resolution Unsplash photo URLs grouped by vibe/category
-PHOTOS = {
-    "STAY_PINE": "https://images.unsplash.com/photo-1510798831971-661eb04b3739?auto=format&fit=crop&w=900&q=80",
-    "STAY_CABIN": "https://images.unsplash.com/photo-1449158743715-0a90ebb6d2d8?auto=format&fit=crop&w=900&q=80",
-    "STAY_HOTEL": "https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=900&q=80",
-    "STAY_HOSTEL": "https://images.unsplash.com/photo-1555854877-bab0e564b8d5?auto=format&fit=crop&w=900&q=80",
-    "STAY_VILLA": "https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?auto=format&fit=crop&w=900&q=80",
-    "COFFEE_VIEW": "https://images.unsplash.com/photo-1501339847302-ac426a4a7cbb?auto=format&fit=crop&w=900&q=80",
-    "COFFEE_INDOOR": "https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?auto=format&fit=crop&w=900&q=80",
-    "COFFEE_CLOUD": "https://images.unsplash.com/photo-1442512595331-e89e73853f31?auto=format&fit=crop&w=900&q=80",
-    "COFFEE_WOOD": "https://images.unsplash.com/photo-1554118811-1e0d58224f24?auto=format&fit=crop&w=900&q=80",
-    "FOOD_HOTPOT": "https://images.unsplash.com/photo-1547592180-85f173990554?auto=format&fit=crop&w=900&q=80",
-    "FOOD_VIET": "https://images.unsplash.com/photo-1582878826629-29b7ad1cdc43?auto=format&fit=crop&w=900&q=80",
-    "FOOD_GRILL": "https://images.unsplash.com/photo-1555939594-58d7cb561ad1?auto=format&fit=crop&w=900&q=80",
-    "FOOD_MARKET": "https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=900&q=80",
-    "SIGHT_LAKE": "https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=900&q=80",
-    "SIGHT_PINE": "https://images.unsplash.com/photo-1448375240586-882707db888b?auto=format&fit=crop&w=900&q=80",
-    "SIGHT_CULTURE": "https://images.unsplash.com/photo-1528127269322-539801943592?auto=format&fit=crop&w=900&q=80",
-    "SIGHT_FALLS": "https://images.unsplash.com/photo-1432405972618-c60b0225b8f9?auto=format&fit=crop&w=900&q=80",
-    "SIGHT_TEA": "https://images.unsplash.com/photo-1500382017468-9049fed747ef?auto=format&fit=crop&w=900&q=80",
-    "EN_ROUTE": "https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?auto=format&fit=crop&w=900&q=80",
-    "UTILITY": "https://images.unsplash.com/photo-1558981806-ec527fa84c39?auto=format&fit=crop&w=900&q=80",
+PHOTOS_DIR = Path(__file__).resolve().parents[1] / "static" / "places"
+
+# Shared photo aliases where multiple utility/repair shops share a verified workshop photo
+PHOTO_ALIASES = {
+    "UT-FIX-04": "ut-fix-02.jpg",
+    "UT-FIX-08": "ut-fix-02.jpg",
 }
+
+
+def _verified_photo_url(place_id: str) -> str:
+    """Return the verified local backend photo route for a catalog place."""
+    filename = PHOTO_ALIASES.get(place_id) or f"{place_id.lower().replace('_', '-')}.jpg"
+    if not (PHOTOS_DIR / filename).is_file():
+        raise FileNotFoundError(f"Missing verified photo for {place_id}: {PHOTOS_DIR / filename}")
+    return f"/api/v1/places/photos/{filename}"
 
 
 def p(
@@ -75,8 +67,10 @@ def p(
     website_url=None,
     fanpage_url=None,
     phone=None,
+    maps_query=None,
 ):
-    gmaps_query = quote_plus(f"{name}, {address}")
+    clean_name = name.split("·")[0].strip()
+    gmaps_query = quote_plus(maps_query or f"{clean_name}, {address}")
     return {
         "place_id": place_id,
         "name": name,
@@ -99,7 +93,7 @@ def p(
         "social_highlights": highlights,
         "solo_tips": solo_tips,
         "warnings": warnings,
-        "image_url": PHOTOS[photo_key],
+        "image_url": _verified_photo_url(place_id),
         "km_from_hcmc": km_from_hcmc,
         "dist_to_center_km": _dist_km(lat, lng, DALAT_CENTER[0], DALAT_CENTER[1]) if area != "HCMC" and area != "EN_ROUTE" else None,
         "google_maps_url": f"https://www.google.com/maps/search/?api=1&query={gmaps_query}",
@@ -820,22 +814,24 @@ def build_places():
             ["Nên xuất phát trước 06:00 để tránh kẹt xe cửa ngõ Thủ Đức / Biên Hòa"], "EN_ROUTE", rating=4.8, km_from_hcmc=0,
         ),
         p(
-            "CTHAO-LANGA", "Trạm dừng Cảnh Thảo Nguyên · La Ngà", "EN_ROUTE_REST", "EN_ROUTE",
+            "CTHAO-LANGA", "Trạm dừng chân Cảnh Thảo Nguyên · La Ngà", "EN_ROUTE_REST", "EN_ROUTE",
             "Quốc lộ 20, Xã La Ngà, Định Quán, Đồng Nai", 11.1585, 107.2856,
             "INDOOR", "EASY", 25000, 65000, ["food", "coffee"],
             ["MORNING", "AFTERNOON"], 25, "05:00", "22:00",
             ["Trạm nghỉ đầu tiên sau ~2 giờ chạy xe rời Sài Gòn", "Có mái che rộng, võng nghỉ, cà phê và nhà vệ sinh sạch sẽ"],
             "Bắt buộc dừng vươn vai uống nước 15–20 phút giúp giữ tỉnh táo cho chặng tiếp theo.",
             ["Chú ý xe khách ra vào trạm trên QL20"], "EN_ROUTE", rating=4.4, km_from_hcmc=105,
+            maps_query="Trạm dừng chân Cảnh Thảo Nguyên, La Ngà, Định Quán, Đồng Nai",
         ),
         p(
-            "EN-MADAGUI", "Trạm dừng Chân Đèo · Khu vực Madagui", "EN_ROUTE_REST", "EN_ROUTE",
-            "QL20, Thị trấn Madagui, Đạ Huoai, Lâm Đồng", 11.3914, 107.5621,
+            "EN-MADAGUI", "Trạm dừng chân Madagui · Chân Đèo Bảo Lộc", "EN_ROUTE_REST", "EN_ROUTE",
+            "Km 152 Quốc lộ 20, Thị trấn Madagui, Đạ Huoai, Lâm Đồng", 11.3914, 107.5621,
             "INDOOR", "EASY", 25000, 70000, ["coffee", "food"],
             ["MORNING", "AFTERNOON"], 25, "06:00", "21:30",
             ["Điểm tập kết ngay trước chân Đèo Bảo Lộc", "Rất nhiều phượt thủ dừng kiểm tra phanh, mặc thêm áo khoác và áo mưa tại đây"],
             "Với tay lái mới: dừng 15 phút thả lỏng tay, kiểm tra lại thắng trước/sau trước khi leo 10km Đèo Bảo Lộc.",
             ["Từ đây trở lên thời tiết hay đổi mưa bất ngờ ở khu vực đèo"], "EN_ROUTE", rating=4.5, km_from_hcmc=152,
+            maps_query="Khu du lịch Rừng Madagui, Đạ Huoai, Lâm Đồng",
         ),
         p(
             "EN-DEOBL", "Điểm Dừng Tượng Đức Mẹ · Đèo Bảo Lộc", "EN_ROUTE_REST", "EN_ROUTE",
@@ -845,33 +841,38 @@ def build_places():
             ["Điểm nghỉ giữa đèo Bảo Lộc có bãi đậu xe rộng rãi và không khí mát rượi", "Nơi hạ nhiệt động cơ xe tay ga sau đoạn leo dốc liên tục"],
             "Dừng 10 phút cho máy và phanh nguội; tuyệt đối không dừng ở khúc cua khuất tầm nhìn.",
             ["Tránh dừng lại khi trời sương mù dày hoặc sắp tối"], "EN_ROUTE", rating=4.6, km_from_hcmc=172,
+            maps_query="Tượng Đức Mẹ Đèo Bảo Lộc, Lâm Đồng",
         ),
         p(
-            "BAOLOC-294A", "Trạm dừng Tâm Châu · TP. Bảo Lộc", "EN_ROUTE_REST", "EN_ROUTE",
-            "294A Trần Phú, TP. Bảo Lộc, Lâm Đồng", 11.5406, 107.8124,
+            "BAOLOC-294A", "Nhà hàng & Trạm dừng Tâm Châu · Bảo Lộc", "EN_ROUTE_REST", "EN_ROUTE",
+            "294A Trần Phú, Phường 1, TP. Bảo Lộc, Lâm Đồng", 11.5406, 107.8124,
             "INDOOR", "EASY", 45000, 110000, ["food", "coffee"],
             ["MORNING", "AFTERNOON"], 60, "07:00", "22:00",
             ["Điểm nghỉ trưa chuẩn mực giữa chặng TP.HCM – Đà Lạt ngay sau khi vượt Đèo Bảo Lộc", "Có cơm trưa nóng, trà Ô Long miễn phí, mái che siêu rộng trú mưa tốt"],
             "Nghỉ trưa tối thiểu 45–60 phút ở đây để hồi phục 100% thể lực cho 110km cao nguyên còn lại.",
             ["Buổi trưa 11:30–13:00 khá đông xe du lịch"], "EN_ROUTE", rating=4.6, km_from_hcmc=188,
+            maps_query="Nhà hàng Tâm Châu, 294A Trần Phú, Bảo Lộc, Lâm Đồng",
         ),
         p(
-            "EN-DILINH", "Trạm dừng Trà Cà Phê Di Linh", "EN_ROUTE_REST", "EN_ROUTE",
-            "QL20, Thị trấn Di Linh, Lâm Đồng", 11.5842, 108.0725,
-            "INDOOR", "EASY", 25000, 60000, ["coffee"],
-            ["MORNING", "AFTERNOON"], 20, "06:00", "21:00",
-            ["Điểm dừng giữa cao nguyên Di Linh thoáng đãng, không khí bắt đầu se lạnh", "Tiện trú mưa rào cao nguyên và uống trà nóng"],
-            "Dừng nhanh 15 phút nếu chạy xe ga hoặc bắt đầu thấy mỏi vai lưng.",
-            ["Đoạn Di Linh – Đức Trọng có nhiều điểm bắn tốc độ, tuân thủ biển báo khu dân cư"], "EN_ROUTE", rating=4.4, km_from_hcmc=225,
+            "EN-DILINH", "99 Books & Café · Di Linh", "EN_ROUTE_REST", "EN_ROUTE",
+            "14 Hoàng Hoa Thám, Thị trấn Di Linh, Lâm Đồng", 11.5818, 108.0754,
+            "INDOOR", "EASY", 25000, 60000, ["coffee", "chill"],
+            ["MORNING", "AFTERNOON", "EVENING"], 25, "06:30", "22:00",
+            ["Tiệm cà phê sách nổi tiếng ngay trung tâm Di Linh, không gian yên tĩnh và ấm cúng", "Tiện dừng nghỉ giữa cao nguyên, trú mưa rào và thưởng thức cà phê rang xay nóng"],
+            "Chỉ cách trục QL20 vài trăm mét; dừng 15–25 phút hồi sức vai lưng trước chặng Đức Trọng – Đèo Prenn.",
+            ["Đoạn Di Linh – Đức Trọng có nhiều điểm bắn tốc độ, tuân thủ biển báo khu dân cư"], "EN_ROUTE", rating=4.7, km_from_hcmc=225,
+            phone="0902 850 344",
+            maps_query="99 Books & Café, 14 Hoàng Hoa Thám, Di Linh, Lâm Đồng",
         ),
         p(
-            "CALI-417", "Cali Center · 417 QL20 Đức Trọng", "EN_ROUTE_REST", "EN_ROUTE",
-            "417 Quốc lộ 20, Liên Nghĩa, Đức Trọng, Lâm Đồng", 11.7378, 108.3745,
+            "CALI-417", "Cali Center Cafe · 417 QL20 Đức Trọng", "EN_ROUTE_REST", "EN_ROUTE",
+            "417 Quốc lộ 20, Thị trấn Liên Nghĩa, Đức Trọng, Lâm Đồng", 11.7378, 108.3745,
             "INDOOR", "EASY", 30000, 80000, ["coffee", "food"],
             ["MORNING", "AFTERNOON", "EVENING"], 20, "06:00", "21:30",
             ["Trạm nghỉ cuối cùng trước khi vào Đèo Prenn hoặc Đèo Mimosa lên Đà Lạt", "Rất tiện mặc thêm áo ấm vì từ đây lên Đà Lạt nhiệt độ giảm nhanh 6–8°C"],
             "Chặng cuối chỉ còn ~30km; nếu trời đã quá 17:30 và mưa lớn, cân nhắc nghỉ lại khu vực Liên Nghĩa thay vì leo đèo tối.",
             ["Kiểm tra đèn xe và kính mũ bảo hiểm sạch trước khi lên đèo"], "EN_ROUTE", rating=4.5, km_from_hcmc=272,
+            maps_query="Cali Center, 417 Quốc lộ 20, Liên Nghĩa, Đức Trọng, Lâm Đồng",
         ),
 
         # ==================== 6. UTILITY (8 cây xăng & sửa xe cứu hộ dọc QL20 & Đà Lạt) ====================

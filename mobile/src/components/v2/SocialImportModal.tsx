@@ -1,4 +1,3 @@
-import { Ionicons } from '@expo/vector-icons';
 import { useMemo, useState } from 'react';
 import {
   Modal,
@@ -11,11 +10,12 @@ import {
 } from 'react-native';
 
 import { PlaceCard } from './PlaceCard';
+import { AppIcon } from '@/components/ui/AppIcon';
 import { ActionButton, cardShadow } from '@/components/ui/travel-primitives';
 import { useAssistant } from '@/features/v2/context';
 import { addPlaceToTrip, importSocialReview, type RichPlace } from '@/services/v2-api';
 import { useAppTheme } from '@/theme/ThemeProvider';
-import { radius, type AppPalette } from '@/theme/highland';
+import { fonts, radius, type AppPalette } from '@/theme/highland';
 
 const SAMPLE_REVIEW =
   'Tiệm Cà Phê Mây Ngủ · Xuân Thọ Đà Lạt\nMới đi sáng nay trên Threads thấy đẹp quá trời, view thung lũng săn mây siêu chill cho người đi một mình. Giá nước khoảng 55k–75k, có cả không gian trong nhà gỗ ấm cúng. Hẻm vào hơi dốc nhẹ khoảng 100m nhưng xe tay ga đi ban ngày vẫn ổn áp!';
@@ -67,7 +67,7 @@ export function SocialImportModal({
   async function handleAddToCurrent() {
     if (!result) return;
     if (result.place.category === 'STAY') {
-      setSelectedStay(result.place.place_id, result.place.name);
+      setSelectedStay(result.place.place_id, result.place.name, result.place);
       setAddedMsg(`Đã chọn ${result.place.name} làm điểm lưu trú!`);
       return;
     }
@@ -100,7 +100,7 @@ export function SocialImportModal({
           <View style={s.header}>
             <View style={{ flex: 1, gap: 2 }}>
               <View style={s.eyebrowRow}>
-                <Ionicons name="document-text-outline" size={13} color={theme.accentDark} />
+                <AppIcon name="article" size={13} color={theme.accentDark} weight="duotone" />
                 <Text style={s.eyebrow}>SMART SOCIAL IMPORT</Text>
               </View>
               <Text accessibilityRole="header" style={s.title}>
@@ -113,7 +113,7 @@ export function SocialImportModal({
               accessibilityLabel="Đóng hộp thoại dán review"
               style={({ pressed }) => [s.closeBtn, pressed && { opacity: 0.78 }]}
             >
-              <Ionicons name="close" size={18} color={theme.ink} />
+              <AppIcon name="close" size={18} color={theme.ink} weight="bold" />
             </Pressable>
           </View>
 
@@ -148,7 +148,7 @@ export function SocialImportModal({
                 accessibilityRole="button"
                 style={s.sampleBtn}
               >
-                <Ionicons name="flash-outline" size={14} color={theme.accentDark} />
+                <AppIcon name="bolt" size={14} color={theme.accentDark} weight="duotone" />
                 <Text style={s.sampleText}>Dán mẫu thử</Text>
               </Pressable>
             </View>
@@ -165,14 +165,14 @@ export function SocialImportModal({
 
             {!!error && (
               <View accessibilityRole="alert" style={s.errorBox}>
-                <Ionicons name="alert-circle-outline" size={18} color={theme.danger} />
+                <AppIcon name="warning" size={18} color={theme.danger} weight="duotone" />
                 <Text style={s.errorText}>{error}</Text>
               </View>
             )}
 
             <ActionButton
               label={busy ? 'AI đang phân tích…' : 'AI phân tích & trích xuất địa điểm'}
-              icon="sparkles-outline"
+              icon="sparkle"
               variant="primary"
               loading={busy}
               onPress={() => void handleExtract()}
@@ -182,7 +182,7 @@ export function SocialImportModal({
               <View style={{ gap: 10 }}>
                 <View style={s.slotBox}>
                   <View style={s.slotHead}>
-                    <Ionicons name="checkmark-circle" size={16} color={theme.pine} />
+                    <AppIcon name="checkCircle" size={16} color={theme.pine} weight="fill" />
                     <Text style={s.slotTitle}>{result.summary.replace(/\*\*/g, '')}</Text>
                   </View>
                   <Text style={s.slotSub}>Khung giờ AI gợi ý: {result.recommended_time_slot}</Text>
@@ -201,7 +201,7 @@ export function SocialImportModal({
                 />
                 {!!addedMsg && (
                   <View style={s.successBox}>
-                    <Ionicons name="checkmark-circle" size={16} color={theme.success} />
+                    <AppIcon name="checkCircle" size={16} color={theme.success} weight="fill" />
                     <Text style={s.successText}>{addedMsg}</Text>
                   </View>
                 )}
@@ -222,7 +222,7 @@ const createStyles = (t: AppPalette) =>
       borderTopLeftRadius: radius.xxl,
       borderTopRightRadius: radius.xxl,
       borderTopWidth: 1,
-      borderColor: t.border,
+      borderColor: t.glassRimTop,
       maxHeight: '90%',
       paddingHorizontal: 18,
       paddingTop: 10,
@@ -241,8 +241,8 @@ const createStyles = (t: AppPalette) =>
     },
     header: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10 },
     eyebrowRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-    eyebrow: { fontSize: 11, fontWeight: '800', color: t.accentDark, letterSpacing: 0.7 },
-    title: { fontSize: 19, fontWeight: '900', color: t.ink, letterSpacing: -0.3 },
+    eyebrow: { fontSize: 10.5, fontFamily: fonts.monoBold, color: t.accentDark, letterSpacing: 0.7 },
+    title: { fontSize: 21, fontFamily: fonts.serifBold, color: t.ink, letterSpacing: -0.3 },
     closeBtn: {
       width: 42,
       height: 42,
@@ -254,7 +254,7 @@ const createStyles = (t: AppPalette) =>
       justifyContent: 'center',
     },
     body: { gap: 12, paddingBottom: 16 },
-    desc: { fontSize: 13, color: t.muted, lineHeight: 20 },
+    desc: { fontSize: 13, fontFamily: fonts.sans, color: t.muted, lineHeight: 20 },
     row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
     chip: {
       minHeight: 38,
@@ -266,7 +266,7 @@ const createStyles = (t: AppPalette) =>
       justifyContent: 'center',
     },
     chipActive: { backgroundColor: t.pine, borderColor: t.pine },
-    chipText: { fontSize: 12, fontWeight: '700', color: t.ink },
+    chipText: { fontSize: 12, fontFamily: fonts.monoBold, color: t.ink },
     sampleBtn: {
       marginLeft: 'auto',
       minHeight: 38,
@@ -279,7 +279,7 @@ const createStyles = (t: AppPalette) =>
       alignItems: 'center',
       gap: 4,
     },
-    sampleText: { fontSize: 12, fontWeight: '800', color: t.accentDark },
+    sampleText: { fontSize: 12, fontFamily: fonts.sansBold, color: t.accentDark },
     input: {
       backgroundColor: t.surface,
       borderRadius: radius.lg,
@@ -288,6 +288,7 @@ const createStyles = (t: AppPalette) =>
       padding: 14,
       minHeight: 110,
       fontSize: 14,
+      fontFamily: fonts.sans,
       color: t.ink,
       textAlignVertical: 'top',
     },
@@ -301,7 +302,7 @@ const createStyles = (t: AppPalette) =>
       padding: 11,
       borderRadius: radius.md,
     },
-    errorText: { flex: 1, color: t.danger, fontSize: 13, fontWeight: '600' },
+    errorText: { flex: 1, color: t.danger, fontSize: 13, fontFamily: fonts.sansSemiBold },
     slotBox: {
       backgroundColor: t.pineSoft,
       borderColor: t.pineBorder,
@@ -311,8 +312,8 @@ const createStyles = (t: AppPalette) =>
       gap: 4,
     },
     slotHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-    slotTitle: { flex: 1, fontSize: 13, fontWeight: '800', color: t.pine },
-    slotSub: { fontSize: 12, color: t.inkSecondary },
+    slotTitle: { flex: 1, fontSize: 13, fontFamily: fonts.sansBold, color: t.pine },
+    slotSub: { fontSize: 12, fontFamily: fonts.sans, color: t.inkSecondary },
     successBox: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -323,5 +324,5 @@ const createStyles = (t: AppPalette) =>
       padding: 11,
       borderRadius: radius.md,
     },
-    successText: { flex: 1, color: t.success, fontSize: 13, fontWeight: '700' },
+    successText: { flex: 1, color: t.success, fontSize: 13, fontFamily: fonts.sansBold },
   });
