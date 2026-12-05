@@ -1,0 +1,119 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  darkPalette,
+  getCategoryMeta,
+  getDifficultyMeta,
+  getPalette,
+  getPhaseMeta,
+  lightPalette,
+  mapWeatherIconName,
+  resolveThemeScheme,
+} from '../src/theme/tokens.ts';
+import { buildLeafletHtml } from '../src/components/map/leaflet-html.ts';
+
+function rgb(hex) {
+  return [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
+}
+
+function luminance(channels) {
+  return channels
+    .map(v => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+    .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+}
+
+function contrast(hexA, hexB) {
+  const a = luminance(rgb(hexA));
+  const b = luminance(rgb(hexB));
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
+function assertAA(fg, bg, label, min = 4.5) {
+  const ratio = contrast(fg, bg);
+  assert.ok(
+    ratio >= min,
+    `${label}: expected contrast >= ${min}:1, got ${ratio.toFixed(2)}:1 (${fg} on ${bg})`
+  );
+}
+
+for (const palette of [lightPalette, darkPalette]) {
+  test(`${palette.scheme} mode core text, buttons, hero, and status pairs meet WCAG AA (>= 4.5:1)`, () => {
+    // Primary, secondary, and muted body inks across surfaces
+    for (const surface of [palette.bg, palette.surface, palette.surfaceSubtle, palette.surfaceMuted]) {
+      assertAA(palette.ink, surface, `${palette.scheme} ink on ${surface}`);
+      assertAA(palette.inkSecondary, surface, `${palette.scheme} inkSecondary on ${surface}`);
+      assertAA(palette.muted, surface, `${palette.scheme} muted on ${surface}`);
+    }
+
+    // Primary & Accent controls
+    assertAA(palette.onPine, palette.pine, `${palette.scheme} onPine on pine`);
+    assertAA(palette.pine, palette.surface, `${palette.scheme} pine on surface`);
+    assertAA(palette.pine, palette.pineSoft, `${palette.scheme} pine on pineSoft`);
+    assertAA(palette.onAccent, palette.accent, `${palette.scheme} onAccent on accent`);
+    assertAA(palette.accentDark, palette.accentSoft, `${palette.scheme} accentDark on accentSoft`);
+    assertAA(palette.accentDark, palette.surface, `${palette.scheme} accentDark on surface`);
+
+    // Hero canopy card
+    assertAA(palette.heroInk, palette.heroBg, `${palette.scheme} heroInk on heroBg`);
+    assertAA(palette.heroSub, palette.heroBg, `${palette.scheme} heroSub on heroBg`);
+    assertAA(
+      palette.heroPrimaryBtnText,
+      palette.heroPrimaryBtnBg,
+      `${palette.scheme} heroPrimaryBtn`
+    );
+
+    // Semantic status pairs
+    assertAA(palette.danger, palette.surface, `${palette.scheme} danger on surface`);
+    assertAA(palette.danger, palette.dangerSoft, `${palette.scheme} danger on dangerSoft`);
+    assertAA(palette.onDangerSolid, palette.dangerSolid, `${palette.scheme} onDangerSolid`);
+    assertAA(palette.warning, palette.surface, `${palette.scheme} warning on surface`);
+    assertAA(palette.warning, palette.warningSoft, `${palette.scheme} warning on warningSoft`);
+    assertAA(palette.success, palette.surface, `${palette.scheme} success on surface`);
+    assertAA(palette.success, palette.successSoft, `${palette.scheme} success on successSoft`);
+    assertAA(palette.onSuccessSolid, palette.successSolid, `${palette.scheme} onSuccessSolid`);
+    assertAA(palette.info, palette.surface, `${palette.scheme} info on surface`);
+    assertAA(palette.info, palette.infoSoft, `${palette.scheme} info on infoSoft`);
+
+    // Category, Difficulty, and Phase pills
+    for (const [k, meta] of Object.entries(getCategoryMeta(palette))) {
+      assertAA(meta.color, meta.bg, `${palette.scheme} category ${k}`);
+    }
+    for (const [k, meta] of Object.entries(getDifficultyMeta(palette))) {
+      assertAA(meta.color, meta.bg, `${palette.scheme} difficulty ${k}`);
+    }
+    for (const [k, meta] of Object.entries(getPhaseMeta(palette))) {
+      assertAA(meta.color, meta.bg, `${palette.scheme} phase ${k}`);
+    }
+  });
+}
+
+test('resolveThemeScheme honors explicit light/dark overrides and system fallback', () => {
+  assert.equal(resolveThemeScheme('light', 'dark'), 'light');
+  assert.equal(resolveThemeScheme('dark', 'light'), 'dark');
+  assert.equal(resolveThemeScheme('system', 'dark'), 'dark');
+  assert.equal(resolveThemeScheme('system', 'light'), 'light');
+  assert.equal(resolveThemeScheme('system', null), 'light');
+  assert.equal(getPalette('dark').isDark, true);
+  assert.equal(getPalette('light').isDark, false);
+});
+
+test('mapWeatherIconName maps weather conditions cleanly to vector Ionicons names', () => {
+  assert.equal(mapWeatherIconName('⛈️', 80), 'thunderstorm-outline');
+  assert.equal(mapWeatherIconName('🌧️', 65), 'rainy-outline');
+  assert.equal(mapWeatherIconName('⛅', 20), 'partly-sunny-outline');
+  assert.equal(mapWeatherIconName('☀️', 5), 'sunny-outline');
+});
+
+test('buildLeafletHtml adapts base map tiles and theme colors for dark and light modes', () => {
+  const darkHtml = buildLeafletHtml({ markers: [], darkMode: true });
+  const lightHtml = buildLeafletHtml({ markers: [], darkMode: false });
+
+  assert.match(darkHtml, /const IS_DARK = true/);
+  assert.match(darkHtml, /dark_all/);
+  assert.match(darkHtml, /#0B1211/);
+
+  assert.match(lightHtml, /const IS_DARK = false/);
+  assert.match(lightHtml, /rastertiles\/voyager/);
+  assert.match(lightHtml, /#ECEFE9/);
+});

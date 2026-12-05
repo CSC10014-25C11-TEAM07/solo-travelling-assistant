@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { Ionicons } from '@expo/vector-icons';
+import { useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Modal,
   Pressable,
   ScrollView,
@@ -11,9 +11,11 @@ import {
 } from 'react-native';
 
 import { PlaceCard } from './PlaceCard';
+import { ActionButton, cardShadow } from '@/components/ui/travel-primitives';
 import { useAssistant } from '@/features/v2/context';
 import { addPlaceToTrip, importSocialReview, type RichPlace } from '@/services/v2-api';
-import { highland } from '@/theme/highland';
+import { useAppTheme } from '@/theme/ThemeProvider';
+import { radius, type AppPalette } from '@/theme/highland';
 
 const SAMPLE_REVIEW =
   'Tiệm Cà Phê Mây Ngủ · Xuân Thọ Đà Lạt\nMới đi sáng nay trên Threads thấy đẹp quá trời, view thung lũng săn mây siêu chill cho người đi một mình. Giá nước khoảng 55k–75k, có cả không gian trong nhà gỗ ấm cúng. Hẻm vào hơi dốc nhẹ khoảng 100m nhưng xe tay ga đi ban ngày vẫn ổn áp!';
@@ -28,6 +30,9 @@ export function SocialImportModal({
   onImported?: (place: RichPlace) => void;
 }) {
   const { enriched, setEnriched, setSelectedStay } = useAssistant();
+  const { theme } = useAppTheme();
+  const s = useMemo(() => createStyles(theme), [theme]);
+
   const [platform, setPlatform] = useState<'THREADS' | 'FACEBOOK' | 'TIKTOK'>('THREADS');
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -79,7 +84,7 @@ export function SocialImportModal({
         targetDay
       );
       setEnriched(updated);
-      setAddedMsg(`✓ Đã thêm "${result.place.name}" vào Ngày ${targetDay} của lịch trình!`);
+      setAddedMsg(`Đã thêm "${result.place.name}" vào Ngày ${targetDay} của lịch trình!`);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Chưa thêm được vào lịch.');
     } finally {
@@ -90,15 +95,25 @@ export function SocialImportModal({
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <View style={s.backdrop}>
-        <View style={s.sheet}>
+        <View style={[s.sheet, cardShadow(theme)]}>
           <View style={s.handle} />
           <View style={s.header}>
-            <View style={{ flex: 1 }}>
-              <Text style={s.eyebrow}>📋 SMART SOCIAL IMPORT</Text>
-              <Text style={s.title}>Dán bài review MXH → AI trích xuất</Text>
+            <View style={{ flex: 1, gap: 2 }}>
+              <View style={s.eyebrowRow}>
+                <Ionicons name="document-text-outline" size={13} color={theme.accentDark} />
+                <Text style={s.eyebrow}>SMART SOCIAL IMPORT</Text>
+              </View>
+              <Text accessibilityRole="header" style={s.title}>
+                Dán bài review MXH → AI trích xuất
+              </Text>
             </View>
-            <Pressable onPress={onClose} style={s.closeBtn}>
-              <Text style={s.closeText}>Đóng</Text>
+            <Pressable
+              onPress={onClose}
+              accessibilityRole="button"
+              accessibilityLabel="Đóng hộp thoại dán review"
+              style={({ pressed }) => [s.closeBtn, pressed && { opacity: 0.78 }]}
+            >
+              <Ionicons name="close" size={18} color={theme.ink} />
             </Pressable>
           </View>
 
@@ -106,58 +121,70 @@ export function SocialImportModal({
             <Text style={s.desc}>
               Thấy quán cafe, homestay hay quán ăn ngon trên Facebook, Threads hoặc TikTok? Dán đoạn
               review vào đây — AI sẽ tự bóc tách mức giá, độ khó đường đi, lưu ý đi một mình và lưu
-              vào hành trình cho bạn!
+              vào hành trình cho bạn.
             </Text>
 
             <View style={s.row}>
-              {(['THREADS', 'FACEBOOK', 'TIKTOK'] as const).map(p => (
-                <Pressable
-                  key={p}
-                  onPress={() => setPlatform(p)}
-                  style={[s.chip, platform === p && s.chipActive]}
-                >
-                  <Text style={[s.chipText, platform === p && { color: '#FFF' }]}>{p}</Text>
-                </Pressable>
-              ))}
+              {(['THREADS', 'FACEBOOK', 'TIKTOK'] as const).map(p => {
+                const active = platform === p;
+                return (
+                  <Pressable
+                    key={p}
+                    onPress={() => setPlatform(p)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                    style={[s.chip, active && s.chipActive]}
+                  >
+                    <Text style={[s.chipText, active && { color: theme.onPine }]}>{p}</Text>
+                  </Pressable>
+                );
+              })}
               <Pressable
                 onPress={() => {
                   setText(SAMPLE_REVIEW);
                   setResult(null);
                   setError('');
                 }}
+                accessibilityRole="button"
                 style={s.sampleBtn}
               >
-                <Text style={s.sampleText}>⚡ Dán mẫu thử</Text>
+                <Ionicons name="flash-outline" size={14} color={theme.accentDark} />
+                <Text style={s.sampleText}>Dán mẫu thử</Text>
               </Pressable>
             </View>
 
             <TextInput
               value={text}
               onChangeText={setText}
+              accessibilityLabel="Nội dung bài review từ mạng xã hội"
               placeholder="Dán nội dung bài review quán cafe / homestay Đà Lạt vào đây…"
-              placeholderTextColor={highland.muted}
+              placeholderTextColor={theme.muted}
               multiline
               style={s.input}
             />
 
-            {!!error && <Text style={s.error}>{error}</Text>}
+            {!!error && (
+              <View accessibilityRole="alert" style={s.errorBox}>
+                <Ionicons name="alert-circle-outline" size={18} color={theme.danger} />
+                <Text style={s.errorText}>{error}</Text>
+              </View>
+            )}
 
-            <Pressable
-              disabled={busy}
+            <ActionButton
+              label={busy ? 'AI đang phân tích…' : 'AI phân tích & trích xuất địa điểm'}
+              icon="sparkles-outline"
+              variant="primary"
+              loading={busy}
               onPress={() => void handleExtract()}
-              style={({ pressed }) => [s.primaryBtn, pressed && { opacity: 0.85 }]}
-            >
-              {busy ? (
-                <ActivityIndicator color="#FFF" />
-              ) : (
-                <Text style={s.primaryBtnText}>✨ AI phân tích & trích xuất địa điểm</Text>
-              )}
-            </Pressable>
+            />
 
             {result && (
               <View style={{ gap: 10 }}>
                 <View style={s.slotBox}>
-                  <Text style={s.slotTitle}>✓ {result.summary.replace(/\*\*/g, '')}</Text>
+                  <View style={s.slotHead}>
+                    <Ionicons name="checkmark-circle" size={16} color={theme.pine} />
+                    <Text style={s.slotTitle}>{result.summary.replace(/\*\*/g, '')}</Text>
+                  </View>
                   <Text style={s.slotSub}>Khung giờ AI gợi ý: {result.recommended_time_slot}</Text>
                 </View>
 
@@ -167,12 +194,17 @@ export function SocialImportModal({
                     label: adding
                       ? 'Đang thêm…'
                       : result.place.category === 'STAY'
-                        ? '🏡 Chọn làm Homestay lưu trú'
-                        : '+ Thêm ngay vào lịch trình hiện tại',
+                        ? 'Chọn làm Homestay lưu trú'
+                        : 'Thêm ngay vào lịch trình hiện tại',
                     onPress: () => void handleAddToCurrent(),
                   }}
                 />
-                {!!addedMsg && <Text style={s.success}>{addedMsg}</Text>}
+                {!!addedMsg && (
+                  <View style={s.successBox}>
+                    <Ionicons name="checkmark-circle" size={16} color={theme.success} />
+                    <Text style={s.successText}>{addedMsg}</Text>
+                  </View>
+                )}
               </View>
             )}
           </ScrollView>
@@ -182,50 +214,114 @@ export function SocialImportModal({
   );
 }
 
-const s = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(10,30,28,0.5)', justifyContent: 'flex-end' },
-  sheet: {
-    backgroundColor: highland.bg,
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    maxHeight: '90%',
-    paddingHorizontal: 18,
-    paddingTop: 10,
-    paddingBottom: 24,
-    width: '100%',
-    maxWidth: 680,
-    alignSelf: 'center',
-  },
-  handle: { width: 44, height: 5, borderRadius: 3, backgroundColor: highland.border, alignSelf: 'center', marginBottom: 10 },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10 },
-  eyebrow: { fontSize: 11, fontWeight: '800', color: highland.accent },
-  title: { fontSize: 19, fontWeight: '800', color: highland.ink },
-  closeBtn: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12, backgroundColor: highland.surface, borderWidth: 1, borderColor: highland.border },
-  closeText: { fontSize: 13, fontWeight: '700', color: highland.ink },
-  body: { gap: 12, paddingBottom: 16 },
-  desc: { fontSize: 13, color: highland.muted, lineHeight: 19 },
-  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
-  chip: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 10, backgroundColor: highland.surface, borderWidth: 1, borderColor: highland.border },
-  chipActive: { backgroundColor: highland.pine, borderColor: highland.pine },
-  chipText: { fontSize: 12, fontWeight: '700', color: highland.ink },
-  sampleBtn: { marginLeft: 'auto', paddingHorizontal: 10, paddingVertical: 7, borderRadius: 10, backgroundColor: highland.accentSoft },
-  sampleText: { fontSize: 12, fontWeight: '800', color: highland.accent },
-  input: {
-    backgroundColor: highland.surface,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: highland.border,
-    padding: 14,
-    minHeight: 104,
-    fontSize: 14,
-    color: highland.ink,
-    textAlignVertical: 'top',
-  },
-  primaryBtn: { backgroundColor: highland.pine, paddingVertical: 14, borderRadius: 14, alignItems: 'center' },
-  primaryBtnText: { color: '#FFF', fontSize: 14, fontWeight: '800' },
-  error: { color: highland.danger, backgroundColor: highland.dangerSoft, padding: 10, borderRadius: 10, fontSize: 13 },
-  slotBox: { backgroundColor: highland.pineSoft, padding: 12, borderRadius: 14, gap: 3 },
-  slotTitle: { fontSize: 13, fontWeight: '700', color: highland.pine },
-  slotSub: { fontSize: 12, color: highland.inkSecondary },
-  success: { color: highland.success, backgroundColor: highland.successSoft, padding: 10, borderRadius: 12, fontSize: 13, fontWeight: '700' },
-});
+const createStyles = (t: AppPalette) =>
+  StyleSheet.create({
+    backdrop: { flex: 1, backgroundColor: t.scrim, justifyContent: 'flex-end' },
+    sheet: {
+      backgroundColor: t.bg,
+      borderTopLeftRadius: radius.xxl,
+      borderTopRightRadius: radius.xxl,
+      borderTopWidth: 1,
+      borderColor: t.border,
+      maxHeight: '90%',
+      paddingHorizontal: 18,
+      paddingTop: 10,
+      paddingBottom: 24,
+      width: '100%',
+      maxWidth: 680,
+      alignSelf: 'center',
+    },
+    handle: {
+      width: 44,
+      height: 5,
+      borderRadius: 3,
+      backgroundColor: t.borderStrong,
+      alignSelf: 'center',
+      marginBottom: 10,
+    },
+    header: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10 },
+    eyebrowRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+    eyebrow: { fontSize: 11, fontWeight: '800', color: t.accentDark, letterSpacing: 0.7 },
+    title: { fontSize: 19, fontWeight: '900', color: t.ink, letterSpacing: -0.3 },
+    closeBtn: {
+      width: 42,
+      height: 42,
+      borderRadius: radius.pill,
+      backgroundColor: t.surface,
+      borderWidth: 1,
+      borderColor: t.border,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    body: { gap: 12, paddingBottom: 16 },
+    desc: { fontSize: 13, color: t.muted, lineHeight: 20 },
+    row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
+    chip: {
+      minHeight: 38,
+      paddingHorizontal: 12,
+      borderRadius: radius.sm,
+      backgroundColor: t.surface,
+      borderWidth: 1,
+      borderColor: t.border,
+      justifyContent: 'center',
+    },
+    chipActive: { backgroundColor: t.pine, borderColor: t.pine },
+    chipText: { fontSize: 12, fontWeight: '700', color: t.ink },
+    sampleBtn: {
+      marginLeft: 'auto',
+      minHeight: 38,
+      paddingHorizontal: 11,
+      borderRadius: radius.sm,
+      backgroundColor: t.accentSoft,
+      borderWidth: 1,
+      borderColor: t.accentBorder,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+    },
+    sampleText: { fontSize: 12, fontWeight: '800', color: t.accentDark },
+    input: {
+      backgroundColor: t.surface,
+      borderRadius: radius.lg,
+      borderWidth: 1,
+      borderColor: t.border,
+      padding: 14,
+      minHeight: 110,
+      fontSize: 14,
+      color: t.ink,
+      textAlignVertical: 'top',
+    },
+    errorBox: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      backgroundColor: t.dangerSoft,
+      borderColor: t.dangerBorder,
+      borderWidth: 1,
+      padding: 11,
+      borderRadius: radius.md,
+    },
+    errorText: { flex: 1, color: t.danger, fontSize: 13, fontWeight: '600' },
+    slotBox: {
+      backgroundColor: t.pineSoft,
+      borderColor: t.pineBorder,
+      borderWidth: 1,
+      padding: 12,
+      borderRadius: radius.md,
+      gap: 4,
+    },
+    slotHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    slotTitle: { flex: 1, fontSize: 13, fontWeight: '800', color: t.pine },
+    slotSub: { fontSize: 12, color: t.inkSecondary },
+    successBox: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      backgroundColor: t.successSoft,
+      borderColor: t.successBorder,
+      borderWidth: 1,
+      padding: 11,
+      borderRadius: radius.md,
+    },
+    successText: { flex: 1, color: t.success, fontSize: 13, fontWeight: '700' },
+  });

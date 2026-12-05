@@ -1,24 +1,49 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
 import { Platform, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { highland } from '@/theme/highland';
+import { useAppTheme } from '@/theme/ThemeProvider';
+import { radius } from '@/theme/highland';
 
 export default function TabsLayout() {
+  const { theme } = useAppTheme();
+  const insets = useSafeAreaInsets();
+  const bottomPad = Math.max(insets.bottom, Platform.OS === 'web' ? 8 : 10);
+
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: highland.pine,
-        tabBarInactiveTintColor: highland.muted,
-        tabBarLabelStyle: { fontSize: 11, fontWeight: '700', marginBottom: Platform.OS === 'web' ? 4 : 2 },
+        sceneStyle: { backgroundColor: theme.bg },
+        tabBarActiveTintColor: theme.pine,
+        tabBarInactiveTintColor: theme.muted,
+        tabBarLabelStyle: {
+          fontSize: 11,
+          fontWeight: '700',
+          marginTop: 2,
+          marginBottom: Platform.OS === 'web' ? 2 : 0,
+        },
         tabBarStyle: {
-          backgroundColor: highland.surface,
-          borderTopColor: highland.border,
+          backgroundColor: theme.surface,
+          borderTopColor: theme.border,
           borderTopWidth: 1,
-          height: Platform.OS === 'ios' ? 84 : 66,
+          height: 58 + bottomPad,
           paddingTop: 6,
-          paddingBottom: Platform.OS === 'ios' ? 24 : 8,
+          paddingBottom: bottomPad,
+          ...(Platform.OS === 'web'
+            ? {
+                boxShadow: theme.isDark
+                  ? '0 -4px 20px rgba(0, 0, 0, 0.35)'
+                  : '0 -4px 18px rgba(10, 36, 33, 0.06)',
+              }
+            : {
+                shadowColor: theme.shadow,
+                shadowOpacity: theme.isDark ? 0.32 : 0.06,
+                shadowRadius: 12,
+                shadowOffset: { width: 0, height: -3 },
+                elevation: 8,
+              }),
         },
       }}
     >
@@ -30,7 +55,7 @@ export default function TabsLayout() {
             <Ionicons
               name={focused ? 'compass' : 'compass-outline'}
               size={22}
-              color={typeof color === 'string' ? color : highland.pine}
+              color={typeof color === 'string' ? color : theme.pine}
             />
           ),
         }}
@@ -43,7 +68,7 @@ export default function TabsLayout() {
             <Ionicons
               name={focused ? 'search' : 'search-outline'}
               size={22}
-              color={typeof color === 'string' ? color : highland.pine}
+              color={typeof color === 'string' ? color : theme.pine}
             />
           ),
         }}
@@ -52,19 +77,25 @@ export default function TabsLayout() {
         name="assistant"
         options={{
           title: 'Trợ lý AI',
-          tabBarActiveTintColor: highland.accent,
+          tabBarActiveTintColor: theme.accent,
           tabBarIcon: ({ focused }) => (
             <View
               style={{
-                width: 42,
+                width: 46,
                 height: 32,
-                borderRadius: 16,
-                backgroundColor: focused ? highland.accent : highland.accentSoft,
+                borderRadius: radius.pill,
+                backgroundColor: focused ? theme.accent : theme.accentSoft,
+                borderWidth: 1,
+                borderColor: focused ? theme.accent : theme.accentBorder,
                 alignItems: 'center',
                 justifyContent: 'center',
               }}
             >
-              <Ionicons name="sparkles" size={19} color={focused ? '#FFFFFF' : highland.accent} />
+              <Ionicons
+                name={focused ? 'sparkles' : 'sparkles-outline'}
+                size={18}
+                color={focused ? theme.onAccent : theme.accentDark}
+              />
             </View>
           ),
         }}
@@ -77,7 +108,7 @@ export default function TabsLayout() {
             <Ionicons
               name={focused ? 'map' : 'map-outline'}
               size={22}
-              color={typeof color === 'string' ? color : highland.pine}
+              color={typeof color === 'string' ? color : theme.pine}
             />
           ),
         }}
@@ -90,7 +121,7 @@ export default function TabsLayout() {
             <Ionicons
               name={focused ? 'person' : 'person-outline'}
               size={22}
-              color={typeof color === 'string' ? color : highland.pine}
+              color={typeof color === 'string' ? color : theme.pine}
             />
           ),
         }}

@@ -1,5 +1,6 @@
-import { type ComponentRef, useCallback, useRef, useState } from 'react';
+import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
+import { type ComponentRef, useCallback, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -13,6 +14,11 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import {
+  BadgePill,
+  IconBadge,
+  cardShadow,
+} from '@/components/ui/travel-primitives';
 import { PlaceCard } from '@/components/v2/PlaceCard';
 import { PlanBuilderModal } from '@/components/v2/PlanBuilderModal';
 import { SocialImportModal } from '@/components/v2/SocialImportModal';
@@ -24,10 +30,12 @@ import {
   sendChatMessage,
   type ChatMessage,
 } from '@/services/v2-api';
-import { highland } from '@/theme/highland';
+import { useAppTheme } from '@/theme/ThemeProvider';
+import { radius, spacing } from '@/theme/highland';
 
 export default function AssistantScreen() {
   const { profile, setProfile, setEnriched, setSelectedStay, selectedStayId } = useAssistant();
+  const { theme } = useAppTheme();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(true);
@@ -72,7 +80,11 @@ export default function AssistantScreen() {
 
     try {
       const res = await sendChatMessage(text);
-      setMessages(prev => [...prev.filter(m => m.message_id !== optimistic.message_id), optimistic, res.message]);
+      setMessages(prev => [
+        ...prev.filter(m => m.message_id !== optimistic.message_id),
+        optimistic,
+        res.message,
+      ]);
       setProfile(res.profile);
       setAiMode(res.ai_mode);
       setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 120);
@@ -113,37 +125,97 @@ export default function AssistantScreen() {
       ?.quick_replies ?? [];
 
   return (
-    <SafeAreaView style={s.screen} edges={['top']}>
+    <SafeAreaView style={[styles.screen, { backgroundColor: theme.bg }]} edges={['top']}>
       <KeyboardAvoidingView
-        style={s.container}
+        style={styles.container}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         {/* Top Bar */}
-        <View style={s.header}>
-          <View style={{ flex: 1 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <Text style={s.title}>✨ Trợ lý AI Co-Pilot</Text>
+        <View
+          style={[
+            styles.header,
+            { backgroundColor: theme.surface, borderColor: theme.border },
+          ]}
+        >
+          <IconBadge name="sparkles" color={theme.accentDark} bg={theme.accentSoft} size="md" />
+          <View style={{ flex: 1, gap: 2 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <Text accessibilityRole="header" style={[styles.title, { color: theme.ink }]}>
+                Trợ lý AI Co-Pilot
+              </Text>
               {!!aiMode && (
-                <Text style={s.modeTag}>
-                  {aiMode === 'GEMINI' ? 'Gemini Live' : 'Smart Mode'}
-                </Text>
+                <BadgePill
+                  icon={aiMode === 'GEMINI' ? 'radio-outline' : 'flash-outline'}
+                  label={aiMode === 'GEMINI' ? 'Gemini Live' : 'Smart Mode'}
+                  color={theme.pine}
+                  bg={theme.pineSoft}
+                />
               )}
             </View>
-            <Text style={s.memoryBar} numberOfLines={1}>
-              🧠 {profile?.ai_memory_summary || 'Kể về xe máy & kinh nghiệm đổ đèo để AI nhớ nhé'}
-            </Text>
+            <View style={styles.memoryRow}>
+              <Ionicons
+                name="hardware-chip-outline"
+                size={12}
+                color={theme.muted}
+                accessibilityElementsHidden
+                importantForAccessibility="no"
+              />
+              <Text style={[styles.memoryBar, { color: theme.muted }]} numberOfLines={1}>
+                {profile?.ai_memory_summary || 'Kể về xe máy & kinh nghiệm đổ đèo để AI nhớ nhé'}
+              </Text>
+            </View>
           </View>
-          <View style={s.headerActions}>
-            <Pressable onPress={() => setSocialOpen(true)} style={s.smallBtn}>
-              <Text style={s.smallBtnText}>📋 Review</Text>
+
+          <View style={styles.headerActions}>
+            <Pressable
+              onPress={() => setSocialOpen(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Dán bài review mạng xã hội"
+              style={({ pressed }) => [
+                styles.smallBtn,
+                {
+                  backgroundColor: theme.surfaceMuted,
+                  borderColor: theme.border,
+                  opacity: pressed ? 0.78 : 1,
+                },
+              ]}
+            >
+              <Ionicons name="document-text-outline" size={16} color={theme.ink} />
+              <Text style={[styles.smallBtnText, { color: theme.ink }]}>Review</Text>
             </Pressable>
+
             {profile && !profile.onboarding_completed ? (
-              <Pressable onPress={() => void handleSkipOnboarding()} style={s.skipBtn}>
-                <Text style={s.skipText}>Để sau ›</Text>
+              <Pressable
+                onPress={() => void handleSkipOnboarding()}
+                accessibilityRole="button"
+                accessibilityLabel="Bỏ qua hướng dẫn ban đầu"
+                style={({ pressed }) => [
+                  styles.smallBtn,
+                  {
+                    backgroundColor: theme.pineSoft,
+                    borderColor: theme.pineBorder,
+                    opacity: pressed ? 0.78 : 1,
+                  },
+                ]}
+              >
+                <Text style={[styles.smallBtnText, { color: theme.pine }]}>Để sau</Text>
+                <Ionicons name="chevron-forward" size={14} color={theme.pine} />
               </Pressable>
             ) : (
-              <Pressable onPress={() => void handleResetChat()} style={s.smallBtn}>
-                <Text style={s.smallBtnText}>↺ Mới</Text>
+              <Pressable
+                onPress={() => void handleResetChat()}
+                accessibilityRole="button"
+                accessibilityLabel="Bắt đầu cuộc trò chuyện mới"
+                style={({ pressed }) => [
+                  styles.iconOnlyBtn,
+                  {
+                    backgroundColor: theme.surfaceMuted,
+                    borderColor: theme.border,
+                    opacity: pressed ? 0.78 : 1,
+                  },
+                ]}
+              >
+                <Ionicons name="refresh-outline" size={17} color={theme.ink} />
               </Pressable>
             )}
           </View>
@@ -151,23 +223,55 @@ export default function AssistantScreen() {
 
         {/* Chat Stream */}
         {loading ? (
-          <View style={s.center}>
-            <ActivityIndicator color={highland.pine} size="large" />
+          <View style={styles.center}>
+            <ActivityIndicator color={theme.pine} size="large" />
           </View>
         ) : (
           <ScrollView
             ref={scrollRef}
-            contentContainerStyle={s.chatList}
+            contentContainerStyle={styles.chatList}
             showsVerticalScrollIndicator={false}
             onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: false })}
           >
             {messages.map(msg => {
               const isUser = msg.role === 'user';
               return (
-                <View key={msg.message_id} style={[s.msgGroup, isUser && { alignItems: 'flex-end' }]}>
-                  <View style={[s.bubble, isUser ? s.userBubble : s.aiBubble]}>
-                    {!isUser && <Text style={s.aiSpeaker}>✨ AI Đà Lạt Co-Pilot</Text>}
-                    <Text style={[s.bubbleText, isUser && { color: '#FFF' }]}>
+                <View
+                  key={msg.message_id}
+                  style={[styles.msgGroup, isUser && { alignItems: 'flex-end' }]}
+                >
+                  <View
+                    style={[
+                      styles.bubble,
+                      isUser
+                        ? [styles.userBubble, { backgroundColor: theme.pine }]
+                        : [
+                            styles.aiBubble,
+                            { backgroundColor: theme.surface, borderColor: theme.border },
+                            cardShadow(theme),
+                          ],
+                    ]}
+                  >
+                    {!isUser && (
+                      <View style={styles.aiSpeakerRow}>
+                        <Ionicons
+                          name="sparkles"
+                          size={12}
+                          color={theme.accentDark}
+                          accessibilityElementsHidden
+                          importantForAccessibility="no"
+                        />
+                        <Text style={[styles.aiSpeaker, { color: theme.accentDark }]}>
+                          AI Đà Lạt Co-Pilot
+                        </Text>
+                      </View>
+                    )}
+                    <Text
+                      style={[
+                        styles.bubbleText,
+                        { color: isUser ? theme.onPine : theme.ink },
+                      ]}
+                    >
                       {msg.content.replace(/\*\*/g, '')}
                     </Text>
                   </View>
@@ -177,16 +281,39 @@ export default function AssistantScreen() {
                     msg.rich_cards?.map((card, cIdx) => {
                       if (card.type === 'PROFILE_MEMORY') {
                         return (
-                          <View key={cIdx} style={s.memoryCard}>
-                            <Text style={s.memoryCardTitle}>🧠 {card.title}</Text>
-                            <Text style={s.memoryCardBody}>{card.summary}</Text>
+                          <View
+                            key={cIdx}
+                            style={[
+                              styles.memoryCard,
+                              {
+                                backgroundColor: theme.successSoft,
+                                borderLeftColor: theme.success,
+                                borderColor: theme.successBorder,
+                              },
+                            ]}
+                          >
+                            <View style={styles.memoryCardHead}>
+                              <Ionicons
+                                name="hardware-chip-outline"
+                                size={14}
+                                color={theme.success}
+                              />
+                              <Text style={[styles.memoryCardTitle, { color: theme.success }]}>
+                                {card.title}
+                              </Text>
+                            </View>
+                            <Text style={[styles.memoryCardBody, { color: theme.ink }]}>
+                              {card.summary}
+                            </Text>
                           </View>
                         );
                       }
                       if (card.type === 'PLACE_LIST' && card.places.length > 0) {
                         return (
                           <View key={cIdx} style={{ width: '100%', gap: 8, marginTop: 4 }}>
-                            <Text style={s.cardListTitle}>{card.title}</Text>
+                            <Text style={[styles.cardListTitle, { color: theme.muted }]}>
+                              {card.title}
+                            </Text>
                             <ScrollView
                               horizontal
                               showsHorizontalScrollIndicator={false}
@@ -204,8 +331,8 @@ export default function AssistantScreen() {
                                       ? {
                                           label:
                                             selectedStayId === p.place_id
-                                              ? '✓ Đã chọn lưu trú'
-                                              : '🏡 Chọn homestay này',
+                                              ? 'Đã chọn lưu trú'
+                                              : 'Chọn homestay này',
                                           onPress: () => setSelectedStay(p.place_id!, p.name),
                                         }
                                       : undefined
@@ -221,12 +348,28 @@ export default function AssistantScreen() {
                           <Pressable
                             key={cIdx}
                             onPress={() => setPlanOpen(true)}
-                            style={s.actionCard}
+                            accessibilityRole="button"
+                            style={({ pressed }) => [
+                              styles.actionCard,
+                              {
+                                backgroundColor: theme.surface,
+                                borderColor: theme.pine,
+                                opacity: pressed ? 0.88 : 1,
+                              },
+                              cardShadow(theme),
+                            ]}
                           >
-                            <Text style={s.actionCardTitle}>{card.title}</Text>
-                            <Text style={s.actionCardSub}>{card.subtitle}</Text>
-                            <View style={s.actionCta}>
-                              <Text style={s.actionCtaText}>{card.cta_label}</Text>
+                            <Text style={[styles.actionCardTitle, { color: theme.pine }]}>
+                              {card.title}
+                            </Text>
+                            <Text style={[styles.actionCardSub, { color: theme.muted }]}>
+                              {card.subtitle}
+                            </Text>
+                            <View style={[styles.actionCta, { backgroundColor: theme.pine }]}>
+                              <Ionicons name="sparkles-outline" size={16} color={theme.onPine} />
+                              <Text style={[styles.actionCtaText, { color: theme.onPine }]}>
+                                {card.cta_label}
+                              </Text>
                             </View>
                           </Pressable>
                         );
@@ -236,14 +379,28 @@ export default function AssistantScreen() {
                           <Pressable
                             key={cIdx}
                             onPress={() => router.push('/(tabs)/trip')}
-                            style={[s.actionCard, { borderColor: highland.accent }]}
+                            accessibilityRole="button"
+                            style={({ pressed }) => [
+                              styles.actionCard,
+                              {
+                                backgroundColor: theme.surface,
+                                borderColor: theme.accent,
+                                opacity: pressed ? 0.88 : 1,
+                              },
+                              cardShadow(theme),
+                            ]}
                           >
-                            <Text style={[s.actionCardTitle, { color: highland.accentDark }]}>
+                            <Text style={[styles.actionCardTitle, { color: theme.accentDark }]}>
                               {card.title}
                             </Text>
-                            <Text style={s.actionCardSub}>{card.subtitle}</Text>
-                            <View style={[s.actionCta, { backgroundColor: highland.accent }]}>
-                              <Text style={s.actionCtaText}>{card.cta_label}</Text>
+                            <Text style={[styles.actionCardSub, { color: theme.muted }]}>
+                              {card.subtitle}
+                            </Text>
+                            <View style={[styles.actionCta, { backgroundColor: theme.accent }]}>
+                              <Ionicons name="flash-outline" size={16} color={theme.onAccent} />
+                              <Text style={[styles.actionCtaText, { color: theme.onAccent }]}>
+                                {card.cta_label}
+                              </Text>
                             </View>
                           </Pressable>
                         );
@@ -255,9 +412,23 @@ export default function AssistantScreen() {
             })}
 
             {sending && (
-              <View style={[s.bubble, s.aiBubble, { flexDirection: 'row', alignItems: 'center', gap: 8 }]}>
-                <ActivityIndicator color={highland.pine} size="small" />
-                <Text style={s.muted}>AI đang phân tích & tra cứu kho Đà Lạt…</Text>
+              <View
+                style={[
+                  styles.bubble,
+                  styles.aiBubble,
+                  {
+                    backgroundColor: theme.surface,
+                    borderColor: theme.border,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 10,
+                  },
+                ]}
+              >
+                <ActivityIndicator color={theme.pine} size="small" />
+                <Text style={[styles.muted, { color: theme.muted }]}>
+                  AI đang phân tích & tra cứu kho Đà Lạt…
+                </Text>
               </View>
             )}
           </ScrollView>
@@ -268,38 +439,67 @@ export default function AssistantScreen() {
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
-            style={s.quickWrap}
-            contentContainerStyle={s.quickRow}
+            style={[styles.quickWrap, { borderColor: theme.border, backgroundColor: theme.bg }]}
+            contentContainerStyle={styles.quickRow}
           >
             {latestQuickReplies.map(qr => (
-              <Pressable key={qr} onPress={() => void handleSend(qr)} style={s.quickChip}>
-                <Text style={s.quickText}>{qr}</Text>
+              <Pressable
+                key={qr}
+                onPress={() => void handleSend(qr)}
+                accessibilityRole="button"
+                style={({ pressed }) => [
+                  styles.quickChip,
+                  {
+                    backgroundColor: theme.surface,
+                    borderColor: theme.pineBorder,
+                    opacity: pressed ? 0.78 : 1,
+                  },
+                ]}
+              >
+                <Text style={[styles.quickText, { color: theme.pine }]}>{qr}</Text>
               </Pressable>
             ))}
           </ScrollView>
         )}
 
         {/* Composer */}
-        <View style={s.composer}>
+        <View
+          style={[
+            styles.composer,
+            { backgroundColor: theme.surface, borderColor: theme.border },
+          ]}
+        >
           <TextInput
             value={input}
             onChangeText={setInput}
-            placeholder="Nhắn với AI (VD: Mình chạy xe tay ga, tìm homestay & lập lịch 3 ngày)…"
-            placeholderTextColor={highland.muted}
-            style={s.composerInput}
+            accessibilityLabel="Nhập tin nhắn gửi Trợ lý AI"
+            placeholder="Nhắn với AI (VD: Xe tay ga, tìm homestay & lập lịch 3 ngày)…"
+            placeholderTextColor={theme.muted}
+            style={[
+              styles.composerInput,
+              {
+                backgroundColor: theme.surfaceSubtle,
+                borderColor: theme.border,
+                color: theme.ink,
+              },
+            ]}
             onSubmitEditing={() => void handleSend()}
             returnKeyType="send"
           />
           <Pressable
             disabled={sending || !input.trim()}
             onPress={() => void handleSend()}
+            accessibilityRole="button"
+            accessibilityLabel="Gửi tin nhắn"
             style={({ pressed }) => [
-              s.sendBtn,
-              (!input.trim() || sending) && { opacity: 0.45 },
-              pressed && { opacity: 0.8 },
+              styles.sendBtn,
+              {
+                backgroundColor: theme.accent,
+                opacity: !input.trim() || sending ? 0.45 : pressed ? 0.82 : 1,
+              },
             ]}
           >
-            <Text style={s.sendText}>Gửi</Text>
+            <Ionicons name="send" size={18} color={theme.onAccent} />
           </Pressable>
         </View>
       </KeyboardAvoidingView>
@@ -322,128 +522,194 @@ export default function AssistantScreen() {
   );
 }
 
-const s = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: highland.bg },
+const styles = StyleSheet.create({
+  screen: { flex: 1 },
   container: { flex: 1, width: '100%', maxWidth: 740, alignSelf: 'center' },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 16,
+    paddingHorizontal: spacing.md,
     paddingVertical: 12,
-    backgroundColor: highland.surface,
     borderBottomWidth: 1,
-    borderColor: highland.border,
     gap: 10,
   },
-  title: { fontSize: 18, fontWeight: '900', color: highland.ink },
-  modeTag: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: highland.pine,
-    backgroundColor: highland.pineSoft,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 6,
-    overflow: 'hidden',
+  title: {
+    fontSize: 17,
+    fontWeight: '900',
+    letterSpacing: -0.3,
   },
-  memoryBar: { fontSize: 12, color: highland.muted, marginTop: 2 },
-  headerActions: { flexDirection: 'row', gap: 6 },
-  smallBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: 10,
-    backgroundColor: highland.surfaceMuted,
+  memoryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
   },
-  smallBtnText: { fontSize: 12, fontWeight: '700', color: highland.ink },
-  skipBtn: {
-    paddingHorizontal: 11,
-    paddingVertical: 7,
-    borderRadius: 10,
-    backgroundColor: highland.pineSoft,
+  memoryBar: {
+    flex: 1,
+    fontSize: 12,
   },
-  skipText: { fontSize: 12, fontWeight: '800', color: highland.pine },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  chatList: { padding: 16, gap: 14, paddingBottom: 16 },
-  msgGroup: { gap: 8, alignItems: 'flex-start' },
-  bubble: { maxWidth: '88%', borderRadius: 20, paddingHorizontal: 15, paddingVertical: 12, gap: 4 },
-  userBubble: { backgroundColor: highland.pine, borderBottomRightRadius: 6 },
-  aiBubble: {
-    backgroundColor: highland.surface,
-    borderWidth: 1,
-    borderColor: highland.border,
-    borderBottomLeftRadius: 6,
-  },
-  aiSpeaker: { fontSize: 11, fontWeight: '800', color: highland.accent },
-  bubbleText: { fontSize: 14, color: highland.ink, lineHeight: 21 },
-  muted: { fontSize: 13, color: highland.muted },
-  memoryCard: {
-    backgroundColor: highland.successSoft,
-    borderLeftWidth: 4,
-    borderLeftColor: highland.success,
-    borderRadius: 14,
-    padding: 12,
-    maxWidth: '92%',
-    gap: 2,
-  },
-  memoryCardTitle: { fontSize: 12, fontWeight: '800', color: highland.success },
-  memoryCardBody: { fontSize: 13, color: highland.ink, fontWeight: '600' },
-  cardListTitle: { fontSize: 12, fontWeight: '800', color: highland.muted, paddingLeft: 4 },
-  actionCard: {
-    backgroundColor: highland.surface,
-    borderRadius: 18,
-    padding: 14,
-    borderWidth: 1.5,
-    borderColor: highland.pine,
-    width: '92%',
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 6,
   },
-  actionCardTitle: { fontSize: 15, fontWeight: '800', color: highland.pine },
-  actionCardSub: { fontSize: 12, color: highland.muted, lineHeight: 17 },
+  smallBtn: {
+    minHeight: 40,
+    paddingHorizontal: 10,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  smallBtnText: {
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  iconOnlyBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  chatList: {
+    padding: spacing.md,
+    gap: 14,
+    paddingBottom: spacing.md,
+  },
+  msgGroup: {
+    gap: 8,
+    alignItems: 'flex-start',
+  },
+  bubble: {
+    maxWidth: '88%',
+    borderRadius: radius.xl,
+    paddingHorizontal: 15,
+    paddingVertical: 12,
+    gap: 5,
+  },
+  userBubble: {
+    borderBottomRightRadius: 6,
+  },
+  aiBubble: {
+    borderWidth: 1,
+    borderBottomLeftRadius: 6,
+  },
+  aiSpeakerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  aiSpeaker: {
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  bubbleText: {
+    fontSize: 14,
+    lineHeight: 22,
+  },
+  muted: { fontSize: 13 },
+  memoryCard: {
+    borderWidth: 1,
+    borderLeftWidth: 4,
+    borderRadius: radius.md,
+    padding: 12,
+    maxWidth: '92%',
+    gap: 4,
+  },
+  memoryCardHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  memoryCardTitle: {
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  memoryCardBody: {
+    fontSize: 13,
+    fontWeight: '600',
+    lineHeight: 19,
+  },
+  cardListTitle: {
+    fontSize: 12,
+    fontWeight: '800',
+    paddingLeft: 4,
+  },
+  actionCard: {
+    borderRadius: radius.lg,
+    padding: 15,
+    borderWidth: 1.5,
+    width: '92%',
+    gap: 7,
+  },
+  actionCardTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  actionCardSub: {
+    fontSize: 13,
+    lineHeight: 19,
+  },
   actionCta: {
     marginTop: 4,
-    backgroundColor: highland.pine,
-    paddingVertical: 11,
-    borderRadius: 12,
+    minHeight: 44,
+    borderRadius: radius.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+  },
+  actionCtaText: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  quickWrap: {
+    maxHeight: 54,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  quickRow: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    gap: 8,
     alignItems: 'center',
   },
-  actionCtaText: { color: '#FFF', fontSize: 13, fontWeight: '800' },
-  quickWrap: { maxHeight: 48, borderTopWidth: StyleSheet.hairlineWidth, borderColor: highland.border },
-  quickRow: { paddingHorizontal: 14, paddingVertical: 8, gap: 8, alignItems: 'center' },
   quickChip: {
-    backgroundColor: highland.surface,
+    minHeight: 38,
     borderWidth: 1,
-    borderColor: highland.pine,
-    paddingHorizontal: 12,
+    paddingHorizontal: 13,
     paddingVertical: 7,
-    borderRadius: 999,
+    borderRadius: radius.pill,
+    justifyContent: 'center',
   },
-  quickText: { color: highland.pine, fontSize: 12, fontWeight: '700' },
+  quickText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
   composer: {
     flexDirection: 'row',
     gap: 8,
     paddingHorizontal: 14,
     paddingVertical: 10,
-    backgroundColor: highland.surface,
     borderTopWidth: 1,
-    borderColor: highland.border,
     alignItems: 'center',
   },
   composerInput: {
     flex: 1,
-    backgroundColor: highland.bg,
-    borderRadius: 16,
+    minHeight: 44,
+    borderRadius: radius.lg,
     borderWidth: 1,
-    borderColor: highland.border,
     paddingHorizontal: 14,
     paddingVertical: 10,
     fontSize: 14,
-    color: highland.ink,
   },
   sendBtn: {
-    backgroundColor: highland.accent,
-    paddingHorizontal: 18,
-    paddingVertical: 11,
-    borderRadius: 14,
+    width: 44,
+    height: 44,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  sendText: { color: '#FFF', fontSize: 14, fontWeight: '800' },
 });

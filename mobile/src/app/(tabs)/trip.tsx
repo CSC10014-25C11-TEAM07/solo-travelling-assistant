@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import * as Location from 'expo-location';
 import { router, useFocusEffect } from 'expo-router';
@@ -17,6 +18,14 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { LiveJourneyMap } from '@/components/map/LiveJourneyMap';
+import {
+  ActionButton,
+  BadgePill,
+  IconBadge,
+  SectionHeader,
+  cardShadow,
+  type IoniconName,
+} from '@/components/ui/travel-primitives';
 import { PlanBuilderModal } from '@/components/v2/PlanBuilderModal';
 import { QuickAdaptSheet } from '@/components/v2/QuickAdaptSheet';
 import { markDone } from '@/features/plan/api';
@@ -33,10 +42,31 @@ import {
   type QuickAdaptScenario,
   type TripRecap,
 } from '@/services/v2-api';
-import { formatVnd, highland, PHASE_META } from '@/theme/highland';
+import { useAppTheme } from '@/theme/ThemeProvider';
+import { formatVnd, getPhaseMeta, radius, spacing } from '@/theme/highland';
+
+const QUICK_ADAPT_BUTTONS: { id: QuickAdaptScenario; label: string; icon: IoniconName }[] = [
+  { id: 'RAIN', label: 'Mưa', icon: 'rainy-outline' },
+  { id: 'FATIGUE', label: 'Mệt / Nghỉ', icon: 'cafe-outline' },
+  { id: 'TRAFFIC_INCIDENT', label: 'Kẹt đèo', icon: 'alert-circle-outline' },
+  { id: 'VEHICLE_FUEL', label: 'Xăng / Sửa xe', icon: 'construct-outline' },
+  { id: 'CUSTOM_AI', label: 'Hỏi AI', icon: 'chatbubble-ellipses-outline' },
+];
+
+const MOOD_OPTIONS: {
+  id: 'AMAZING' | 'GREAT' | 'RAINY' | 'TIRED';
+  label: string;
+  icon: IoniconName;
+}[] = [
+  { id: 'AMAZING', label: 'Quá đỉnh', icon: 'star-outline' },
+  { id: 'GREAT', label: 'Rất chill', icon: 'happy-outline' },
+  { id: 'RAINY', label: 'Mưa thơ', icon: 'rainy-outline' },
+  { id: 'TIRED', label: 'Hơi mệt', icon: 'cafe-outline' },
+];
 
 export default function TripAndLiveMapScreen() {
   const { enriched, setEnriched, refreshTrip, demoSimEnabled, setDemoSimEnabled } = useAssistant();
+  const { theme } = useAppTheme();
   const [segment, setSegment] = useState<'MAP' | 'TIMELINE' | 'RECAP'>('MAP');
   const [selectedDay, setSelectedDay] = useState(1);
   const [mapData, setMapData] = useState<MapData | null>(null);
@@ -57,7 +87,6 @@ export default function TripAndLiveMapScreen() {
   const [safetyMsg, setSafetyMsg] = useState('');
   const [safetyBusy, setSafetyBusy] = useState(false);
 
-  // Recap & Journal state
   const [recap, setRecap] = useState<TripRecap | null>(null);
   const [jPlace, setJPlace] = useState('');
   const [jNote, setJNote] = useState('');
@@ -134,7 +163,10 @@ export default function TripAndLiveMapScreen() {
             setDemoSimEnabled(false);
             await loadMap(selectedDay);
           },
-          () => setSafetyMsg('Trình duyệt chưa cấp quyền GPS — bạn có thể bật chế độ Mô phỏng Demo để thử ngay!')
+          () =>
+            setSafetyMsg(
+              'Trình duyệt chưa cấp quyền GPS — bạn có thể bật chế độ Mô phỏng Demo để thử ngay!'
+            )
         );
         return;
       }
@@ -205,16 +237,15 @@ export default function TripAndLiveMapScreen() {
       });
       setSafetyMsg(
         action === 'START'
-          ? '🛡️ Đã bật Safety Check-in 45 phút! Đang mở chia sẻ tọa độ cho người thân.'
+          ? 'Đã bật Safety Check-in 45 phút! Đang mở chia sẻ tọa độ cho người thân.'
           : action === 'CHECK_IN'
-            ? '✓ Đã xác nhận bạn an toàn (Checked-in)!'
+            ? 'Đã xác nhận bạn an toàn (Checked-in)!'
             : 'Đã tắt hẹn giờ an toàn.'
       );
       if (action === 'START') {
         try {
           await Share.share({ message: res.share_message });
         } catch {
-          // web Share fallback: display share text clearly
           setSafetyMsg(res.share_message);
         }
       }
@@ -246,17 +277,23 @@ export default function TripAndLiveMapScreen() {
 
   if (!itinerary) {
     return (
-      <SafeAreaView style={s.screen} edges={['top']}>
-        <View style={s.emptyWrap}>
-          <Text style={s.emptyEmoji}>🗺️</Text>
-          <Text style={s.emptyTitle}>Chưa có hành trình đang chạy</Text>
-          <Text style={s.emptyDesc}>
+      <SafeAreaView style={[styles.screen, { backgroundColor: theme.bg }]} edges={['top']}>
+        <View style={styles.emptyWrap}>
+          <IconBadge name="map-outline" color={theme.pine} bg={theme.pineSoft} size="lg" />
+          <Text accessibilityRole="header" style={[styles.emptyTitle, { color: theme.ink }]}>
+            Chưa có hành trình đang chạy
+          </Text>
+          <Text style={[styles.emptyDesc, { color: theme.muted }]}>
             Tạo lịch trình TP.HCM ⇄ Đà Lạt cùng Trợ lý AI để mở Bản đồ Live Tracking, 1-Tap ADAPT và
             Safety Check-in.
           </Text>
-          <Pressable onPress={() => setPlanOpen(true)} style={s.primaryBtn}>
-            <Text style={s.primaryBtnText}>✨ Tạo lịch trình AI ngay</Text>
-          </Pressable>
+          <ActionButton
+            label="Tạo lịch trình AI ngay"
+            icon="sparkles-outline"
+            variant="primary"
+            onPress={() => setPlanOpen(true)}
+            style={{ minWidth: 240 }}
+          />
         </View>
         <PlanBuilderModal
           visible={planOpen}
@@ -271,19 +308,29 @@ export default function TripAndLiveMapScreen() {
   const activeActivities = (activeDayObj?.activities ?? []).filter(
     a => a.status === 'PENDING' || a.status === 'DONE'
   );
-  const phase = PHASE_META[enriched?.tracking?.current_phase || 'PREP'] ?? PHASE_META.PREP;
+  const phaseMap = getPhaseMeta(theme);
+  const phase = phaseMap[enriched?.tracking?.current_phase || 'PREP'] ?? phaseMap.PREP;
 
   return (
-    <SafeAreaView style={s.screen} edges={['top']}>
-      <View style={s.container}>
+    <SafeAreaView style={[styles.screen, { backgroundColor: theme.bg }]} edges={['top']}>
+      <View style={styles.container}>
         {/* Top Header + Segment Switcher */}
-        <View style={s.header}>
-          <View style={s.headerRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={s.eyebrow}>
+        <View
+          style={[
+            styles.header,
+            { backgroundColor: theme.surface, borderColor: theme.border },
+          ]}
+        >
+          <View style={styles.headerRow}>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={[styles.eyebrow, { color: theme.pine }]}>
                 {phase.label.toUpperCase()} · v{itinerary.version}
               </Text>
-              <Text style={s.title} numberOfLines={1}>
+              <Text
+                accessibilityRole="header"
+                style={[styles.title, { color: theme.ink }]}
+                numberOfLines={1}
+              >
                 {enriched?.metadata?.title || 'Hành trình Đà Lạt'}
               </Text>
             </View>
@@ -292,34 +339,74 @@ export default function TripAndLiveMapScreen() {
                 setAdaptScenario(null);
                 setAdaptOpen(true);
               }}
-              style={s.topAdaptBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Mở 1-Tap ADAPT điều chỉnh lịch trình"
+              style={({ pressed }) => [
+                styles.topAdaptBtn,
+                { backgroundColor: theme.accent, opacity: pressed ? 0.85 : 1 },
+              ]}
             >
-              <Text style={s.topAdaptText}>⚡ ADAPT</Text>
+              <Ionicons name="flash" size={15} color={theme.onAccent} />
+              <Text style={[styles.topAdaptText, { color: theme.onAccent }]}>ADAPT</Text>
             </Pressable>
           </View>
 
-          <View style={s.segmentBar}>
+          <View
+            style={[
+              styles.segmentBar,
+              { backgroundColor: theme.surfaceMuted, borderColor: theme.border },
+            ]}
+            accessibilityRole="tablist"
+          >
             {(
               [
-                { id: 'MAP', label: '🗺️ Bản đồ Live' },
-                { id: 'TIMELINE', label: '🗓️ Lịch trình' },
-                { id: 'RECAP', label: '📖 Nhật ký' },
+                { id: 'MAP', label: 'Bản đồ Live', icon: 'map-outline' as IoniconName },
+                { id: 'TIMELINE', label: 'Lịch trình', icon: 'calendar-outline' as IoniconName },
+                { id: 'RECAP', label: 'Nhật ký', icon: 'book-outline' as IoniconName },
               ] as const
-            ).map(tab => (
-              <Pressable
-                key={tab.id}
-                onPress={() => setSegment(tab.id)}
-                style={[s.segmentItem, segment === tab.id && s.segmentActive]}
-              >
-                <Text style={[s.segmentText, segment === tab.id && s.segmentTextActive]}>
-                  {tab.label}
-                </Text>
-              </Pressable>
-            ))}
+            ).map(tab => {
+              const active = segment === tab.id;
+              return (
+                <Pressable
+                  key={tab.id}
+                  onPress={() => setSegment(tab.id)}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: active }}
+                  style={[
+                    styles.segmentItem,
+                    active && [
+                      { backgroundColor: theme.surface, borderColor: theme.border },
+                      cardShadow(theme),
+                    ],
+                  ]}
+                >
+                  <Ionicons
+                    name={tab.icon}
+                    size={15}
+                    color={active ? theme.pine : theme.muted}
+                    accessibilityElementsHidden
+                    importantForAccessibility="no"
+                  />
+                  <Text
+                    style={[
+                      styles.segmentText,
+                      { color: active ? theme.pine : theme.muted },
+                      active && { fontWeight: '800' },
+                    ]}
+                  >
+                    {tab.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
           </View>
 
           {segment !== 'RECAP' && (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.dayRow}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.dayRow}
+            >
               {itinerary.days.map(d => {
                 const active = d.day_number === selectedDay;
                 return (
@@ -329,9 +416,22 @@ export default function TripAndLiveMapScreen() {
                       setSelectedDay(d.day_number);
                       setProactiveAlert(null);
                     }}
-                    style={[s.dayPill, active && s.dayPillActive]}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                    style={[
+                      styles.dayPill,
+                      {
+                        backgroundColor: active ? theme.pine : theme.surfaceSubtle,
+                        borderColor: active ? theme.pine : theme.border,
+                      },
+                    ]}
                   >
-                    <Text style={[s.dayPillText, active && { color: '#FFF' }]}>
+                    <Text
+                      style={[
+                        styles.dayPillText,
+                        { color: active ? theme.onPine : theme.ink },
+                      ]}
+                    >
                       Ngày {d.day_number} · {d.date.slice(5)}
                     </Text>
                   </Pressable>
@@ -341,38 +441,60 @@ export default function TripAndLiveMapScreen() {
           )}
         </View>
 
-        <ScrollView contentContainerStyle={s.scrollBody} showsVerticalScrollIndicator={false}>
+        <ScrollView contentContainerStyle={styles.scrollBody} showsVerticalScrollIndicator={false}>
           {segment === 'MAP' && (
             <>
-              {/* Proactive Alert Banner from Simulator / Weather */}
+              {/* Proactive Alert Banner */}
               {proactiveAlert && (
                 <Pressable
                   onPress={() => {
                     setAdaptScenario(proactiveAlert.scenario);
                     setAdaptOpen(true);
                   }}
-                  style={s.alertBanner}
+                  accessibilityRole="alert"
+                  style={[
+                    styles.alertBanner,
+                    {
+                      backgroundColor: theme.dangerSoft,
+                      borderColor: theme.danger,
+                    },
+                  ]}
                 >
-                  <View style={{ flex: 1, gap: 3 }}>
-                    <Text style={s.alertTitle}>{proactiveAlert.title}</Text>
-                    <Text style={s.alertMsg}>{proactiveAlert.message}</Text>
+                  <IconBadge name="warning-outline" color={theme.danger} bg={theme.surface} size="sm" />
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text style={[styles.alertTitle, { color: theme.danger }]}>
+                      {proactiveAlert.title}
+                    </Text>
+                    <Text style={[styles.alertMsg, { color: theme.ink }]}>
+                      {proactiveAlert.message}
+                    </Text>
                   </View>
-                  <View style={s.alertActionPill}>
-                    <Text style={s.alertActionText}>⚡ Đổi ngay</Text>
+                  <View style={[styles.alertActionPill, { backgroundColor: theme.dangerSolid }]}>
+                    <Ionicons name="flash" size={13} color={theme.onDangerSolid} />
+                    <Text style={[styles.alertActionText, { color: theme.onDangerSolid }]}>
+                      Đổi ngay
+                    </Text>
                   </View>
                 </Pressable>
               )}
 
-              {/* Map Box + Corner Demo Toggle */}
+              {/* Map Box + Floating Controls */}
               <View style={{ position: 'relative' }}>
                 {mapLoading && !mapData ? (
-                  <View style={s.mapPlaceholder}>
-                    <ActivityIndicator color={highland.pine} size="large" />
-                    <Text style={s.muted}>Đang tải bản đồ & tuyến OSRM…</Text>
+                  <View
+                    style={[
+                      styles.mapPlaceholder,
+                      { backgroundColor: theme.surface, borderColor: theme.border },
+                    ]}
+                  >
+                    <ActivityIndicator color={theme.pine} size="large" />
+                    <Text style={[styles.muted, { color: theme.muted }]}>
+                      Đang tải bản đồ & tuyến OSRM…
+                    </Text>
                   </View>
                 ) : (
                   <LiveJourneyMap
-                    height={330}
+                    height={336}
                     markers={[
                       ...(mapData?.markers ?? []).map(m => ({
                         id: m.place_id || m.marker_id,
@@ -385,7 +507,7 @@ export default function TripAndLiveMapScreen() {
                       })),
                       ...(mapData?.nearby_utilities ?? []).slice(0, 2).map(u => ({
                         id: u.place_id,
-                        name: `⛽ ${u.name}`,
+                        name: u.name,
                         lat: u.lat,
                         lng: u.lng,
                         category: 'UTILITY',
@@ -412,446 +534,700 @@ export default function TripAndLiveMapScreen() {
                   />
                 )}
 
-                {/* Corner Toggle: Demo Simulator vs Real GPS */}
-                <View style={s.mapOverlayControls}>
+                <View style={styles.mapOverlayControls}>
                   <Pressable
                     onPress={() => setDemoSimEnabled(!demoSimEnabled)}
-                    style={[s.mapPillBtn, demoSimEnabled && s.mapPillBtnActive]}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: demoSimEnabled }}
+                    style={[
+                      styles.mapPillBtn,
+                      {
+                        backgroundColor: demoSimEnabled ? theme.accent : theme.floatingBg,
+                        borderColor: demoSimEnabled ? theme.accent : theme.border,
+                      },
+                    ]}
                   >
-                    <Text style={[s.mapPillText, demoSimEnabled && { color: '#FFF' }]}>
-                      🎮 {demoSimEnabled ? 'Đang Mô phỏng' : 'Mô phỏng'}
+                    <Ionicons
+                      name="game-controller-outline"
+                      size={14}
+                      color={demoSimEnabled ? theme.onAccent : theme.ink}
+                    />
+                    <Text
+                      style={[
+                        styles.mapPillText,
+                        { color: demoSimEnabled ? theme.onAccent : theme.ink },
+                      ]}
+                    >
+                      {demoSimEnabled ? 'Đang Mô phỏng' : 'Mô phỏng'}
                     </Text>
                   </Pressable>
                   {!demoSimEnabled && (
-                    <Pressable onPress={() => void handleRealGps()} style={s.mapPillBtn}>
-                      <Text style={s.mapPillText}>📍 GPS thật</Text>
+                    <Pressable
+                      onPress={() => void handleRealGps()}
+                      accessibilityRole="button"
+                      style={[
+                        styles.mapPillBtn,
+                        { backgroundColor: theme.floatingBg, borderColor: theme.border },
+                      ]}
+                    >
+                      <Ionicons name="locate-outline" size={14} color={theme.pine} />
+                      <Text style={[styles.mapPillText, { color: theme.ink }]}>GPS thật</Text>
                     </Pressable>
                   )}
                 </View>
               </View>
 
-              {/* Demo Ride Simulator Controls (only shown when toggled ON) */}
+              {/* Demo Ride Simulator */}
               {demoSimEnabled && (
-                <View style={s.simPanel}>
-                  <Text style={s.simTitle}>🎮 Demo Ride Simulator (Thuyết trình trong lớp)</Text>
-                  <Text style={s.simSub}>
-                    Tua vị trí xe máy dọc tuyến Ngày {selectedDay} và kích hoạt thử sự cố thực tế:
-                  </Text>
-                  <View style={s.simRow}>
+                <View
+                  style={[
+                    styles.simPanel,
+                    { backgroundColor: theme.surface, borderColor: theme.accent },
+                    cardShadow(theme),
+                  ]}
+                >
+                  <SectionHeader
+                    icon="game-controller-outline"
+                    iconColor={theme.accentDark}
+                    iconBg={theme.accentSoft}
+                    title="Demo Ride Simulator"
+                    subtitle={`Tua vị trí xe máy Ngày ${selectedDay} & kích hoạt tình huống thử nghiệm`}
+                  />
+                  <View style={styles.simRow}>
                     {[
                       { p: 0.0, label: '0% Xuất phát' },
                       { p: 0.3, label: '30% Giữa chặng' },
                       { p: 0.55, label: '55% Đèo Bảo Lộc' },
                       { p: 0.85, label: '85% Đèo Prenn' },
                       { p: 1.0, label: '100% Đích' },
-                    ].map(step => (
-                      <Pressable
-                        key={step.p}
-                        onPress={() => void runSimulator(step.p, 'NONE')}
-                        style={[
-                          s.simChip,
-                          Math.abs(simProgress - step.p) < 0.05 && s.simChipActive,
-                        ]}
-                      >
-                        <Text
+                    ].map(step => {
+                      const active = Math.abs(simProgress - step.p) < 0.05;
+                      return (
+                        <Pressable
+                          key={step.p}
+                          onPress={() => void runSimulator(step.p, 'NONE')}
                           style={[
-                            s.simChipText,
-                            Math.abs(simProgress - step.p) < 0.05 && { color: '#FFF' },
+                            styles.simChip,
+                            {
+                              backgroundColor: active ? theme.pine : theme.surfaceMuted,
+                              borderColor: active ? theme.pine : theme.border,
+                            },
                           ]}
                         >
-                          {step.label}
+                          <Text
+                            style={[
+                              styles.simChipText,
+                              { color: active ? theme.onPine : theme.ink },
+                            ]}
+                          >
+                            {step.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+
+                  <Text style={[styles.simSubTitle, { color: theme.ink }]}>
+                    Kích hoạt tình huống khẩn cấp 1 chạm:
+                  </Text>
+                  <View style={styles.simRow}>
+                    {[
+                      { p: 0.55, ev: 'RAIN_BAOLOC' as const, label: 'Mưa Đèo Bảo Lộc', icon: 'rainy-outline' as IoniconName },
+                      { p: 0.85, ev: 'TRAFFIC_PRENN' as const, label: 'Kẹt Đèo Prenn', icon: 'alert-circle-outline' as IoniconName },
+                      { p: 0.45, ev: 'RAIN_DALAT' as const, label: 'Mưa Đà Lạt', icon: 'rainy-outline' as IoniconName },
+                      { p: simProgress, ev: 'FATIGUE' as const, label: 'Mệt cần nghỉ', icon: 'cafe-outline' as IoniconName },
+                    ].map(ev => (
+                      <Pressable
+                        key={ev.ev}
+                        onPress={() => void runSimulator(ev.p, ev.ev)}
+                        style={[
+                          styles.eventChip,
+                          { backgroundColor: theme.dangerSoft, borderColor: theme.dangerBorder },
+                        ]}
+                      >
+                        <Ionicons name={ev.icon} size={14} color={theme.danger} />
+                        <Text style={[styles.eventChipText, { color: theme.danger }]}>
+                          {ev.label}
                         </Text>
                       </Pressable>
                     ))}
                   </View>
-                  <Text style={[s.simSub, { marginTop: 4, fontWeight: '700', color: highland.ink }]}>
-                    Kích hoạt tình huống khẩn cấp 1 chạm:
-                  </Text>
-                  <View style={s.simRow}>
-                    <Pressable
-                      onPress={() => void runSimulator(0.55, 'RAIN_BAOLOC')}
-                      style={s.eventChip}
-                    >
-                      <Text style={s.eventChipText}>🌧️ Mưa Đèo Bảo Lộc</Text>
-                    </Pressable>
-                    <Pressable
-                      onPress={() => void runSimulator(0.85, 'TRAFFIC_PRENN')}
-                      style={s.eventChip}
-                    >
-                      <Text style={s.eventChipText}>🚧 Kẹt Đèo Prenn</Text>
-                    </Pressable>
-                    <Pressable
-                      onPress={() => void runSimulator(0.45, 'RAIN_DALAT')}
-                      style={s.eventChip}
-                    >
-                      <Text style={s.eventChipText}>🌧️ Mưa Đà Lạt</Text>
-                    </Pressable>
-                    <Pressable
-                      onPress={() => void runSimulator(simProgress, 'FATIGUE')}
-                      style={s.eventChip}
-                    >
-                      <Text style={s.eventChipText}>😴 Mệt cần nghỉ</Text>
-                    </Pressable>
-                  </View>
                 </View>
               )}
 
-              {/* Next Stop Live Card + Google Maps Turn-by-Turn Motorbike Link */}
-              <View style={s.card}>
-                <View style={s.cardHead}>
-                  <Text style={s.cardTitle}>
-                    📍 Chặng tiếp theo · {mapData?.route.distance_km ?? 0} km hôm nay
-                  </Text>
-                </View>
+              {/* Next Stop Live Card */}
+              <View
+                style={[
+                  styles.card,
+                  { backgroundColor: theme.surface, borderColor: theme.border },
+                  cardShadow(theme),
+                ]}
+              >
+                <SectionHeader
+                  icon="navigate-outline"
+                  iconColor={theme.pine}
+                  iconBg={theme.pineSoft}
+                  title="Chặng tiếp theo"
+                  right={
+                    <BadgePill
+                      icon="speedometer-outline"
+                      label={`${mapData?.route.distance_km ?? 0} km hôm nay`}
+                      color={theme.pine}
+                      bg={theme.pineSoft}
+                    />
+                  }
+                />
+
                 {selectedDay === 1 && mapData?.origin?.name ? (
-                  <View style={{ backgroundColor: highland.pineSoft, padding: 9, borderRadius: 10, gap: 2 }}>
-                    <Text style={{ fontSize: 12, fontWeight: '800', color: highland.pine }}>
-                      🛵 Xuất phát từ: {mapData.origin.name}
+                  <View
+                    style={[
+                      styles.originNote,
+                      { backgroundColor: theme.pineSoft, borderColor: theme.pineBorder },
+                    ]}
+                  >
+                    <Text style={[styles.originNoteTitle, { color: theme.pine }]}>
+                      Xuất phát từ: {mapData.origin.name}
                     </Text>
                     {!!mapData.origin.exit_tip && (
-                      <Text style={{ fontSize: 11, color: highland.inkSecondary }}>
+                      <Text style={[styles.originNoteSub, { color: theme.inkSecondary }]}>
                         {mapData.origin.exit_tip}
                       </Text>
                     )}
                   </View>
                 ) : null}
+
                 {mapData?.next_stop ? (
-                  <View style={{ gap: 8 }}>
-                    <Text style={s.nextName}>{mapData.next_stop.name}</Text>
-                    <Text style={s.muted}>
-                      Khung giờ {mapData.next_stop.time} · Cách vị trí hiện tại{' '}
-                      <Text style={{ fontWeight: '800', color: highland.pine }}>
-                        {mapData.next_stop.distance_km} km (~{mapData.next_stop.eta_minutes} phút)
-                      </Text>
+                  <View style={{ gap: 10 }}>
+                    <Text style={[styles.nextName, { color: theme.ink }]}>
+                      {mapData.next_stop.name}
                     </Text>
-                    <View style={s.nextActions}>
-                      <Pressable
-                        disabled={busyActivityId === mapData.next_stop.activity_id}
-                        onPress={() => void handleMarkDone(mapData.next_stop!.activity_id)}
-                        style={[s.primaryBtn, { flex: 1, paddingVertical: 11 }]}
-                      >
-                        <Text style={s.primaryBtnText}>
-                          {busyActivityId === mapData.next_stop.activity_id
+                    <View style={styles.nextMetaRow}>
+                      <BadgePill
+                        icon="time-outline"
+                        label={mapData.next_stop.time}
+                        color={theme.inkSecondary}
+                        bg={theme.surfaceMuted}
+                      />
+                      <BadgePill
+                        icon="location-outline"
+                        label={`Cách ${mapData.next_stop.distance_km} km (~${mapData.next_stop.eta_minutes} phút)`}
+                        color={theme.pine}
+                        bg={theme.pineSoft}
+                      />
+                    </View>
+                    <View style={styles.nextActions}>
+                      <ActionButton
+                        label={
+                          busyActivityId === mapData.next_stop.activity_id
                             ? 'Đang lưu…'
-                            : '✓ Check-in đã xong'}
-                        </Text>
-                      </Pressable>
+                            : 'Check-in đã xong'
+                        }
+                        icon="checkmark-circle-outline"
+                        variant="primary"
+                        loading={busyActivityId === mapData.next_stop.activity_id}
+                        onPress={() => void handleMarkDone(mapData.next_stop!.activity_id)}
+                        style={{ flex: 1 }}
+                      />
                       {!!mapData.google_maps_dir_url && (
-                        <Pressable
+                        <ActionButton
+                          label="Maps"
+                          icon="navigate-outline"
+                          variant="secondary"
                           onPress={() => void Linking.openURL(mapData.google_maps_dir_url!)}
-                          style={[s.secondaryBtn, { paddingVertical: 11 }]}
-                        >
-                          <Text style={s.secondaryBtnText}>🧭 Google Maps</Text>
-                        </Pressable>
+                        />
                       )}
                     </View>
                   </View>
                 ) : (
-                  <View style={{ gap: 8 }}>
-                    <Text style={s.muted}>
-                      🎉 Bạn đã hoàn thành toàn bộ điểm dừng của Ngày {selectedDay}!
+                  <View style={{ gap: 10 }}>
+                    <Text style={[styles.muted, { color: theme.muted }]}>
+                      Bạn đã hoàn thành toàn bộ điểm dừng của Ngày {selectedDay}.
                     </Text>
                     {!!mapData?.google_maps_dir_url && (
-                      <Pressable
+                      <ActionButton
+                        label={`Mở toàn tuyến Ngày ${selectedDay} trên Google Maps`}
+                        icon="navigate-outline"
+                        variant="secondary"
                         onPress={() => void Linking.openURL(mapData.google_maps_dir_url!)}
-                        style={s.secondaryBtn}
-                      >
-                        <Text style={s.secondaryBtnText}>🧭 Mở toàn tuyến Ngày {selectedDay} trên Google Maps</Text>
-                      </Pressable>
+                      />
                     )}
                   </View>
                 )}
               </View>
 
-              {/* 1-Tap ADAPT Quick Dock + Solo Safety Timer */}
-              <View style={s.card}>
-                <Text style={s.cardTitle}>⚡ Gặp sự cố trên đường? Đổi lịch chỉ 1 chạm</Text>
-                <View style={s.simRow}>
-                  {(
-                    [
-                      { id: 'RAIN', label: '🌧️ Mưa' },
-                      { id: 'FATIGUE', label: '😴 Mệt' },
-                      { id: 'TRAFFIC_INCIDENT', label: '🚧 Kẹt xe' },
-                      { id: 'VEHICLE_FUEL', label: '⛽ Xăng/Sửa xe' },
-                      { id: 'CUSTOM_AI', label: '💬 Hỏi AI' },
-                    ] as const
-                  ).map(btn => (
+              {/* 1-Tap ADAPT Quick Dock */}
+              <View
+                style={[
+                  styles.card,
+                  { backgroundColor: theme.surface, borderColor: theme.border },
+                  cardShadow(theme),
+                ]}
+              >
+                <SectionHeader
+                  icon="flash-outline"
+                  iconColor={theme.accentDark}
+                  iconBg={theme.accentSoft}
+                  title="Gặp sự cố trên đường? Đổi lịch 1 chạm"
+                />
+                <View style={styles.simRow}>
+                  {QUICK_ADAPT_BUTTONS.map(btn => (
                     <Pressable
                       key={btn.id}
                       onPress={() => {
                         setAdaptScenario(btn.id);
                         setAdaptOpen(true);
                       }}
-                      style={s.quickAdaptChip}
+                      accessibilityRole="button"
+                      style={({ pressed }) => [
+                        styles.quickAdaptChip,
+                        {
+                          backgroundColor: theme.accentSoft,
+                          borderColor: theme.accentBorder,
+                          opacity: pressed ? 0.8 : 1,
+                        },
+                      ]}
                     >
-                      <Text style={s.quickAdaptChipText}>{btn.label}</Text>
+                      <Ionicons name={btn.icon} size={15} color={theme.accentDark} />
+                      <Text style={[styles.quickAdaptChipText, { color: theme.accentDark }]}>
+                        {btn.label}
+                      </Text>
                     </Pressable>
                   ))}
                 </View>
               </View>
 
               {/* Solo Safety Check-in Card */}
-              <View style={[s.card, { backgroundColor: highland.pineSoft, borderColor: '#C4E4DC' }]}>
-                <View style={s.cardHead}>
-                  <Text style={[s.cardTitle, { color: highland.pine }]}>
-                    🛡️ Solo Safety Check-in (Báo bình an cho người thân)
-                  </Text>
-                </View>
-                <Text style={s.muted}>
+              <View
+                style={[
+                  styles.card,
+                  { backgroundColor: theme.pineSoft, borderColor: theme.pineBorder },
+                ]}
+              >
+                <SectionHeader
+                  icon="shield-checkmark-outline"
+                  iconColor={theme.pine}
+                  iconBg={theme.surface}
+                  title="Solo Safety Check-in"
+                  subtitle="Báo bình an & chia sẻ tọa độ cho người thân"
+                />
+                <Text style={[styles.muted, { color: theme.inkSecondary }]}>
                   {enriched?.tracking?.safety_checkin_active
                     ? `Đang bật hẹn giờ an toàn: ${enriched.tracking.safety_checkin_note}`
-                    : 'Bật trước khi lên Đèo Bảo Lộc / Đèo Prenn để chia sẻ tọa độ Google Maps trực tiếp cho người thân.'}
+                    : 'Bật trước khi lên Đèo Bảo Lộc / Đèo Prenn để gửi tọa độ Google Maps trực tiếp cho người thân.'}
                 </Text>
-                <View style={s.nextActions}>
+                <View style={styles.nextActions}>
                   {!enriched?.tracking?.safety_checkin_active ? (
-                    <Pressable
-                      disabled={safetyBusy}
+                    <ActionButton
+                      label="Bật Check-in 45p & Gửi tọa độ"
+                      icon="shield-checkmark-outline"
+                      variant="primary"
+                      loading={safetyBusy}
                       onPress={() => void handleSafetyTimer('START')}
-                      style={[s.primaryBtn, { flex: 1, paddingVertical: 11 }]}
-                    >
-                      <Text style={s.primaryBtnText}>🛡️ Bật Check-in 45p & Gửi tọa độ</Text>
-                    </Pressable>
+                      style={{ flex: 1 }}
+                    />
                   ) : (
                     <>
-                      <Pressable
-                        disabled={safetyBusy}
+                      <ActionButton
+                        label="Tôi đã an toàn!"
+                        icon="checkmark-circle-outline"
+                        variant="primary"
+                        loading={safetyBusy}
                         onPress={() => void handleSafetyTimer('CHECK_IN')}
-                        style={[s.primaryBtn, { flex: 1, paddingVertical: 11, backgroundColor: highland.success }]}
-                      >
-                        <Text style={s.primaryBtnText}>✓ Tôi đã an toàn!</Text>
-                      </Pressable>
-                      <Pressable
+                        style={{ flex: 1, backgroundColor: theme.successSolid }}
+                      />
+                      <ActionButton
+                        label="Hủy"
+                        variant="secondary"
                         disabled={safetyBusy}
                         onPress={() => void handleSafetyTimer('CANCEL')}
-                        style={s.secondaryBtn}
-                      >
-                        <Text style={s.secondaryBtnText}>Hủy</Text>
-                      </Pressable>
+                      />
                     </>
                   )}
                 </View>
-                {!!safetyMsg && <Text style={s.safetyFeedback}>{safetyMsg}</Text>}
+                {!!safetyMsg && (
+                  <View
+                    style={[
+                      styles.safetyFeedbackBox,
+                      { backgroundColor: theme.surface, borderColor: theme.border },
+                    ]}
+                  >
+                    <Text style={[styles.safetyFeedback, { color: theme.inkSecondary }]}>
+                      {safetyMsg}
+                    </Text>
+                  </View>
+                )}
               </View>
             </>
           )}
 
           {segment === 'TIMELINE' && (
             <>
-              <View style={s.themeCard}>
-                <Text style={s.themeDay}>
+              {/* Day Theme Editorial Header */}
+              <View
+                style={[
+                  styles.themeCard,
+                  { backgroundColor: theme.heroBg, borderColor: theme.heroBorder },
+                  cardShadow(theme),
+                ]}
+              >
+                <Text style={[styles.themeDay, { color: theme.heroSub }]}>
                   Ngày {activeDayObj.day_number} · {activeDayObj.date}
-                  {activeDayObj.distance_km ? ` · 🛵 ~${activeDayObj.distance_km} km` : ''}
+                  {activeDayObj.distance_km ? ` · ~${activeDayObj.distance_km} km` : ''}
                 </Text>
-                <Text style={s.themeTitle}>{activeDayObj.theme || 'Khám phá Đà Lạt'}</Text>
+                <Text style={[styles.themeTitle, { color: theme.heroInk }]}>
+                  {activeDayObj.theme || 'Khám phá Đà Lạt'}
+                </Text>
                 {!!activeDayObj.google_maps_dir_url && (
                   <Pressable
                     onPress={() => void Linking.openURL(activeDayObj.google_maps_dir_url!)}
-                    style={{
-                      marginTop: 6,
-                      alignSelf: 'flex-start',
-                      backgroundColor: 'rgba(255,255,255,0.18)',
-                      paddingHorizontal: 10,
-                      paddingVertical: 6,
-                      borderRadius: 10,
-                    }}
+                    accessibilityRole="link"
+                    style={({ pressed }) => [
+                      styles.themeMapBtn,
+                      { backgroundColor: theme.heroSurface, opacity: pressed ? 0.8 : 1 },
+                    ]}
                   >
-                    <Text style={{ color: '#FFF', fontSize: 12, fontWeight: '700' }}>
-                      🧭 Mở chỉ đường xe máy trên Google Maps ›
+                    <Ionicons name="navigate-outline" size={14} color={theme.heroInk} />
+                    <Text style={[styles.themeMapBtnText, { color: theme.heroInk }]}>
+                      Mở chỉ đường xe máy trên Google Maps
                     </Text>
+                    <Ionicons name="chevron-forward" size={14} color={theme.heroInk} />
                   </Pressable>
                 )}
               </View>
 
-              {activeActivities.map(act => {
-                const isDone = act.status === 'DONE';
-                const isTravel = act.type === 'TRAVEL';
-                return (
-                  <View
-                    key={act.activity_id}
-                    style={[s.timelineCard, isDone && { opacity: 0.72, borderColor: highland.success }]}
-                  >
-                    <View style={s.tlTop}>
-                      <Text style={s.tlTime}>
-                        {act.start_time} – {act.end_time}
-                      </Text>
-                      <View
-                        style={[
-                          s.tlBadge,
-                          isDone
-                            ? { backgroundColor: highland.successSoft }
-                            : act.type === 'REST'
-                              ? { backgroundColor: highland.warningSoft }
-                              : isTravel
-                                ? { backgroundColor: highland.infoSoft }
-                                : { backgroundColor: highland.pineSoft },
-                        ]}
-                      >
-                        <Text
+              {/* True Visual Vertical Timeline */}
+              <View style={styles.timelineWrap}>
+                {activeActivities.map((act, idx) => {
+                  const isDone = act.status === 'DONE';
+                  const isTravel = act.type === 'TRAVEL';
+                  const isRest = act.type === 'REST';
+                  const isLast = idx === activeActivities.length - 1;
+
+                  const nodeColor = isDone
+                    ? theme.success
+                    : isRest
+                      ? theme.warning
+                      : isTravel
+                        ? theme.info
+                        : theme.pine;
+                  const nodeBg = isDone
+                    ? theme.successSoft
+                    : isRest
+                      ? theme.warningSoft
+                      : isTravel
+                        ? theme.infoSoft
+                        : theme.pineSoft;
+                  const nodeIcon: IoniconName = isDone
+                    ? 'checkmark'
+                    : isRest
+                      ? 'cafe-outline'
+                      : isTravel
+                        ? 'navigate-outline'
+                        : 'location-outline';
+
+                  return (
+                    <View key={act.activity_id} style={styles.tlRow}>
+                      {/* Left Timeline Rail */}
+                      <View style={styles.tlRail}>
+                        <View
                           style={[
-                            s.tlBadgeText,
-                            isDone
-                              ? { color: highland.success }
-                              : act.type === 'REST'
-                                ? { color: highland.warning }
-                                : isTravel
-                                  ? { color: highland.info }
-                                  : { color: highland.pine },
+                            styles.tlNode,
+                            { backgroundColor: nodeBg, borderColor: nodeColor },
                           ]}
                         >
-                          {isDone
-                            ? '✓ Đã xong'
-                            : act.type === 'REST'
-                              ? 'Nghỉ ngơi'
-                              : isTravel
-                                ? 'Di chuyển'
-                                : 'Tham quan'}
-                        </Text>
+                          <Ionicons name={nodeIcon} size={13} color={nodeColor} />
+                        </View>
+                        {!isLast && (
+                          <View style={[styles.tlStem, { backgroundColor: theme.border }]} />
+                        )}
                       </View>
-                    </View>
 
-                    <View style={s.tlMainRow}>
-                      {act.place?.image_url ? (
-                        <Image source={{ uri: act.place.image_url }} contentFit="cover" style={s.tlThumb} />
-                      ) : null}
-                      <View style={{ flex: 1, gap: 4 }}>
-                        <Pressable
-                          onPress={() => act.place_id && router.push(`/place/${act.place_id}`)}
-                        >
-                          <Text style={s.tlName}>{act.name}</Text>
-                        </Pressable>
-                        {!!act.place?.solo_tips && (
-                          <Text style={s.tlTip} numberOfLines={2}>
-                            💡 {act.place.solo_tips}
+                      {/* Right Activity Card */}
+                      <View
+                        style={[
+                          styles.timelineCard,
+                          {
+                            backgroundColor: theme.surface,
+                            borderColor: isDone ? theme.successBorder : theme.border,
+                            opacity: isDone ? 0.78 : 1,
+                          },
+                          cardShadow(theme),
+                        ]}
+                      >
+                        <View style={styles.tlTop}>
+                          <Text style={[styles.tlTime, { color: theme.pine }]}>
+                            {act.start_time} – {act.end_time}
                           </Text>
+                          <BadgePill
+                            label={
+                              isDone
+                                ? 'Đã xong'
+                                : isRest
+                                  ? 'Nghỉ ngơi'
+                                  : isTravel
+                                    ? 'Di chuyển'
+                                    : 'Tham quan'
+                            }
+                            color={nodeColor}
+                            bg={nodeBg}
+                          />
+                        </View>
+
+                        <View style={styles.tlMainRow}>
+                          {act.place?.image_url ? (
+                            <Image
+                              source={{ uri: act.place.image_url }}
+                              contentFit="cover"
+                              style={[styles.tlThumb, { backgroundColor: theme.surfaceMuted }]}
+                            />
+                          ) : null}
+                          <View style={{ flex: 1, gap: 4 }}>
+                            <Pressable
+                              onPress={() => act.place_id && router.push(`/place/${act.place_id}`)}
+                            >
+                              <Text style={[styles.tlName, { color: theme.ink }]}>{act.name}</Text>
+                            </Pressable>
+                            {!!act.place?.solo_tips && (
+                              <Text
+                                style={[styles.tlTip, { color: theme.muted }]}
+                                numberOfLines={2}
+                              >
+                                {act.place.solo_tips}
+                              </Text>
+                            )}
+                          </View>
+                        </View>
+
+                        {!isDone && (
+                          <View style={styles.tlActions}>
+                            <Pressable
+                              disabled={busyActivityId === act.activity_id}
+                              onPress={() => void handleMarkDone(act.activity_id)}
+                              accessibilityRole="button"
+                              style={({ pressed }) => [
+                                styles.doneChip,
+                                {
+                                  backgroundColor: theme.pineSoft,
+                                  borderColor: theme.pineBorder,
+                                  opacity: pressed ? 0.8 : 1,
+                                },
+                              ]}
+                            >
+                              <Ionicons name="checkmark-circle-outline" size={15} color={theme.pine} />
+                              <Text style={[styles.doneChipText, { color: theme.pine }]}>
+                                {busyActivityId === act.activity_id
+                                  ? 'Đang lưu…'
+                                  : 'Đánh dấu xong'}
+                              </Text>
+                            </Pressable>
+                            {act.place_id && (
+                              <Pressable
+                                onPress={() => router.push(`/place/${act.place_id}`)}
+                                accessibilityRole="button"
+                                style={({ pressed }) => [
+                                  styles.detailChip,
+                                  {
+                                    backgroundColor: theme.surfaceMuted,
+                                    borderColor: theme.border,
+                                    opacity: pressed ? 0.8 : 1,
+                                  },
+                                ]}
+                              >
+                                <Text style={[styles.detailChipText, { color: theme.ink }]}>
+                                  Chi tiết
+                                </Text>
+                                <Ionicons name="chevron-forward" size={14} color={theme.muted} />
+                              </Pressable>
+                            )}
+                          </View>
                         )}
                       </View>
                     </View>
+                  );
+                })}
+              </View>
 
-                    {!isDone && (
-                      <View style={s.tlActions}>
-                        <Pressable
-                          disabled={busyActivityId === act.activity_id}
-                          onPress={() => void handleMarkDone(act.activity_id)}
-                          style={s.doneChip}
-                        >
-                          <Text style={s.doneChipText}>
-                            {busyActivityId === act.activity_id ? 'Đang lưu…' : '✓ Đánh dấu đã xong'}
-                          </Text>
-                        </Pressable>
-                        {act.place_id && (
-                          <Pressable
-                            onPress={() => router.push(`/place/${act.place_id}`)}
-                            style={s.detailChip}
-                          >
-                            <Text style={s.detailChipText}>Chi tiết ›</Text>
-                          </Pressable>
-                        )}
-                      </View>
-                    )}
-                  </View>
-                );
-              })}
-
-              <Pressable
+              <ActionButton
+                label={`1-Tap ADAPT cho Ngày ${selectedDay}`}
+                icon="flash-outline"
+                variant="accent"
                 onPress={() => {
                   setAdaptScenario(null);
                   setAdaptOpen(true);
                 }}
-                style={[s.primaryBtn, { backgroundColor: highland.accent }]}
-              >
-                <Text style={s.primaryBtnText}>⚡ 1-Tap ADAPT cho Ngày {selectedDay}</Text>
-              </Pressable>
+              />
             </>
           )}
 
           {segment === 'RECAP' && (
             <>
-              <View style={s.recapHero}>
-                <Text style={s.recapEyebrow}>📖 HỘ CHIẾU HÀNH TRÌNH (POLARSTEPS STYLE)</Text>
-                <Text style={s.recapTitle}>{recap?.title || enriched?.metadata?.title}</Text>
-                <View style={s.recapStats}>
-                  <View style={s.recapStat}>
-                    <Text style={s.recapVal}>{recap?.estimated_distance_km ?? 620} km</Text>
-                    <Text style={s.recapLbl}>Tổng quãng đường</Text>
+              <View
+                style={[
+                  styles.recapHero,
+                  { backgroundColor: theme.heroBg, borderColor: theme.heroBorder },
+                  cardShadow(theme),
+                ]}
+              >
+                <View style={[styles.recapEyebrowRow]}>
+                  <Ionicons name="book-outline" size={13} color={theme.heroBadgeText} />
+                  <Text style={[styles.recapEyebrow, { color: theme.heroBadgeText }]}>
+                    HỘ CHIẾU HÀNH TRÌNH
+                  </Text>
+                </View>
+                <Text style={[styles.recapTitle, { color: theme.heroInk }]}>
+                  {recap?.title || enriched?.metadata?.title}
+                </Text>
+                <View style={styles.recapStats}>
+                  <View style={[styles.recapStat, { backgroundColor: theme.heroSurface }]}>
+                    <Text style={[styles.recapVal, { color: theme.heroInk }]}>
+                      {recap?.estimated_distance_km ?? 620} km
+                    </Text>
+                    <Text style={[styles.recapLbl, { color: theme.heroSub }]}>Quãng đường</Text>
                   </View>
-                  <View style={s.recapStat}>
-                    <Text style={s.recapVal}>{recap?.progress_pct ?? 0}%</Text>
-                    <Text style={s.recapLbl}>Hoàn thành</Text>
+                  <View style={[styles.recapStat, { backgroundColor: theme.heroSurface }]}>
+                    <Text style={[styles.recapVal, { color: theme.heroInk }]}>
+                      {recap?.progress_pct ?? 0}%
+                    </Text>
+                    <Text style={[styles.recapLbl, { color: theme.heroSub }]}>Hoàn thành</Text>
                   </View>
-                  <View style={s.recapStat}>
-                    <Text style={s.recapVal}>{formatVnd(recap?.actual_spent_vnd || 0)}</Text>
-                    <Text style={s.recapLbl}>Đã chi thực tế</Text>
+                  <View style={[styles.recapStat, { backgroundColor: theme.heroSurface }]}>
+                    <Text style={[styles.recapVal, { color: theme.heroInk }]}>
+                      {formatVnd(recap?.actual_spent_vnd || 0)}
+                    </Text>
+                    <Text style={[styles.recapLbl, { color: theme.heroSub }]}>Đã chi</Text>
                   </View>
                 </View>
               </View>
 
-              <View style={s.card}>
-                <Text style={s.cardTitle}>✍️ Ghi nhanh nhật ký & chi tiêu chặng này</Text>
+              <View
+                style={[
+                  styles.card,
+                  { backgroundColor: theme.surface, borderColor: theme.border },
+                  cardShadow(theme),
+                ]}
+              >
+                <SectionHeader
+                  icon="create-outline"
+                  iconColor={theme.pine}
+                  iconBg={theme.pineSoft}
+                  title="Ghi nhanh nhật ký & chi tiêu"
+                />
                 <TextInput
                   value={jPlace}
                   onChangeText={setJPlace}
+                  accessibilityLabel="Địa điểm nhật ký"
                   placeholder="Địa điểm (VD: Đỉnh Đèo Bảo Lộc / Tiệm Cà Phê Túi Mơ To)"
-                  placeholderTextColor={highland.muted}
-                  style={s.input}
+                  placeholderTextColor={theme.muted}
+                  style={[
+                    styles.input,
+                    {
+                      backgroundColor: theme.surfaceSubtle,
+                      borderColor: theme.border,
+                      color: theme.ink,
+                    },
+                  ]}
                 />
                 <TextInput
                   value={jNote}
                   onChangeText={setJNote}
+                  accessibilityLabel="Cảm nhận hành trình"
                   placeholder="Cảm nhận của bạn lúc này…"
-                  placeholderTextColor={highland.muted}
+                  placeholderTextColor={theme.muted}
                   multiline
-                  style={[s.input, { minHeight: 70, textAlignVertical: 'top' }]}
+                  style={[
+                    styles.input,
+                    {
+                      backgroundColor: theme.surfaceSubtle,
+                      borderColor: theme.border,
+                      color: theme.ink,
+                      minHeight: 78,
+                      textAlignVertical: 'top',
+                    },
+                  ]}
                 />
                 <TextInput
                   value={jCost}
                   onChangeText={setJCost}
+                  accessibilityLabel="Chi phí thực tế bằng VNĐ"
                   placeholder="Chi phí (VNĐ, VD: 85000)"
-                  placeholderTextColor={highland.muted}
+                  placeholderTextColor={theme.muted}
                   keyboardType="numeric"
-                  style={s.input}
+                  style={[
+                    styles.input,
+                    {
+                      backgroundColor: theme.surfaceSubtle,
+                      borderColor: theme.border,
+                      color: theme.ink,
+                    },
+                  ]}
                 />
-                <View style={s.simRow}>
-                  {(
-                    [
-                      { id: 'AMAZING', label: '🤩 Quá đỉnh' },
-                      { id: 'GREAT', label: '😊 Rất chill' },
-                      { id: 'RAINY', label: '🌧️ Mưa thơ' },
-                      { id: 'TIRED', label: '😮‍💨 Hơi mệt' },
-                    ] as const
-                  ).map(m => (
-                    <Pressable
-                      key={m.id}
-                      onPress={() => setJMood(m.id)}
-                      style={[s.simChip, jMood === m.id && s.simChipActive]}
-                    >
-                      <Text style={[s.simChipText, jMood === m.id && { color: '#FFF' }]}>
-                        {m.label}
-                      </Text>
-                    </Pressable>
-                  ))}
+                <View style={styles.simRow}>
+                  {MOOD_OPTIONS.map(m => {
+                    const active = jMood === m.id;
+                    return (
+                      <Pressable
+                        key={m.id}
+                        onPress={() => setJMood(m.id)}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: active }}
+                        style={[
+                          styles.simChip,
+                          {
+                            backgroundColor: active ? theme.pine : theme.surfaceMuted,
+                            borderColor: active ? theme.pine : theme.border,
+                          },
+                        ]}
+                      >
+                        <Ionicons
+                          name={m.icon}
+                          size={14}
+                          color={active ? theme.onPine : theme.muted}
+                        />
+                        <Text
+                          style={[
+                            styles.simChipText,
+                            { color: active ? theme.onPine : theme.ink },
+                          ]}
+                        >
+                          {m.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
                 </View>
-                <Pressable
-                  disabled={savingJournal || !jNote.trim()}
+                <ActionButton
+                  label={savingJournal ? 'Đang lưu…' : 'Lưu vào Nhật ký chuyến đi'}
+                  icon="add-circle-outline"
+                  variant="primary"
+                  loading={savingJournal}
+                  disabled={!jNote.trim()}
                   onPress={() => void handleSaveJournal()}
-                  style={[s.primaryBtn, (!jNote.trim() || savingJournal) && { opacity: 0.5 }]}
-                >
-                  <Text style={s.primaryBtnText}>
-                    {savingJournal ? 'Đang lưu…' : '+ Lưu vào Nhật ký chuyến đi'}
-                  </Text>
-                </Pressable>
+                />
               </View>
 
               {(recap?.journal_entries ?? []).map(entry => (
-                <View key={entry.entry_id} style={s.card}>
-                  <View style={s.cardHead}>
-                    <Text style={s.cardTitle}>{entry.place_name || 'Kỷ niệm Đà Lạt'}</Text>
+                <View
+                  key={entry.entry_id}
+                  style={[
+                    styles.card,
+                    { backgroundColor: theme.surface, borderColor: theme.border },
+                    cardShadow(theme),
+                  ]}
+                >
+                  <View style={styles.cardHead}>
+                    <Text style={[styles.cardTitle, { color: theme.ink, flex: 1 }]}>
+                      {entry.place_name || 'Kỷ niệm Đà Lạt'}
+                    </Text>
                     {entry.actual_cost_vnd > 0 && (
-                      <Text style={{ fontSize: 12, fontWeight: '800', color: highland.accent }}>
-                        {formatVnd(entry.actual_cost_vnd)}
-                      </Text>
+                      <BadgePill
+                        icon="pricetag-outline"
+                        label={formatVnd(entry.actual_cost_vnd)}
+                        color={theme.accentDark}
+                        bg={theme.accentSoft}
+                      />
                     )}
                   </View>
-                  <Text style={s.muted}>{entry.note}</Text>
+                  <Text style={[styles.muted, { color: theme.inkSecondary }]}>{entry.note}</Text>
                 </View>
               ))}
             </>
@@ -882,73 +1258,90 @@ export default function TripAndLiveMapScreen() {
   );
 }
 
-const s = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: highland.bg },
+const styles = StyleSheet.create({
+  screen: { flex: 1 },
   container: { flex: 1, width: '100%', maxWidth: 740, alignSelf: 'center' },
-  emptyWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 28, gap: 12 },
-  emptyEmoji: { fontSize: 48 },
-  emptyTitle: { fontSize: 22, fontWeight: '900', color: highland.ink, textAlign: 'center' },
-  emptyDesc: { fontSize: 14, color: highland.muted, textAlign: 'center', lineHeight: 20, maxWidth: 360 },
+  emptyWrap: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: spacing.xl,
+    gap: spacing.sm,
+  },
+  emptyTitle: { fontSize: 22, fontWeight: '900', textAlign: 'center', letterSpacing: -0.4 },
+  emptyDesc: { fontSize: 14, textAlign: 'center', lineHeight: 21, maxWidth: 360 },
   header: {
-    backgroundColor: highland.surface,
     borderBottomWidth: 1,
-    borderColor: highland.border,
-    paddingHorizontal: 16,
+    paddingHorizontal: spacing.md,
     paddingTop: 10,
     paddingBottom: 10,
     gap: 10,
   },
   headerRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  eyebrow: { fontSize: 10, fontWeight: '800', color: highland.pine, letterSpacing: 0.6 },
-  title: { fontSize: 19, fontWeight: '900', color: highland.ink },
+  eyebrow: { fontSize: 10, fontWeight: '800', letterSpacing: 0.7 },
+  title: { fontSize: 20, fontWeight: '900', letterSpacing: -0.3 },
   topAdaptBtn: {
-    backgroundColor: highland.accent,
+    minHeight: 40,
     paddingHorizontal: 13,
-    paddingVertical: 8,
-    borderRadius: 12,
+    borderRadius: radius.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
   },
-  topAdaptText: { color: '#FFF', fontSize: 12, fontWeight: '900' },
+  topAdaptText: { fontSize: 12, fontWeight: '900' },
   segmentBar: {
     flexDirection: 'row',
-    backgroundColor: highland.surfaceMuted,
-    borderRadius: 14,
+    borderRadius: radius.md,
+    borderWidth: 1,
     padding: 4,
     gap: 4,
   },
-  segmentItem: { flex: 1, paddingVertical: 8, borderRadius: 10, alignItems: 'center' },
-  segmentActive: { backgroundColor: highland.surface },
-  segmentText: { fontSize: 12, fontWeight: '700', color: highland.muted },
-  segmentTextActive: { color: highland.pine, fontWeight: '800' },
+  segmentItem: {
+    flex: 1,
+    minHeight: 40,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'transparent',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+  },
+  segmentText: { fontSize: 12, fontWeight: '700' },
   dayRow: { gap: 8 },
   dayPill: {
-    paddingHorizontal: 12,
+    minHeight: 38,
+    paddingHorizontal: 13,
     paddingVertical: 7,
-    borderRadius: 999,
-    backgroundColor: highland.bg,
+    borderRadius: radius.pill,
     borderWidth: 1,
-    borderColor: highland.border,
+    justifyContent: 'center',
   },
-  dayPillActive: { backgroundColor: highland.pine, borderColor: highland.pine },
-  dayPillText: { fontSize: 12, fontWeight: '700', color: highland.ink },
-  scrollBody: { padding: 16, gap: 14, paddingBottom: 32 },
+  dayPillText: { fontSize: 12, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  scrollBody: { padding: spacing.md, gap: 14, paddingBottom: spacing.xxl },
   alertBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: highland.dangerSoft,
     borderWidth: 1.5,
-    borderColor: highland.danger,
-    borderRadius: 16,
+    borderRadius: radius.lg,
     padding: 13,
   },
-  alertTitle: { fontSize: 14, fontWeight: '900', color: highland.danger },
-  alertMsg: { fontSize: 12, color: highland.ink, lineHeight: 17 },
-  alertActionPill: { backgroundColor: highland.danger, paddingHorizontal: 11, paddingVertical: 8, borderRadius: 10 },
-  alertActionText: { color: '#FFF', fontSize: 12, fontWeight: '800' },
+  alertTitle: { fontSize: 14, fontWeight: '900' },
+  alertMsg: { fontSize: 12, lineHeight: 18 },
+  alertActionPill: {
+    minHeight: 38,
+    paddingHorizontal: 11,
+    borderRadius: radius.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  alertActionText: { fontSize: 12, fontWeight: '800' },
   mapPlaceholder: {
-    height: 330,
-    borderRadius: 20,
-    backgroundColor: highland.surface,
+    height: 336,
+    borderRadius: radius.xl,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
@@ -961,116 +1354,179 @@ const s = StyleSheet.create({
     gap: 6,
   },
   mapPillBtn: {
-    backgroundColor: 'rgba(255,255,255,0.94)',
-    paddingHorizontal: 11,
-    paddingVertical: 7,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: highland.border,
-  },
-  mapPillBtnActive: { backgroundColor: highland.accent, borderColor: highland.accent },
-  mapPillText: { fontSize: 12, fontWeight: '800', color: highland.ink },
-  simPanel: {
-    backgroundColor: highland.surface,
-    borderRadius: 18,
-    padding: 14,
-    borderWidth: 1.5,
-    borderColor: highland.accent,
-    gap: 8,
-  },
-  simTitle: { fontSize: 14, fontWeight: '900', color: highland.accentDark },
-  simSub: { fontSize: 12, color: highland.muted },
-  simRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
-  simChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: 10,
-    backgroundColor: highland.surfaceMuted,
-  },
-  simChipActive: { backgroundColor: highland.pine },
-  simChipText: { fontSize: 12, fontWeight: '700', color: highland.ink },
-  eventChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: 10,
-    backgroundColor: highland.dangerSoft,
-    borderWidth: 1,
-    borderColor: '#F3C5C1',
-  },
-  eventChipText: { fontSize: 12, fontWeight: '800', color: highland.danger },
-  card: {
-    backgroundColor: highland.surface,
-    borderRadius: 18,
-    padding: 15,
-    borderWidth: 1,
-    borderColor: highland.border,
-    gap: 9,
-  },
-  cardHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  cardTitle: { fontSize: 15, fontWeight: '800', color: highland.ink },
-  nextName: { fontSize: 17, fontWeight: '900', color: highland.pine },
-  muted: { fontSize: 13, color: highland.muted, lineHeight: 19 },
-  nextActions: { flexDirection: 'row', gap: 8, marginTop: 2 },
-  primaryBtn: { backgroundColor: highland.pine, paddingVertical: 14, paddingHorizontal: 16, borderRadius: 14, alignItems: 'center' },
-  primaryBtnText: { color: '#FFF', fontSize: 14, fontWeight: '800' },
-  secondaryBtn: { backgroundColor: highland.surface, borderWidth: 1, borderColor: highland.border, paddingHorizontal: 16, paddingVertical: 11, borderRadius: 14, justifyContent: 'center' },
-  secondaryBtnText: { color: highland.ink, fontSize: 13, fontWeight: '700' },
-  quickAdaptChip: {
-    backgroundColor: highland.accentSoft,
+    minHeight: 38,
     paddingHorizontal: 12,
-    paddingVertical: 9,
-    borderRadius: 12,
+    borderRadius: radius.pill,
     borderWidth: 1,
-    borderColor: '#F6C8B2',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
   },
-  quickAdaptChipText: { color: highland.accentDark, fontSize: 13, fontWeight: '800' },
-  safetyFeedback: {
-    backgroundColor: highland.surface,
-    padding: 10,
-    borderRadius: 10,
-    fontSize: 12,
-    color: highland.inkSecondary,
-    lineHeight: 17,
-  },
-  themeCard: { backgroundColor: highland.pine, borderRadius: 18, padding: 15, gap: 3 },
-  themeDay: { color: '#BCE0D5', fontSize: 12, fontWeight: '700' },
-  themeTitle: { color: '#FFF', fontSize: 17, fontWeight: '800' },
-  timelineCard: {
-    backgroundColor: highland.surface,
-    borderRadius: 18,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: highland.border,
+  mapPillText: { fontSize: 12, fontWeight: '800' },
+  simPanel: {
+    borderRadius: radius.xl,
+    padding: spacing.md,
+    borderWidth: 1.5,
     gap: 10,
   },
-  tlTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  tlTime: { fontSize: 13, fontWeight: '900', color: highland.pine },
-  tlBadge: { paddingHorizontal: 9, paddingVertical: 3, borderRadius: 8 },
-  tlBadgeText: { fontSize: 11, fontWeight: '800' },
-  tlMainRow: { flexDirection: 'row', gap: 12, alignItems: 'center' },
-  tlThumb: { width: 58, height: 58, borderRadius: 12, backgroundColor: highland.surfaceMuted },
-  tlName: { fontSize: 15, fontWeight: '800', color: highland.ink },
-  tlTip: { fontSize: 12, color: highland.muted, lineHeight: 17 },
-  tlActions: { flexDirection: 'row', gap: 8 },
-  doneChip: { backgroundColor: highland.pineSoft, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10 },
-  doneChipText: { color: highland.pine, fontSize: 12, fontWeight: '800' },
-  detailChip: { backgroundColor: highland.surfaceMuted, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10 },
-  detailChipText: { color: highland.ink, fontSize: 12, fontWeight: '700' },
-  recapHero: { backgroundColor: highland.pine, borderRadius: 22, padding: 18, gap: 10 },
-  recapEyebrow: { color: '#FFE4D6', fontSize: 11, fontWeight: '800' },
-  recapTitle: { color: '#FFF', fontSize: 21, fontWeight: '900' },
-  recapStats: { flexDirection: 'row', gap: 8 },
-  recapStat: { flex: 1, backgroundColor: 'rgba(255,255,255,0.14)', borderRadius: 14, padding: 11, alignItems: 'center' },
-  recapVal: { color: '#FFF', fontSize: 17, fontWeight: '900' },
-  recapLbl: { color: '#CFE8E0', fontSize: 11, marginTop: 2 },
-  input: {
-    backgroundColor: highland.bg,
+  simSubTitle: { fontSize: 12, fontWeight: '800', marginTop: 2 },
+  simRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  simChip: {
+    minHeight: 38,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: radius.sm,
     borderWidth: 1,
-    borderColor: highland.border,
-    borderRadius: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  simChipText: { fontSize: 12, fontWeight: '700' },
+  eventChip: {
+    minHeight: 38,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  eventChipText: { fontSize: 12, fontWeight: '800' },
+  card: {
+    borderRadius: radius.xl,
+    padding: spacing.md,
+    borderWidth: 1,
+    gap: 10,
+  },
+  cardHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  cardTitle: { fontSize: 15, fontWeight: '800' },
+  originNote: {
+    padding: 11,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    gap: 3,
+  },
+  originNoteTitle: { fontSize: 12, fontWeight: '800' },
+  originNoteSub: { fontSize: 12, lineHeight: 17 },
+  nextName: { fontSize: 18, fontWeight: '900', letterSpacing: -0.2 },
+  nextMetaRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  muted: { fontSize: 13, lineHeight: 19 },
+  nextActions: { flexDirection: 'row', gap: 8, marginTop: 2 },
+  quickAdaptChip: {
+    minHeight: 42,
+    paddingHorizontal: 13,
+    paddingVertical: 9,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  quickAdaptChipText: { fontSize: 13, fontWeight: '800' },
+  safetyFeedbackBox: {
+    padding: 10,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+  },
+  safetyFeedback: { fontSize: 12, lineHeight: 18 },
+  themeCard: {
+    borderRadius: radius.xl,
+    borderWidth: 1,
+    padding: spacing.md,
+    gap: 4,
+  },
+  themeDay: { fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  themeTitle: { fontSize: 18, fontWeight: '900', letterSpacing: -0.3 },
+  themeMapBtn: {
+    marginTop: 6,
+    alignSelf: 'flex-start',
+    minHeight: 38,
     paddingHorizontal: 12,
-    paddingVertical: 10,
+    borderRadius: radius.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  themeMapBtnText: { fontSize: 12, fontWeight: '800' },
+  timelineWrap: { gap: 0 },
+  tlRow: { flexDirection: 'row', gap: 10 },
+  tlRail: { width: 26, alignItems: 'center' },
+  tlNode: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 14,
+  },
+  tlStem: {
+    width: 2,
+    flex: 1,
+    marginTop: 4,
+    marginBottom: -14,
+  },
+  timelineCard: {
+    flex: 1,
+    borderRadius: radius.lg,
+    padding: 14,
+    borderWidth: 1,
+    gap: 10,
+    marginBottom: 12,
+  },
+  tlTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 6 },
+  tlTime: { fontSize: 13, fontWeight: '900', fontVariant: ['tabular-nums'] },
+  tlMainRow: { flexDirection: 'row', gap: 12, alignItems: 'center' },
+  tlThumb: { width: 58, height: 58, borderRadius: radius.md },
+  tlName: { fontSize: 15, fontWeight: '800', lineHeight: 20 },
+  tlTip: { fontSize: 12, lineHeight: 17 },
+  tlActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  doneChip: {
+    minHeight: 40,
+    paddingHorizontal: 12,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  doneChipText: { fontSize: 12, fontWeight: '800' },
+  detailChip: {
+    minHeight: 40,
+    paddingHorizontal: 12,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  detailChipText: { fontSize: 12, fontWeight: '700' },
+  recapHero: {
+    borderRadius: radius.xxl,
+    borderWidth: 1,
+    padding: spacing.lg,
+    gap: 10,
+  },
+  recapEyebrowRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  recapEyebrow: { fontSize: 11, fontWeight: '800', letterSpacing: 0.7 },
+  recapTitle: { fontSize: 22, fontWeight: '900', letterSpacing: -0.4 },
+  recapStats: { flexDirection: 'row', gap: 8 },
+  recapStat: {
+    flex: 1,
+    borderRadius: radius.md,
+    padding: 12,
+    alignItems: 'center',
+    gap: 2,
+  },
+  recapVal: { fontSize: 17, fontWeight: '900', fontVariant: ['tabular-nums'] },
+  recapLbl: { fontSize: 11, fontWeight: '600' },
+  input: {
+    borderWidth: 1,
+    borderRadius: radius.md,
+    paddingHorizontal: 13,
+    paddingVertical: 11,
     fontSize: 14,
-    color: highland.ink,
+    minHeight: 46,
   },
 });

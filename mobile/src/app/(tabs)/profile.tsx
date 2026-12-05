@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
+import { useEffect, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -11,19 +12,28 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import {
+  ActionButton,
+  SectionHeader,
+  ThemeModeSegmentedControl,
+  cardShadow,
+} from '@/components/ui/travel-primitives';
 import { logout } from '@/features/plan/api';
 import { usePlan } from '@/features/plan/state';
 import { useAssistant } from '@/features/v2/context';
 import { updateProfile, type RiderProfile } from '@/services/v2-api';
+import { useAppTheme } from '@/theme/ThemeProvider';
 import {
   BUDGET_LABELS,
   EXPERIENCE_LABELS,
-  highland,
   VEHICLE_LABELS,
+  radius,
+  spacing,
 } from '@/theme/highland';
 
 export default function ProfileScreen() {
   const { clearSession } = usePlan();
+  const { theme } = useAppTheme();
   const {
     profile,
     setProfile,
@@ -87,7 +97,7 @@ export default function ProfileScreen() {
         onboarding_completed: true,
       });
       setProfile(updated);
-      setSavedMsg('✓ Đã cập nhật Hồ sơ Tay lái! Trợ lý AI sẽ áp dụng ngay cho mọi đề xuất.');
+      setSavedMsg('Đã cập nhật Hồ sơ Tay lái! Trợ lý AI sẽ áp dụng ngay cho mọi đề xuất.');
     } catch (e) {
       setSavedMsg(e instanceof Error ? e.message : 'Chưa lưu được hồ sơ.');
     } finally {
@@ -106,232 +116,425 @@ export default function ProfileScreen() {
     router.replace('/login');
   }
 
+  const avatarInitial = (displayName || profile?.display_name || 'R').trim().charAt(0).toUpperCase();
+
   return (
-    <SafeAreaView style={s.screen} edges={['top']}>
-      <ScrollView contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
-        <View style={s.header}>
-          <Text style={s.eyebrow}>RIDER PROFILE & AI MEMORY</Text>
-          <Text style={s.title}>Hồ sơ Tay lái & An toàn</Text>
-          <Text style={s.muted}>
-            AI luôn đọc hồ sơ này khi lập lịch, chọn cung đèo và đề xuất 1-Tap ADAPT.
-          </Text>
+    <SafeAreaView style={[styles.screen, { backgroundColor: theme.bg }]} edges={['top']}>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        {/* Rider Identity Header */}
+        <View style={styles.headerRow}>
+          <View
+            style={[
+              styles.avatar,
+              { backgroundColor: theme.pineSoft, borderColor: theme.pineBorder },
+            ]}
+          >
+            <Text style={[styles.avatarText, { color: theme.pine }]}>{avatarInitial}</Text>
+          </View>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={[styles.eyebrow, { color: theme.pine }]}>RIDER PROFILE & AI MEMORY</Text>
+            <Text accessibilityRole="header" style={[styles.title, { color: theme.ink }]}>
+              Hồ sơ Tay lái & Giao diện
+            </Text>
+            <Text style={[styles.muted, { color: theme.muted }]}>
+              AI đọc hồ sơ này khi lập lịch, chọn cung đèo và đề xuất 1-Tap ADAPT.
+            </Text>
+          </View>
         </View>
 
         {profile?.ai_memory_summary ? (
-          <View style={s.memoryBox}>
-            <Text style={s.memoryTitle}>🧠 Bộ nhớ AI hiện tại</Text>
-            <Text style={s.memoryVal}>{profile.ai_memory_summary}</Text>
+          <View
+            style={[
+              styles.memoryBox,
+              { backgroundColor: theme.heroBg, borderColor: theme.heroBorder },
+              cardShadow(theme),
+            ]}
+          >
+            <View style={styles.memoryTitleRow}>
+              <Ionicons name="hardware-chip-outline" size={14} color={theme.heroBadgeText} />
+              <Text style={[styles.memoryTitle, { color: theme.heroBadgeText }]}>
+                Bộ nhớ AI hiện tại
+              </Text>
+            </View>
+            <Text style={[styles.memoryVal, { color: theme.heroInk }]}>
+              {profile.ai_memory_summary}
+            </Text>
           </View>
         ) : null}
 
-        <View style={s.card}>
-          <Text style={s.sectionTitle}>🏍️ Thông tin phương tiện & Kỹ năng đổ đèo</Text>
+        {/* Appearance & Theme Switcher Card (Dark / Light / Auto) */}
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: theme.surface, borderColor: theme.border },
+            cardShadow(theme),
+          ]}
+        >
+          <SectionHeader
+            icon="contrast-outline"
+            iconColor={theme.pine}
+            iconBg={theme.pineSoft}
+            title="Giao diện & Hiển thị"
+            subtitle="Chuyển nhanh giữa Sáng, Tối hoặc tự động theo thiết bị"
+          />
+          <ThemeModeSegmentedControl />
+        </View>
 
-          <Text style={s.label}>Tên gọi để AI xưng hô</Text>
+        {/* Vehicle & Riding Skills */}
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: theme.surface, borderColor: theme.border },
+            cardShadow(theme),
+          ]}
+        >
+          <SectionHeader
+            icon="speedometer-outline"
+            iconColor={theme.pine}
+            iconBg={theme.pineSoft}
+            title="Phương tiện & Kỹ năng đổ đèo"
+          />
+
+          <Text style={[styles.label, { color: theme.ink }]}>Tên gọi để AI xưng hô</Text>
           <TextInput
             value={displayName}
             onChangeText={setDisplayName}
+            accessibilityLabel="Tên gọi để AI xưng hô"
             placeholder="VD: Minh Nhật"
-            placeholderTextColor={highland.muted}
-            style={s.input}
+            placeholderTextColor={theme.muted}
+            style={[
+              styles.input,
+              {
+                backgroundColor: theme.surfaceSubtle,
+                borderColor: theme.border,
+                color: theme.ink,
+              },
+            ]}
           />
 
-          <Text style={s.label}>Loại xe máy của bạn</Text>
-          <View style={s.row}>
-            {(['SCOOTER', 'UNDERBONE', 'MANUAL_CLUTCH'] as const).map(v => (
-              <Pressable
-                key={v}
-                onPress={() => setVehicle(v)}
-                style={[s.chip, vehicle === v && s.chipActive]}
-              >
-                <Text style={[s.chipText, vehicle === v && { color: '#FFF' }]}>
-                  {VEHICLE_LABELS[v]}
-                </Text>
-              </Pressable>
-            ))}
+          <Text style={[styles.label, { color: theme.ink }]}>Loại xe máy của bạn</Text>
+          <View style={styles.row}>
+            {(['SCOOTER', 'UNDERBONE', 'MANUAL_CLUTCH'] as const).map(v => {
+              const active = vehicle === v;
+              return (
+                <Pressable
+                  key={v}
+                  onPress={() => setVehicle(v)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  style={[
+                    styles.chip,
+                    {
+                      backgroundColor: active ? theme.pine : theme.surfaceMuted,
+                      borderColor: active ? theme.pine : theme.border,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.chipText, { color: active ? theme.onPine : theme.ink }]}>
+                    {VEHICLE_LABELS[v]}
+                  </Text>
+                </Pressable>
+              );
+            })}
           </View>
 
-          <Text style={s.label}>Kinh nghiệm chạy đường dài & đèo dốc</Text>
-          <View style={s.row}>
-            {(['BEGINNER', 'INTERMEDIATE', 'EXPERIENCED'] as const).map(exp => (
-              <Pressable
-                key={exp}
-                onPress={() => {
-                  setExperience(exp);
-                  setMaxRide(exp === 'BEGINNER' ? 75 : exp === 'INTERMEDIATE' ? 90 : 120);
-                }}
-                style={[s.chip, experience === exp && s.chipActive]}
-              >
-                <Text style={[s.chipText, experience === exp && { color: '#FFF' }]}>
-                  {EXPERIENCE_LABELS[exp]}
-                </Text>
-              </Pressable>
-            ))}
+          <Text style={[styles.label, { color: theme.ink }]}>Kinh nghiệm chạy đường dài & đèo dốc</Text>
+          <View style={styles.row}>
+            {(['BEGINNER', 'INTERMEDIATE', 'EXPERIENCED'] as const).map(exp => {
+              const active = experience === exp;
+              return (
+                <Pressable
+                  key={exp}
+                  onPress={() => {
+                    setExperience(exp);
+                    setMaxRide(exp === 'BEGINNER' ? 75 : exp === 'INTERMEDIATE' ? 90 : 120);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  style={[
+                    styles.chip,
+                    {
+                      backgroundColor: active ? theme.pine : theme.surfaceMuted,
+                      borderColor: active ? theme.pine : theme.border,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.chipText, { color: active ? theme.onPine : theme.ink }]}>
+                    {EXPERIENCE_LABELS[exp]}
+                  </Text>
+                </Pressable>
+              );
+            })}
           </View>
 
-          <Text style={s.label}>Thời gian chạy liên tục tối đa trước khi nghỉ</Text>
-          <View style={s.row}>
-            {[60, 75, 90, 120].map(mins => (
-              <Pressable
-                key={mins}
-                onPress={() => setMaxRide(mins)}
-                style={[s.chip, maxRide === mins && s.chipActive]}
-              >
-                <Text style={[s.chipText, maxRide === mins && { color: '#FFF' }]}>{mins} phút</Text>
-              </Pressable>
-            ))}
+          <Text style={[styles.label, { color: theme.ink }]}>
+            Thời gian chạy liên tục tối đa trước khi nghỉ
+          </Text>
+          <View style={styles.row}>
+            {[60, 75, 90, 120].map(mins => {
+              const active = maxRide === mins;
+              return (
+                <Pressable
+                  key={mins}
+                  onPress={() => setMaxRide(mins)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  style={[
+                    styles.chip,
+                    {
+                      backgroundColor: active ? theme.pine : theme.surfaceMuted,
+                      borderColor: active ? theme.pine : theme.border,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.chipText, { color: active ? theme.onPine : theme.ink }]}>
+                    {mins} phút
+                  </Text>
+                </Pressable>
+              );
+            })}
           </View>
 
-          <Text style={s.label}>Mức ngân sách chuyến đi</Text>
-          <View style={s.row}>
-            {(['BUDGET', 'MODERATE', 'COMFORT'] as const).map(b => (
-              <Pressable
-                key={b}
-                onPress={() => setBudget(b)}
-                style={[s.chip, budget === b && s.chipActive]}
-              >
-                <Text style={[s.chipText, budget === b && { color: '#FFF' }]}>
-                  {BUDGET_LABELS[b]}
-                </Text>
-              </Pressable>
-            ))}
+          <Text style={[styles.label, { color: theme.ink }]}>Mức ngân sách chuyến đi</Text>
+          <View style={styles.row}>
+            {(['BUDGET', 'MODERATE', 'COMFORT'] as const).map(b => {
+              const active = budget === b;
+              return (
+                <Pressable
+                  key={b}
+                  onPress={() => setBudget(b)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  style={[
+                    styles.chip,
+                    {
+                      backgroundColor: active ? theme.pine : theme.surfaceMuted,
+                      borderColor: active ? theme.pine : theme.border,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.chipText, { color: active ? theme.onPine : theme.ink }]}>
+                    {BUDGET_LABELS[b]}
+                  </Text>
+                </Pressable>
+              );
+            })}
           </View>
 
-          <View style={s.switchRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={s.label}>Tuyệt đối tránh đổ đèo ban đêm</Text>
-              <Text style={s.muted}>Bật Safety-First Mode nếu độ trễ đẩy giờ qua đèo sau 18:30</Text>
+          <View style={[styles.switchRow, { borderColor: theme.border }]}>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={[styles.label, { color: theme.ink, marginTop: 0 }]}>
+                Tuyệt đối tránh đổ đèo ban đêm
+              </Text>
+              <Text style={[styles.muted, { color: theme.muted }]}>
+                Bật Safety-First Mode nếu độ trễ đẩy giờ qua đèo sau 18:30
+              </Text>
             </View>
             <Switch
               value={avoidNight}
               onValueChange={setAvoidNight}
-              trackColor={{ true: highland.pine, false: highland.border }}
+              trackColor={{ true: theme.pine, false: theme.borderStrong }}
+              thumbColor={theme.white}
             />
           </View>
         </View>
 
-        <View style={s.card}>
-          <Text style={s.sectionTitle}>🛡️ Người liên hệ khẩn cấp (Solo Safety)</Text>
+        {/* Solo Safety Emergency Contact */}
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: theme.surface, borderColor: theme.border },
+            cardShadow(theme),
+          ]}
+        >
+          <SectionHeader
+            icon="shield-checkmark-outline"
+            iconColor={theme.success}
+            iconBg={theme.successSoft}
+            title="Người liên hệ khẩn cấp (Solo Safety)"
+          />
           <TextInput
             value={sosName}
             onChangeText={setSosName}
+            accessibilityLabel="Tên người liên hệ khẩn cấp"
             placeholder="Tên người thân (VD: Mẹ / Anh Hai)"
-            placeholderTextColor={highland.muted}
-            style={s.input}
+            placeholderTextColor={theme.muted}
+            style={[
+              styles.input,
+              {
+                backgroundColor: theme.surfaceSubtle,
+                borderColor: theme.border,
+                color: theme.ink,
+              },
+            ]}
           />
           <TextInput
             value={sosPhone}
             onChangeText={setSosPhone}
+            accessibilityLabel="Số điện thoại khẩn cấp"
             placeholder="Số điện thoại (VD: 0909123456)"
-            placeholderTextColor={highland.muted}
+            placeholderTextColor={theme.muted}
             keyboardType="phone-pad"
-            style={s.input}
+            style={[
+              styles.input,
+              {
+                backgroundColor: theme.surfaceSubtle,
+                borderColor: theme.border,
+                color: theme.ink,
+              },
+            ]}
           />
         </View>
 
-        <View style={s.card}>
-          <View style={s.switchRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={s.sectionTitle}>🎮 Chế độ Mô phỏng Demo</Text>
-              <Text style={s.muted}>
+        {/* Demo Simulator Mode */}
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: theme.surface, borderColor: theme.border },
+            cardShadow(theme),
+          ]}
+        >
+          <View style={styles.switchRowNoBorder}>
+            <View style={{ flex: 1, gap: 3 }}>
+              <SectionHeader
+                icon="game-controller-outline"
+                iconColor={theme.accentDark}
+                iconBg={theme.accentSoft}
+                title="Chế độ Mô phỏng Demo"
+              />
+              <Text style={[styles.muted, { color: theme.muted }]}>
                 Hiển thị thanh tua xe chạy & giả lập Mưa/Kẹt xe trên Bản đồ Live để thuyết trình
               </Text>
             </View>
             <Switch
               value={demoSimEnabled}
               onValueChange={setDemoSimEnabled}
-              trackColor={{ true: highland.accent, false: highland.border }}
+              trackColor={{ true: theme.accent, false: theme.borderStrong }}
+              thumbColor={theme.white}
             />
           </View>
         </View>
 
-        {!!savedMsg && <Text style={s.savedBanner}>{savedMsg}</Text>}
+        {!!savedMsg && (
+          <View
+            style={[
+              styles.savedBanner,
+              { backgroundColor: theme.successSoft, borderColor: theme.successBorder },
+            ]}
+          >
+            <Ionicons name="checkmark-circle" size={18} color={theme.success} />
+            <Text style={[styles.savedBannerText, { color: theme.success }]}>{savedMsg}</Text>
+          </View>
+        )}
 
-        <Pressable
-          disabled={saving}
+        <ActionButton
+          label={saving ? 'Đang lưu hồ sơ…' : 'Lưu Hồ sơ Tay lái & Đồng bộ AI'}
+          icon="checkmark-circle-outline"
+          variant="primary"
+          loading={saving}
           onPress={() => void handleSave()}
-          style={({ pressed }) => [s.primaryBtn, pressed && { opacity: 0.85 }]}
-        >
-          <Text style={s.primaryBtnText}>
-            {saving ? 'Đang lưu hồ sơ…' : '✓ Lưu Hồ sơ Tay lái & Đồng bộ AI'}
-          </Text>
-        </Pressable>
+        />
 
-        <Pressable onPress={() => void handleLogout()} style={s.logoutBtn}>
-          <Text style={s.logoutText}>Đăng xuất</Text>
-        </Pressable>
+        <ActionButton
+          label="Đăng xuất"
+          icon="log-out-outline"
+          variant="danger"
+          onPress={() => void handleLogout()}
+        />
       </ScrollView>
     </SafeAreaView>
   );
 }
 
-const s = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: highland.bg },
+const styles = StyleSheet.create({
+  screen: { flex: 1 },
   content: {
-    padding: 16,
+    padding: spacing.md,
     gap: 14,
-    paddingBottom: 36,
+    paddingBottom: spacing.xxl,
     width: '100%',
     maxWidth: 740,
     alignSelf: 'center',
   },
-  header: { gap: 4 },
-  eyebrow: { fontSize: 11, fontWeight: '800', color: highland.pine, letterSpacing: 0.7 },
-  title: { fontSize: 24, fontWeight: '900', color: highland.ink },
-  muted: { fontSize: 13, color: highland.muted, lineHeight: 18 },
-  memoryBox: {
-    backgroundColor: highland.pine,
-    borderRadius: 18,
-    padding: 15,
-    gap: 4,
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
   },
-  memoryTitle: { color: '#FFE4D6', fontSize: 12, fontWeight: '800' },
-  memoryVal: { color: '#FFF', fontSize: 15, fontWeight: '800' },
-  card: {
-    backgroundColor: highland.surface,
-    borderRadius: 20,
-    padding: 16,
+  avatar: {
+    width: 54,
+    height: 54,
+    borderRadius: radius.lg,
     borderWidth: 1,
-    borderColor: highland.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarText: {
+    fontSize: 22,
+    fontWeight: '900',
+  },
+  eyebrow: { fontSize: 11, fontWeight: '800', letterSpacing: 0.7 },
+  title: { fontSize: 23, fontWeight: '900', letterSpacing: -0.4 },
+  muted: { fontSize: 13, lineHeight: 19 },
+  memoryBox: {
+    borderRadius: radius.xl,
+    borderWidth: 1,
+    padding: spacing.md,
+    gap: 5,
+  },
+  memoryTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  memoryTitle: { fontSize: 12, fontWeight: '800' },
+  memoryVal: { fontSize: 15, fontWeight: '800', lineHeight: 21 },
+  card: {
+    borderRadius: radius.xl,
+    padding: spacing.md,
+    borderWidth: 1,
     gap: 10,
   },
-  sectionTitle: { fontSize: 15, fontWeight: '800', color: highland.ink },
-  label: { fontSize: 13, fontWeight: '700', color: highland.ink, marginTop: 2 },
+  label: { fontSize: 13, fontWeight: '700', marginTop: 4 },
   input: {
-    backgroundColor: highland.bg,
     borderWidth: 1,
-    borderColor: highland.border,
-    borderRadius: 12,
+    borderRadius: radius.md,
     paddingHorizontal: 13,
-    paddingVertical: 10,
+    paddingVertical: 11,
     fontSize: 14,
-    color: highland.ink,
+    minHeight: 46,
   },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: {
-    paddingHorizontal: 12,
+    minHeight: 42,
+    paddingHorizontal: 13,
     paddingVertical: 8,
-    borderRadius: 11,
-    backgroundColor: highland.surfaceMuted,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    justifyContent: 'center',
   },
-  chipActive: { backgroundColor: highland.pine },
-  chipText: { fontSize: 13, fontWeight: '700', color: highland.ink },
-  switchRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 4 },
+  chipText: { fontSize: 13, fontWeight: '700' },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginTop: 6,
+    paddingTop: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  switchRowNoBorder: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
   savedBanner: {
-    backgroundColor: highland.successSoft,
-    color: highland.success,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
     padding: 12,
-    borderRadius: 12,
+    borderRadius: radius.md,
+    borderWidth: 1,
+  },
+  savedBannerText: {
+    flex: 1,
     fontSize: 13,
     fontWeight: '700',
+    lineHeight: 19,
   },
-  primaryBtn: { backgroundColor: highland.pine, paddingVertical: 15, borderRadius: 16, alignItems: 'center' },
-  primaryBtnText: { color: '#FFF', fontSize: 15, fontWeight: '800' },
-  logoutBtn: {
-    backgroundColor: highland.dangerSoft,
-    paddingVertical: 13,
-    borderRadius: 14,
-    alignItems: 'center',
-  },
-  logoutText: { color: highland.danger, fontSize: 14, fontWeight: '800' },
 });

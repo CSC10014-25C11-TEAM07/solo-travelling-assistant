@@ -1,9 +1,11 @@
 import { Stack, router, useSegments } from 'expo-router';
 import { useEffect } from 'react';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { token } from '@/features/plan/api';
 import { PlanProvider } from '@/features/plan/state';
 import { AssistantProvider } from '@/features/v2/context';
+import { ThemeProvider, useAppTheme } from '@/theme/ThemeProvider';
 
 function SessionGuard() {
   const segments = useSegments();
@@ -25,13 +27,31 @@ function SessionGuard() {
   return null;
 }
 
+function ThemedRootStack() {
+  const { theme } = useAppTheme();
+  return (
+    <>
+      <SessionGuard />
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          contentStyle: { backgroundColor: theme.bg },
+        }}
+      />
+    </>
+  );
+}
+
 export default function Layout() {
   return (
-    <PlanProvider>
-      <AssistantProvider>
-        <SessionGuard />
-        <Stack screenOptions={{ headerShown: false }} />
-      </AssistantProvider>
-    </PlanProvider>
+    <SafeAreaProvider>
+      <ThemeProvider>
+        <PlanProvider>
+          <AssistantProvider>
+            <ThemedRootStack />
+          </AssistantProvider>
+        </PlanProvider>
+      </ThemeProvider>
+    </SafeAreaProvider>
   );
 }

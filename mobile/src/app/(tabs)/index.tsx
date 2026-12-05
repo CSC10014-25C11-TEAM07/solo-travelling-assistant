@@ -1,5 +1,6 @@
-import { useCallback, useState } from 'react';
+import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -10,22 +11,39 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import {
+  ActionButton,
+  BadgePill,
+  IconBadge,
+  SectionHeader,
+  ThemeToggleButton,
+  WeatherConditionIcon,
+  cardShadow,
+  type IoniconName,
+} from '@/components/ui/travel-primitives';
 import { PlanBuilderModal } from '@/components/v2/PlanBuilderModal';
 import { QuickAdaptSheet } from '@/components/v2/QuickAdaptSheet';
 import { SocialImportModal } from '@/components/v2/SocialImportModal';
 import { useAssistant } from '@/features/v2/context';
 import { toggleChecklistItem, type ChecklistItem } from '@/services/v2-api';
-import { formatVnd, highland, PHASE_META } from '@/theme/highland';
+import { useAppTheme } from '@/theme/ThemeProvider';
+import {
+  formatVnd,
+  getPhaseMeta,
+  radius,
+  spacing,
+} from '@/theme/highland';
 
-const CHECKLIST_CAT_LABELS: Record<string, string> = {
-  VEHICLE: '🏍️ Xe máy đi đèo',
-  GEAR: '🧥 Trang bị & Thời tiết',
-  STAY_DOCS: '🏡 Lưu trú & Giấy tờ',
-  SAFETY: '🛡️ An toàn đi một mình',
+const CHECKLIST_CAT_META: Record<string, { label: string; icon: IoniconName }> = {
+  VEHICLE: { label: 'Xe máy đi đèo', icon: 'speedometer-outline' },
+  GEAR: { label: 'Trang bị & Thời tiết', icon: 'umbrella-outline' },
+  STAY_DOCS: { label: 'Lưu trú & Giấy tờ', icon: 'bed-outline' },
+  SAFETY: { label: 'An toàn đi một mình', icon: 'shield-checkmark-outline' },
 };
 
 export default function HomeHubScreen() {
   const { profile, enriched, setEnriched, refreshAll, loading } = useAssistant();
+  const { theme } = useAppTheme();
   const [planOpen, setPlanOpen] = useState(false);
   const [adaptOpen, setAdaptOpen] = useState(false);
   const [socialOpen, setSocialOpen] = useState(false);
@@ -43,13 +61,18 @@ export default function HomeHubScreen() {
   const tracking = enriched?.tracking;
   const weather = enriched?.weather;
   const checklist = enriched?.checklist ?? [];
-  const phase = PHASE_META[tracking?.current_phase || 'PREP'] ?? PHASE_META.PREP;
+  const phaseMap = getPhaseMeta(theme);
+  const phase = phaseMap[tracking?.current_phase || 'PREP'] ?? phaseMap.PREP;
 
   const allActivities = itinerary
-    ? itinerary.days.flatMap(d => d.activities.filter(a => a.status === 'PENDING' || a.status === 'DONE'))
+    ? itinerary.days.flatMap(d =>
+        d.activities.filter(a => a.status === 'PENDING' || a.status === 'DONE')
+      )
     : [];
   const doneCount = allActivities.filter(a => a.status === 'DONE').length;
-  const progressPct = allActivities.length ? Math.round((doneCount / allActivities.length) * 100) : 0;
+  const progressPct = allActivities.length
+    ? Math.round((doneCount / allActivities.length) * 100)
+    : 0;
   const checklistDone = checklist.filter(i => i.is_checked).length;
 
   async function onToggleChecklist(item: ChecklistItem) {
@@ -76,201 +99,528 @@ export default function HomeHubScreen() {
     }
   }
 
+  const shortcuts: {
+    label: string;
+    icon: IoniconName;
+    color: string;
+    bg: string;
+    onPress: () => void;
+  }[] = [
+    {
+      label: 'Homestay',
+      icon: 'home-outline',
+      color: theme.catStay,
+      bg: theme.catStaySoft,
+      onPress: () => router.push('/(tabs)/explore?cat=STAY'),
+    },
+    {
+      label: 'Cafe chill',
+      icon: 'cafe-outline',
+      color: theme.catCoffee,
+      bg: theme.catCoffeeSoft,
+      onPress: () => router.push('/(tabs)/explore?cat=COFFEE'),
+    },
+    {
+      label: 'Ẩm thực',
+      icon: 'restaurant-outline',
+      color: theme.catFood,
+      bg: theme.catFoodSoft,
+      onPress: () => router.push('/(tabs)/explore?cat=FOOD'),
+    },
+    {
+      label: 'Dán Review',
+      icon: 'document-text-outline',
+      color: theme.accentDark,
+      bg: theme.accentSoft,
+      onPress: () => setSocialOpen(true),
+    },
+  ];
+
   return (
-    <SafeAreaView style={s.screen} edges={['top']}>
-      <ScrollView contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
-        {/* Top Greeting & AI Memory Pill */}
-        <View style={s.topRow}>
-          <View style={{ flex: 1 }}>
-            <Text style={s.eyebrow}>SOLO TRAVELLING · ĐÀ LẠT</Text>
-            <Text style={s.greeting}>
-              {profile?.display_name ? `Chào ${profile.display_name} 👋` : 'Trợ lý phượt Đà Lạt 👋'}
+    <SafeAreaView style={[styles.screen, { backgroundColor: theme.bg }]} edges={['top']}>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        {/* Editorial Top Greeting Bar */}
+        <View style={styles.topRow}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={[styles.eyebrow, { color: theme.pine }]}>
+              SOLO TRAVELLING · ĐÀ LẠT
+            </Text>
+            <Text accessibilityRole="header" style={[styles.greeting, { color: theme.ink }]}>
+              {profile?.display_name ? `Chào ${profile.display_name}` : 'Trợ lý phượt Đà Lạt'}
             </Text>
           </View>
-          <Pressable onPress={() => router.push('/(tabs)/assistant')} style={s.aiMiniBtn}>
-            <Text style={s.aiMiniText}>✨ Hỏi AI</Text>
-          </Pressable>
+          <View style={styles.topActions}>
+            <ThemeToggleButton />
+            <Pressable
+              onPress={() => router.push('/(tabs)/assistant')}
+              accessibilityRole="button"
+              accessibilityLabel="Mở Trợ lý AI"
+              style={({ pressed }) => [
+                styles.aiMiniBtn,
+                {
+                  backgroundColor: theme.accentSoft,
+                  borderColor: theme.accentBorder,
+                  opacity: pressed ? 0.8 : 1,
+                },
+              ]}
+            >
+              <Ionicons
+                name="sparkles"
+                size={15}
+                color={theme.accentDark}
+                accessibilityElementsHidden
+                importantForAccessibility="no"
+              />
+              <Text style={[styles.aiMiniText, { color: theme.accentDark }]}>Hỏi AI</Text>
+            </Pressable>
+          </View>
         </View>
 
-        <Pressable onPress={() => router.push('/(tabs)/profile')} style={s.memoryPill}>
-          <Text style={s.memoryText} numberOfLines={1}>
-            🧠 Hồ sơ AI: {profile?.ai_memory_summary || 'Chưa thiết lập — chạm để AI hiểu tay lái của bạn'}
-          </Text>
-          <Text style={s.memoryLink}>Sửa ›</Text>
+        {/* AI Rider Memory Pill */}
+        <Pressable
+          onPress={() => router.push('/(tabs)/profile')}
+          accessibilityRole="button"
+          accessibilityLabel="Mở và chỉnh sửa Hồ sơ tay lái AI"
+          style={({ pressed }) => [
+            styles.memoryPill,
+            {
+              backgroundColor: theme.surface,
+              borderColor: theme.border,
+              opacity: pressed ? 0.86 : 1,
+            },
+            cardShadow(theme),
+          ]}
+        >
+          <IconBadge name="hardware-chip-outline" color={theme.pine} bg={theme.pineSoft} size="sm" />
+          <View style={{ flex: 1, gap: 1 }}>
+            <Text style={[styles.memoryLabel, { color: theme.muted }]}>Hồ sơ tay lái AI</Text>
+            <Text style={[styles.memoryText, { color: theme.ink }]} numberOfLines={1}>
+              {profile?.ai_memory_summary || 'Chưa thiết lập — chạm để AI hiểu xe & gu của bạn'}
+            </Text>
+          </View>
+          <Ionicons
+            name="chevron-forward"
+            size={18}
+            color={theme.pine}
+            accessibilityElementsHidden
+            importantForAccessibility="no"
+          />
         </Pressable>
 
         {loading && !enriched ? (
-          <View style={s.loadingCard}>
-            <ActivityIndicator color={highland.pine} />
-            <Text style={s.muted}>Đang đồng bộ hành trình & thời tiết thực tế…</Text>
+          <View
+            style={[
+              styles.loadingCard,
+              { backgroundColor: theme.surface, borderColor: theme.border },
+            ]}
+          >
+            <ActivityIndicator color={theme.pine} />
+            <Text style={[styles.muted, { color: theme.muted }]}>
+              Đang đồng bộ hành trình & thời tiết thực tế…
+            </Text>
           </View>
         ) : !itinerary ? (
-          /* EMPTY STATE: Invite to plan with AI */
-          <View style={s.heroCard}>
-            <Text style={s.heroBadge}>✨ AI CO-PILOT SẴN SÀNG</Text>
-            <Text style={s.heroTitle}>Lên kế hoạch TP.HCM ⇄ Đà Lạt chuẩn gu & an toàn đổ đèo</Text>
-            <Text style={s.heroSub}>
-              Kho 87+ địa điểm thật (16 homestay, 20 cafe săn mây, 18 quán ăn nóng, 8 cây xăng/sửa
-              xe QL20) kết hợp dự báo thời tiết thật và 1-Tap ADAPT.
+          /* EMPTY STATE: Atmospheric Travel Hero Card */
+          <View
+            style={[
+              styles.heroCard,
+              { backgroundColor: theme.heroBg, borderColor: theme.heroBorder },
+              cardShadow(theme),
+            ]}
+          >
+            <View style={[styles.heroOrb, { borderColor: theme.heroBorder }]} pointerEvents="none" />
+            <View style={[styles.heroBadge, { backgroundColor: theme.heroBadgeBg }]}>
+              <Ionicons
+                name="sparkles"
+                size={13}
+                color={theme.heroBadgeText}
+                accessibilityElementsHidden
+                importantForAccessibility="no"
+              />
+              <Text style={[styles.heroBadgeText, { color: theme.heroBadgeText }]}>
+                AI CO-PILOT SẴN SÀNG
+              </Text>
+            </View>
+
+            <Text style={[styles.heroTitle, { color: theme.heroInk }]}>
+              Lên kế hoạch TP.HCM ⇄ Đà Lạt chuẩn gu & an toàn đổ đèo
             </Text>
-            <View style={s.heroActions}>
-              <Pressable onPress={() => setPlanOpen(true)} style={s.heroPrimaryBtn}>
-                <Text style={s.heroPrimaryText}>✨ Tạo lịch trình AI (2–5 ngày)</Text>
-              </Pressable>
-              <Pressable
+            <Text style={[styles.heroSub, { color: theme.heroSub }]}>
+              Kho 87+ địa điểm thật (16 homestay, 20 cafe săn mây, 18 quán ăn nóng, 8 trạm xăng &
+              cứu hộ QL20) kết hợp dự báo thời tiết thực và 1-Tap ADAPT.
+            </Text>
+
+            <View style={styles.heroActions}>
+              <ActionButton
+                label="Tạo lịch trình AI (2–5 ngày)"
+                icon="sparkles-outline"
+                variant="heroPrimary"
+                onPress={() => setPlanOpen(true)}
+              />
+              <ActionButton
+                label="Chat để AI tư vấn trước"
+                icon="chatbubble-ellipses-outline"
+                variant="heroSecondary"
                 onPress={() => router.push('/(tabs)/assistant')}
-                style={s.heroSecondaryBtn}
-              >
-                <Text style={s.heroSecondaryText}>💬 Chat để AI tư vấn trước</Text>
-              </Pressable>
+              />
             </View>
           </View>
         ) : (
           /* ACTIVE TRIP LIFECYCLE MISSION CARD */
-          <View style={s.heroCard}>
-            <View style={s.phaseRow}>
-              <View style={[s.phasePill, { backgroundColor: phase.bg }]}>
-                <Text style={[s.phaseText, { color: phase.color }]}>● {phase.label}</Text>
+          <View
+            style={[
+              styles.heroCard,
+              { backgroundColor: theme.heroBg, borderColor: theme.heroBorder },
+              cardShadow(theme),
+            ]}
+          >
+            <View style={[styles.heroOrb, { borderColor: theme.heroBorder }]} pointerEvents="none" />
+
+            <View style={styles.phaseRow}>
+              <BadgePill
+                icon={phase.icon as IoniconName}
+                label={phase.label}
+                color={phase.color}
+                bg={phase.bg}
+              />
+              <View style={[styles.versionChip, { backgroundColor: theme.heroSurface }]}>
+                <Text style={[styles.versionTag, { color: theme.heroSub }]}>
+                  v{itinerary.version}
+                </Text>
               </View>
-              <Text style={s.versionTag}>v{itinerary.version}</Text>
             </View>
 
-            <Text style={s.heroTitle}>{meta?.title || 'Hành trình TP.HCM ⇄ Đà Lạt'}</Text>
-            <Text style={s.heroSub}>
-              {itinerary.departure_date} → {itinerary.return_date} · {itinerary.days.length} ngày
-              {meta?.origin?.name ? ` · 📍 ${meta.origin.name.split('·')[0].trim()}` : ''}
-              {meta?.stay_place_name ? ` · 🏡 ${meta.stay_place_name}` : ''}
+            <Text style={[styles.heroTitle, { color: theme.heroInk }]}>
+              {meta?.title || 'Hành trình TP.HCM ⇄ Đà Lạt'}
             </Text>
 
-            {/* Progress bar */}
-            <View style={s.progressWrap}>
-              <View style={s.progressMeta}>
-                <Text style={s.progressLabel}>
-                  Tiến độ hành trình: {doneCount}/{allActivities.length} chặng
+            <View style={styles.heroMetaRow}>
+              <View style={styles.heroMetaItem}>
+                <Ionicons
+                  name="calendar-outline"
+                  size={14}
+                  color={theme.heroSub}
+                  accessibilityElementsHidden
+                  importantForAccessibility="no"
+                />
+                <Text style={[styles.heroMetaText, { color: theme.heroSub }]}>
+                  {itinerary.departure_date} → {itinerary.return_date} ({itinerary.days.length}N)
                 </Text>
-                <Text style={s.progressPct}>{progressPct}%</Text>
               </View>
-              <View style={s.progressTrack}>
-                <View style={[s.progressFill, { width: `${progressPct}%` }]} />
+              {meta?.origin?.name ? (
+                <View style={styles.heroMetaItem}>
+                  <Ionicons
+                    name="location-outline"
+                    size={14}
+                    color={theme.heroSub}
+                    accessibilityElementsHidden
+                    importantForAccessibility="no"
+                  />
+                  <Text style={[styles.heroMetaText, { color: theme.heroSub }]}>
+                    {meta.origin.name.split('·')[0].trim()}
+                  </Text>
+                </View>
+              ) : null}
+              {meta?.stay_place_name ? (
+                <View style={styles.heroMetaItem}>
+                  <Ionicons
+                    name="home-outline"
+                    size={14}
+                    color={theme.heroSub}
+                    accessibilityElementsHidden
+                    importantForAccessibility="no"
+                  />
+                  <Text style={[styles.heroMetaText, { color: theme.heroSub }]}>
+                    {meta.stay_place_name}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+
+            {/* Progress bar */}
+            <View style={styles.progressWrap}>
+              <View style={styles.progressMeta}>
+                <Text style={[styles.progressLabel, { color: theme.heroSub }]}>
+                  Tiến độ: {doneCount}/{allActivities.length} chặng
+                </Text>
+                <Text style={[styles.progressPct, { color: theme.heroInk }]}>{progressPct}%</Text>
+              </View>
+              <View style={[styles.progressTrack, { backgroundColor: theme.heroSurface }]}>
+                <View
+                  style={[
+                    styles.progressFill,
+                    { width: `${progressPct}%`, backgroundColor: theme.accent },
+                  ]}
+                />
               </View>
             </View>
 
+            {/* Bento 2-Tile Budget Summary */}
             {!!meta?.estimated_budget?.total_vnd && (
-              <View style={s.budgetRow}>
-                <Text style={s.budgetItem}>
-                  💰 Dự kiến: {formatVnd(meta.estimated_budget.total_vnd)}
-                  {meta.budget_vnd ? ` / Ngân sách ${formatVnd(meta.budget_vnd)}` : ''}
-                </Text>
-                <Text style={s.budgetItem}>
-                  ⛽ Xăng {formatVnd(meta.estimated_budget.fuel_vnd)} · 🏡 Ở{' '}
-                  {formatVnd(meta.estimated_budget.stay_vnd)}
-                </Text>
+              <View style={styles.budgetGrid}>
+                <View style={[styles.budgetTile, { backgroundColor: theme.heroSurface }]}>
+                  <Text style={[styles.budgetTileLabel, { color: theme.heroSub }]}>
+                    Dự kiến chi phí
+                  </Text>
+                  <Text style={[styles.budgetTileVal, { color: theme.heroInk }]}>
+                    {formatVnd(meta.estimated_budget.total_vnd)}
+                    {meta.budget_vnd ? ` / ${formatVnd(meta.budget_vnd)}` : ''}
+                  </Text>
+                </View>
+                <View style={[styles.budgetTile, { backgroundColor: theme.heroSurface }]}>
+                  <Text style={[styles.budgetTileLabel, { color: theme.heroSub }]}>
+                    Xăng · Lưu trú
+                  </Text>
+                  <Text style={[styles.budgetTileVal, { color: theme.heroInk }]}>
+                    {formatVnd(meta.estimated_budget.fuel_vnd)} ·{' '}
+                    {formatVnd(meta.estimated_budget.stay_vnd)}
+                  </Text>
+                </View>
               </View>
             )}
 
-            <View style={s.heroActionsRow}>
-              <Pressable
+            <View style={styles.heroActionsRow}>
+              <ActionButton
+                label="Bản đồ Live"
+                icon="map-outline"
+                variant="heroPrimary"
                 onPress={() => router.push('/(tabs)/trip')}
-                style={[s.heroPrimaryBtn, { flex: 1 }]}
-              >
-                <Text style={s.heroPrimaryText}>🗺️ Mở Bản đồ Live</Text>
-              </Pressable>
-              <Pressable
+                style={{ flex: 1 }}
+              />
+              <ActionButton
+                label="1-Tap ADAPT"
+                icon="flash-outline"
+                variant="accent"
                 onPress={() => setAdaptOpen(true)}
-                style={[s.adaptBtn, { flex: 1 }]}
-              >
-                <Text style={s.adaptBtnText}>⚡ 1-Tap ADAPT</Text>
-              </Pressable>
+                style={{ flex: 1 }}
+              />
             </View>
-            <Pressable onPress={() => setPlanOpen(true)} style={s.newPlanLink}>
-              <Text style={s.newPlanLinkText}>+ Tạo chuyến đi mới khác</Text>
+
+            <Pressable
+              onPress={() => setPlanOpen(true)}
+              accessibilityRole="button"
+              style={({ pressed }) => [styles.newPlanLink, pressed && { opacity: 0.72 }]}
+            >
+              <Ionicons
+                name="add-circle-outline"
+                size={15}
+                color={theme.heroSub}
+                accessibilityElementsHidden
+                importantForAccessibility="no"
+              />
+              <Text style={[styles.newPlanLinkText, { color: theme.heroSub }]}>
+                Tạo chuyến đi mới khác
+              </Text>
             </Pressable>
           </View>
         )}
 
-        {/* Quick Discovery Shortcuts */}
-        <View style={s.shortcutRow}>
-          {[
-            { emoji: '🏡', label: 'Homestay', onPress: () => router.push('/(tabs)/explore?cat=STAY') },
-            { emoji: '☕', label: 'Cafe chill', onPress: () => router.push('/(tabs)/explore?cat=COFFEE') },
-            { emoji: '🍲', label: 'Ẩm thực', onPress: () => router.push('/(tabs)/explore?cat=FOOD') },
-            { emoji: '📋', label: 'Dán Review', onPress: () => setSocialOpen(true) },
-          ].map(sc => (
-            <Pressable key={sc.label} onPress={sc.onPress} style={s.shortcutCard}>
-              <Text style={s.shortcutEmoji}>{sc.emoji}</Text>
-              <Text style={s.shortcutLabel}>{sc.label}</Text>
+        {/* 4-Column Bento Discovery Shortcuts */}
+        <View style={styles.shortcutRow}>
+          {shortcuts.map(sc => (
+            <Pressable
+              key={sc.label}
+              onPress={sc.onPress}
+              accessibilityRole="button"
+              accessibilityLabel={sc.label}
+              style={({ pressed }) => [
+                styles.shortcutCard,
+                {
+                  backgroundColor: theme.surface,
+                  borderColor: theme.border,
+                  opacity: pressed ? 0.82 : 1,
+                },
+                cardShadow(theme),
+              ]}
+            >
+              <IconBadge name={sc.icon} color={sc.color} bg={sc.bg} size="md" />
+              <Text style={[styles.shortcutLabel, { color: theme.ink }]} numberOfLines={1}>
+                {sc.label}
+              </Text>
             </Pressable>
           ))}
         </View>
 
         {/* Real Corridor Weather Forecast (Open-Meteo) */}
         {weather && (
-          <View style={s.sectionCard}>
-            <View style={s.sectionHeader}>
-              <Text style={s.sectionTitle}>🌦️ Thời tiết dọc tuyến QL20 → Đà Lạt</Text>
-              <Text style={s.sourceBadge}>
-                {weather.source === 'OPEN_METEO_LIVE' ? 'Live' : 'Dự báo'}
-              </Text>
-            </View>
-            <Text style={s.muted}>{weather.summary}</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.weatherRow}>
-              {weather.checkpoints.map(cp => (
-                <View key={cp.id} style={s.weatherChip}>
-                  <Text style={s.weatherIcon}>{cp.icon}</Text>
-                  <Text style={s.weatherName} numberOfLines={1}>
-                    {cp.name}
-                  </Text>
-                  <Text style={s.weatherTemp}>
-                    {cp.temp_min_c}° – {cp.temp_max_c}°C
-                  </Text>
-                  <Text
+          <View
+            style={[
+              styles.sectionCard,
+              { backgroundColor: theme.surface, borderColor: theme.border },
+              cardShadow(theme),
+            ]}
+          >
+            <SectionHeader
+              icon="partly-sunny-outline"
+              iconColor={theme.info}
+              iconBg={theme.infoSoft}
+              title="Thời tiết dọc tuyến QL20"
+              right={
+                <BadgePill
+                  icon={weather.source === 'OPEN_METEO_LIVE' ? 'radio-outline' : 'cloud-outline'}
+                  label={weather.source === 'OPEN_METEO_LIVE' ? 'Live' : 'Dự báo'}
+                  color={theme.success}
+                  bg={theme.successSoft}
+                />
+              }
+            />
+            <Text style={[styles.muted, { color: theme.muted }]}>{weather.summary}</Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.weatherRow}
+            >
+              {weather.checkpoints.map(cp => {
+                const highRain = cp.rain_prob_pct >= 50;
+                return (
+                  <View
+                    key={cp.id}
                     style={[
-                      s.weatherRain,
-                      cp.rain_prob_pct >= 50 && { color: highland.danger, fontWeight: '800' },
+                      styles.weatherChip,
+                      {
+                        backgroundColor: theme.surfaceSubtle,
+                        borderColor: highRain ? theme.dangerBorder : theme.border,
+                      },
                     ]}
                   >
-                    Mưa {cp.rain_prob_pct}%
-                  </Text>
-                </View>
-              ))}
+                    <WeatherConditionIcon rawIcon={cp.icon} rainProbPct={cp.rain_prob_pct} size={24} />
+                    <Text style={[styles.weatherName, { color: theme.ink }]} numberOfLines={1}>
+                      {cp.name}
+                    </Text>
+                    <Text style={[styles.weatherTemp, { color: theme.pine }]}>
+                      {cp.temp_min_c}° – {cp.temp_max_c}°C
+                    </Text>
+                    <View
+                      style={[
+                        styles.rainBadge,
+                        {
+                          backgroundColor: highRain ? theme.dangerSoft : theme.infoSoft,
+                        },
+                      ]}
+                    >
+                      <Ionicons
+                        name="water-outline"
+                        size={11}
+                        color={highRain ? theme.danger : theme.info}
+                        accessibilityElementsHidden
+                        importantForAccessibility="no"
+                      />
+                      <Text
+                        style={[
+                          styles.weatherRain,
+                          { color: highRain ? theme.danger : theme.info },
+                        ]}
+                      >
+                        Mưa {cp.rain_prob_pct}%
+                      </Text>
+                    </View>
+                  </View>
+                );
+              })}
             </ScrollView>
           </View>
         )}
 
         {/* Pre-Trip Preparation Checklist */}
         {checklist.length > 0 && (
-          <View style={s.sectionCard}>
-            <View style={s.sectionHeader}>
-              <View style={{ flex: 1 }}>
-                <Text style={s.sectionTitle}>🧰 Chuẩn bị trước chuyến đi</Text>
-                <Text style={s.muted}>
-                  AI cá nhân hóa theo xe máy & thời tiết · Đã xong {checklistDone}/{checklist.length}
-                </Text>
-              </View>
-              <Pressable onPress={() => setShowAllChecklist(v => !v)}>
-                <Text style={s.expandLink}>{showAllChecklist ? 'Thu gọn' : 'Xem tất cả'}</Text>
-              </Pressable>
-            </View>
-
-            {(showAllChecklist ? checklist : checklist.slice(0, 5)).map(item => (
-              <Pressable
-                key={item.item_id}
-                disabled={togglingId === item.item_id}
-                onPress={() => void onToggleChecklist(item)}
-                style={s.checkRow}
-              >
-                <View style={[s.checkbox, item.is_checked && s.checkboxDone]}>
-                  {item.is_checked && <Text style={s.checkmark}>✓</Text>}
-                </View>
-                <View style={{ flex: 1, gap: 2 }}>
-                  <Text style={s.checkCat}>{CHECKLIST_CAT_LABELS[item.category] || item.category}</Text>
-                  <Text style={[s.checkTitle, item.is_checked && s.checkTitleDone]}>
-                    {item.title}
+          <View
+            style={[
+              styles.sectionCard,
+              { backgroundColor: theme.surface, borderColor: theme.border },
+              cardShadow(theme),
+            ]}
+          >
+            <SectionHeader
+              icon="shield-checkmark-outline"
+              iconColor={theme.pine}
+              iconBg={theme.pineSoft}
+              title="Chuẩn bị trước chuyến đi"
+              subtitle={`Cá nhân hóa theo xe máy & thời tiết · ${checklistDone}/${checklist.length} xong`}
+              right={
+                <Pressable
+                  onPress={() => setShowAllChecklist(v => !v)}
+                  accessibilityRole="button"
+                  hitSlop={8}
+                  style={styles.expandBtn}
+                >
+                  <Text style={[styles.expandLink, { color: theme.pine }]}>
+                    {showAllChecklist ? 'Thu gọn' : 'Tất cả'}
                   </Text>
-                  {!!item.reason && <Text style={s.checkReason}>{item.reason}</Text>}
-                </View>
-              </Pressable>
-            ))}
+                </Pressable>
+              }
+            />
+
+            {(showAllChecklist ? checklist : checklist.slice(0, 5)).map(item => {
+              const catInfo = CHECKLIST_CAT_META[item.category] ?? {
+                label: item.category,
+                icon: 'checkbox-outline' as IoniconName,
+              };
+              return (
+                <Pressable
+                  key={item.item_id}
+                  disabled={togglingId === item.item_id}
+                  onPress={() => void onToggleChecklist(item)}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{
+                    checked: item.is_checked,
+                    disabled: togglingId === item.item_id,
+                  }}
+                  accessibilityLabel={item.title}
+                  style={({ pressed }) => [
+                    styles.checkRow,
+                    { borderColor: theme.border, opacity: pressed ? 0.78 : 1 },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.checkbox,
+                      {
+                        borderColor: item.is_checked ? theme.pine : theme.borderStrong,
+                        backgroundColor: item.is_checked ? theme.pine : 'transparent',
+                      },
+                    ]}
+                  >
+                    {item.is_checked ? (
+                      <Ionicons
+                        name="checkmark"
+                        size={15}
+                        color={theme.onPine}
+                        accessibilityElementsHidden
+                        importantForAccessibility="no"
+                      />
+                    ) : null}
+                  </View>
+                  <View style={{ flex: 1, gap: 3 }}>
+                    <View style={styles.checkCatRow}>
+                      <Ionicons
+                        name={catInfo.icon}
+                        size={12}
+                        color={theme.accentDark}
+                        accessibilityElementsHidden
+                        importantForAccessibility="no"
+                      />
+                      <Text style={[styles.checkCat, { color: theme.accentDark }]}>
+                        {catInfo.label}
+                      </Text>
+                    </View>
+                    <Text
+                      style={[
+                        styles.checkTitle,
+                        { color: item.is_checked ? theme.muted : theme.ink },
+                        item.is_checked && styles.checkTitleDone,
+                      ]}
+                    >
+                      {item.title}
+                    </Text>
+                    {!!item.reason && (
+                      <Text style={[styles.checkReason, { color: theme.muted }]}>
+                        {item.reason}
+                      </Text>
+                    )}
+                  </View>
+                </Pressable>
+              );
+            })}
           </View>
         )}
       </ScrollView>
@@ -302,183 +652,322 @@ export default function HomeHubScreen() {
   );
 }
 
-const s = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: highland.bg },
+const styles = StyleSheet.create({
+  screen: { flex: 1 },
   content: {
-    padding: 16,
-    gap: 14,
-    paddingBottom: 32,
+    padding: spacing.md,
+    gap: spacing.md,
+    paddingBottom: spacing.xxl,
     width: '100%',
     maxWidth: 740,
     alignSelf: 'center',
   },
-  topRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  eyebrow: { fontSize: 11, fontWeight: '800', color: highland.pine, letterSpacing: 0.8 },
-  greeting: { fontSize: 24, fontWeight: '900', color: highland.ink },
-  aiMiniBtn: {
-    backgroundColor: highland.accentSoft,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: '#F5C4AE',
-  },
-  aiMiniText: { color: highland.accentDark, fontWeight: '800', fontSize: 13 },
-  memoryPill: {
+  topRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: highland.surface,
-    borderRadius: 14,
-    paddingHorizontal: 13,
-    paddingVertical: 10,
-    borderWidth: 1,
-    borderColor: highland.border,
-    gap: 8,
+    gap: spacing.sm,
   },
-  memoryText: { flex: 1, fontSize: 12, fontWeight: '600', color: highland.inkSecondary },
-  memoryLink: { fontSize: 12, fontWeight: '800', color: highland.pine },
+  eyebrow: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.9,
+  },
+  greeting: {
+    fontSize: 25,
+    fontWeight: '900',
+    letterSpacing: -0.6,
+  },
+  topActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  aiMiniBtn: {
+    minHeight: 44,
+    paddingHorizontal: 14,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  aiMiniText: {
+    fontWeight: '800',
+    fontSize: 13,
+  },
+  memoryPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: radius.lg,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    borderWidth: 1,
+    gap: 10,
+    minHeight: 54,
+  },
+  memoryLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  memoryText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
   loadingCard: {
-    backgroundColor: highland.surface,
-    borderRadius: 20,
-    padding: 24,
+    borderRadius: radius.xl,
+    borderWidth: 1,
+    padding: spacing.xl,
     alignItems: 'center',
     gap: 10,
   },
   heroCard: {
-    backgroundColor: highland.pine,
-    borderRadius: 24,
-    padding: 20,
-    gap: 12,
+    borderRadius: radius.xxl,
+    borderWidth: 1,
+    padding: spacing.lg,
+    gap: spacing.sm,
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  heroOrb: {
+    position: 'absolute',
+    top: -60,
+    right: -48,
+    width: 184,
+    height: 184,
+    borderRadius: 92,
+    borderWidth: 1.5,
+    opacity: 0.45,
   },
   heroBadge: {
     alignSelf: 'flex-start',
-    color: '#FFE6D9',
-    backgroundColor: 'rgba(224,109,59,0.32)',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+  },
+  heroBadgeText: {
     fontSize: 11,
     fontWeight: '800',
-    overflow: 'hidden',
+    letterSpacing: 0.5,
   },
-  phaseRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  phasePill: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
-  phaseText: { fontSize: 11, fontWeight: '800' },
-  versionTag: { color: '#BCE0D5', fontSize: 12, fontWeight: '700' },
-  heroTitle: { color: '#FFF', fontSize: 22, fontWeight: '900', lineHeight: 28 },
-  heroSub: { color: '#CFE8E0', fontSize: 13, lineHeight: 19 },
-  progressWrap: { gap: 6, marginTop: 2 },
-  progressMeta: { flexDirection: 'row', justifyContent: 'space-between' },
-  progressLabel: { color: '#E1F4EE', fontSize: 12, fontWeight: '700' },
-  progressPct: { color: '#FFF', fontSize: 12, fontWeight: '900' },
-  progressTrack: { height: 8, borderRadius: 4, backgroundColor: 'rgba(255,255,255,0.2)', overflow: 'hidden' },
-  progressFill: { height: '100%', backgroundColor: highland.accent, borderRadius: 4 },
-  budgetRow: {
-    backgroundColor: 'rgba(255,255,255,0.12)',
-    borderRadius: 12,
-    padding: 10,
-    gap: 2,
-  },
-  budgetItem: { color: '#ECF9F5', fontSize: 12, fontWeight: '700' },
-  heroActions: { gap: 8, marginTop: 4 },
-  heroActionsRow: { flexDirection: 'row', gap: 10, marginTop: 4 },
-  heroPrimaryBtn: {
-    backgroundColor: '#FFF',
-    paddingVertical: 13,
-    paddingHorizontal: 12,
-    borderRadius: 14,
+  phaseRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
     alignItems: 'center',
+    gap: spacing.xs,
   },
-  heroPrimaryText: { color: highland.pine, fontSize: 14, fontWeight: '800' },
-  heroSecondaryBtn: {
-    backgroundColor: 'rgba(255,255,255,0.16)',
-    paddingVertical: 12,
-    borderRadius: 14,
-    alignItems: 'center',
+  versionChip: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
   },
-  heroSecondaryText: { color: '#FFF', fontSize: 13, fontWeight: '700' },
-  adaptBtn: {
-    backgroundColor: highland.accent,
-    paddingVertical: 13,
-    paddingHorizontal: 12,
-    borderRadius: 14,
-    alignItems: 'center',
+  versionTag: {
+    fontSize: 11,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
   },
-  adaptBtnText: { color: '#FFF', fontSize: 14, fontWeight: '900' },
-  newPlanLink: { alignSelf: 'center', paddingTop: 4 },
-  newPlanLinkText: { color: '#BCE0D5', fontSize: 12, fontWeight: '700' },
-  shortcutRow: { flexDirection: 'row', gap: 10 },
-  shortcutCard: {
-    flex: 1,
-    backgroundColor: highland.surface,
-    borderRadius: 16,
-    paddingVertical: 12,
-    alignItems: 'center',
-    gap: 5,
-    borderWidth: 1,
-    borderColor: highland.border,
+  heroTitle: {
+    fontSize: 22,
+    fontWeight: '900',
+    lineHeight: 28,
+    letterSpacing: -0.4,
   },
-  shortcutEmoji: { fontSize: 22 },
-  shortcutLabel: { fontSize: 12, fontWeight: '800', color: highland.ink },
-  sectionCard: {
-    backgroundColor: highland.surface,
-    borderRadius: 20,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: highland.border,
+  heroSub: {
+    fontSize: 13,
+    lineHeight: 20,
+  },
+  heroMetaRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 10,
   },
-  sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  sectionTitle: { fontSize: 16, fontWeight: '800', color: highland.ink },
-  sourceBadge: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: highland.success,
-    backgroundColor: highland.successSoft,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
+  heroMetaItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  heroMetaText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  progressWrap: {
+    gap: 6,
+    marginTop: 2,
+  },
+  progressMeta: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  progressLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  progressPct: {
+    fontSize: 13,
+    fontWeight: '900',
+    fontVariant: ['tabular-nums'],
+  },
+  progressTrack: {
+    height: 8,
+    borderRadius: 4,
     overflow: 'hidden',
   },
-  muted: { fontSize: 13, color: highland.muted, lineHeight: 18 },
-  weatherRow: { gap: 10, paddingVertical: 4 },
-  weatherChip: {
-    width: 134,
-    backgroundColor: highland.bg,
-    borderRadius: 14,
-    padding: 11,
-    borderWidth: 1,
-    borderColor: highland.border,
+  progressFill: {
+    height: '100%',
+    borderRadius: 4,
+  },
+  budgetGrid: {
+    flexDirection: 'row',
+    gap: spacing.xs,
+  },
+  budgetTile: {
+    flex: 1,
+    borderRadius: radius.md,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
     gap: 3,
   },
-  weatherIcon: { fontSize: 22 },
-  weatherName: { fontSize: 12, fontWeight: '800', color: highland.ink },
-  weatherTemp: { fontSize: 14, fontWeight: '900', color: highland.pine },
-  weatherRain: { fontSize: 11, color: highland.muted, fontWeight: '600' },
-  expandLink: { fontSize: 12, fontWeight: '800', color: highland.pine },
+  budgetTileLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  budgetTileVal: {
+    fontSize: 13,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+  },
+  heroActions: {
+    gap: spacing.xs,
+    marginTop: spacing.xxs,
+  },
+  heroActionsRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: spacing.xxs,
+  },
+  newPlanLink: {
+    minHeight: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+  },
+  newPlanLinkText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  shortcutRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  shortcutCard: {
+    flex: 1,
+    borderRadius: radius.lg,
+    paddingVertical: 14,
+    paddingHorizontal: 6,
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 1,
+    minHeight: 88,
+    justifyContent: 'center',
+  },
+  shortcutLabel: {
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  sectionCard: {
+    borderRadius: radius.xl,
+    padding: spacing.md,
+    borderWidth: 1,
+    gap: spacing.sm,
+  },
+  muted: {
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  weatherRow: {
+    gap: 10,
+    paddingVertical: 2,
+  },
+  weatherChip: {
+    width: 136,
+    borderRadius: radius.md,
+    padding: 12,
+    borderWidth: 1,
+    gap: 5,
+  },
+  weatherName: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  weatherTemp: {
+    fontSize: 14,
+    fontWeight: '900',
+    fontVariant: ['tabular-nums'],
+  },
+  rainBadge: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+  },
+  weatherRain: {
+    fontSize: 11,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  expandBtn: {
+    minHeight: 36,
+    justifyContent: 'center',
+    paddingHorizontal: 6,
+  },
+  expandLink: {
+    fontSize: 12,
+    fontWeight: '800',
+  },
   checkRow: {
     flexDirection: 'row',
-    gap: 11,
-    paddingVertical: 10,
+    gap: 12,
+    paddingVertical: 12,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderColor: highland.border,
     alignItems: 'flex-start',
+    minHeight: 48,
   },
   checkbox: {
     width: 24,
     height: 24,
     borderRadius: 8,
     borderWidth: 2,
-    borderColor: highland.pine,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 2,
   },
-  checkboxDone: { backgroundColor: highland.pine },
-  checkmark: { color: '#FFF', fontWeight: '900', fontSize: 13 },
-  checkCat: { fontSize: 11, fontWeight: '700', color: highland.accent },
-  checkTitle: { fontSize: 14, fontWeight: '700', color: highland.ink },
-  checkTitleDone: { textDecorationLine: 'line-through', color: highland.muted },
-  checkReason: { fontSize: 12, color: highland.muted, lineHeight: 17 },
+  checkCatRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  checkCat: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  checkTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    lineHeight: 20,
+  },
+  checkTitleDone: {
+    textDecorationLine: 'line-through',
+  },
+  checkReason: {
+    fontSize: 12,
+    lineHeight: 17,
+  },
 });

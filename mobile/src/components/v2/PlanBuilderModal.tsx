@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import { useEffect, useMemo, useState } from 'react';
 import {
@@ -13,6 +14,12 @@ import {
   View,
 } from 'react-native';
 
+import {
+  ActionButton,
+  BadgePill,
+  cardShadow,
+  type IoniconName,
+} from '@/components/ui/travel-primitives';
 import { useAssistant } from '@/features/v2/context';
 import {
   confirmPlanV2,
@@ -30,7 +37,14 @@ import {
   type HcmcOrigin,
   type RichPlace,
 } from '@/services/v2-api';
-import { DIFFICULTY_META, formatPriceRange, formatVnd, highland } from '@/theme/highland';
+import { useAppTheme } from '@/theme/ThemeProvider';
+import {
+  formatPriceRange,
+  formatVnd,
+  getDifficultyMeta,
+  radius,
+  type AppPalette,
+} from '@/theme/highland';
 
 function addDaysIso(offsetDays: number): string {
   const d = new Date();
@@ -59,20 +73,25 @@ const DEFAULT_ORIGIN: HcmcOrigin = {
   exit_tip: 'Đi qua Hầm Thủ Thiêm / Xa lộ Hà Nội → Cầu Đồng Nai; tránh giờ cao điểm 07:00–08:30.',
 };
 
-const INTEREST_OPTIONS = [
-  { id: 'nature', label: '🌲 Thiên nhiên' },
-  { id: 'coffee', label: '☕ Cafe săn mây' },
-  { id: 'food', label: '🍲 Ẩm thực nóng' },
-  { id: 'culture', label: '🏛️ Văn hóa' },
-  { id: 'chill', label: '🍃 Chữa lành' },
-  { id: 'photo', label: '📸 Check-in' },
+const INTEREST_OPTIONS: { id: string; label: string; icon: IoniconName }[] = [
+  { id: 'nature', label: 'Thiên nhiên', icon: 'leaf-outline' },
+  { id: 'coffee', label: 'Cafe săn mây', icon: 'cafe-outline' },
+  { id: 'food', label: 'Ẩm thực nóng', icon: 'restaurant-outline' },
+  { id: 'culture', label: 'Văn hóa', icon: 'business-outline' },
+  { id: 'chill', label: 'Chữa lành', icon: 'water-outline' },
+  { id: 'photo', label: 'Check-in', icon: 'camera-outline' },
 ];
 
-const PACE_OPTIONS = [
-  { id: 'RELAXED', label: '🍃 Thong thả', desc: '3 điểm/ngày' },
-  { id: 'BALANCED', label: '⚖️ Cân bằng', desc: '4–5 điểm/ngày' },
-  { id: 'PACKED', label: '🚀 Khám phá nhiều', desc: '6 điểm/ngày' },
-] as const;
+const PACE_OPTIONS: {
+  id: 'RELAXED' | 'BALANCED' | 'PACKED';
+  label: string;
+  desc: string;
+  icon: IoniconName;
+}[] = [
+  { id: 'RELAXED', label: 'Thong thả', desc: '3 điểm/ngày', icon: 'leaf-outline' },
+  { id: 'BALANCED', label: 'Cân bằng', desc: '4–5 điểm/ngày', icon: 'options-outline' },
+  { id: 'PACKED', label: 'Khám phá nhiều', desc: '6 điểm/ngày', icon: 'flash-outline' },
+];
 
 export function PlanBuilderModal({
   visible,
@@ -84,11 +103,12 @@ export function PlanBuilderModal({
   onConfirmed: (enriched: EnrichedTrip) => void;
 }) {
   const { profile, selectedStayId, setSelectedStay } = useAssistant();
+  const { theme } = useAppTheme();
+  const s = useMemo(() => createStyles(theme), [theme]);
+  const diffMap = useMemo(() => getDifficultyMeta(theme), [theme]);
 
-  // Wizard step: 1 = Prep & Origin, 2 = Stay & Must-Visit, 3 = Interactive Draft Studio
   const [step, setStep] = useState<1 | 2 | 3>(1);
 
-  // Loaded presets & real catalog
   const [origins, setOrigins] = useState<HcmcOrigin[]>([DEFAULT_ORIGIN]);
   const [guidePresets, setGuidePresets] = useState<GuidePreset[]>([]);
   const [prepTips, setPrepTips] = useState<DalatPrepTip[]>([]);
@@ -97,7 +117,6 @@ export function PlanBuilderModal({
   const [spotsCatalog, setSpotsCatalog] = useState<RichPlace[]>([]);
   const [catalogLoaded, setCatalogLoaded] = useState(false);
 
-  // Step 1 state: Dynamic Origin, Dates, Explicit VND Budget, Da Lat options
   const [origin, setOrigin] = useState<HcmcOrigin>(DEFAULT_ORIGIN);
   const [originQuery, setOriginQuery] = useState('');
   const [originResults, setOriginResults] = useState<GeocodeResult[]>([]);
@@ -117,10 +136,7 @@ export function PlanBuilderModal({
   const [guidePresetId, setGuidePresetId] = useState<string | null>(null);
   const [showPrepTips, setShowPrepTips] = useState(false);
 
-  // Step 2 state: Stay Picker & Must-Visit Builder
-  const [stayMode, setStayMode] = useState<'CATALOG' | 'CUSTOM' | 'AUTO'>(
-    selectedStayId ? 'CATALOG' : 'CATALOG'
-  );
+  const [stayMode, setStayMode] = useState<'CATALOG' | 'CUSTOM' | 'AUTO'>('CATALOG');
   const [chosenStayId, setChosenStayId] = useState<string | null>(selectedStayId);
   const [staySearch, setStaySearch] = useState('');
   const [customStayName, setCustomStayName] = useState('');
@@ -137,7 +153,6 @@ export function PlanBuilderModal({
   const [spotCategory, setSpotCategory] = useState<'ALL' | 'COFFEE' | 'FOOD' | 'SIGHTSEEING'>('ALL');
   const [spotSearch, setSpotSearch] = useState('');
 
-  // Step 3 state: Interactive Draft Studio
   const [draft, setDraft] = useState<(EnrichedTrip & { draft_id: string }) | null>(null);
   const [busy, setBusy] = useState(false);
   const [editBusy, setEditBusy] = useState(false);
@@ -145,7 +160,6 @@ export function PlanBuilderModal({
   const [error, setError] = useState('');
   const [changeNotice, setChangeNotice] = useState('');
 
-  // Inline Swap Modal state
   const [swapTarget, setSwapTarget] = useState<{
     dayNumber: number;
     activityId: string;
@@ -154,7 +168,6 @@ export function PlanBuilderModal({
   const [swapAlts, setSwapAlts] = useState<RichPlace[]>([]);
   const [swapLoading, setSwapLoading] = useState(false);
 
-  // Inline Add Place state
   const [addDayNumber, setAddDayNumber] = useState<number | null>(null);
   const [addTab, setAddTab] = useState<'CATALOG' | 'SEARCH_REAL'>('CATALOG');
   const [addSearch, setAddSearch] = useState('');
@@ -182,7 +195,9 @@ export function PlanBuilderModal({
       if (allRes?.places) {
         setSpotsCatalog(
           allRes.places.filter(
-            p => (p.category === 'COFFEE' || p.category === 'FOOD' || p.category === 'SIGHTSEEING') && p.area !== 'EN_ROUTE'
+            p =>
+              (p.category === 'COFFEE' || p.category === 'FOOD' || p.category === 'SIGHTSEEING') &&
+              p.area !== 'EN_ROUTE'
           )
         );
       }
@@ -288,7 +303,8 @@ export function PlanBuilderModal({
                 name: `Vị trí GPS của tôi (${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)})`,
                 lat: Number(pos.coords.latitude.toFixed(5)),
                 lng: Number(pos.coords.longitude.toFixed(5)),
-                exit_tip: 'Hệ thống sẽ tính tuyến đường từ đúng tọa độ GPS hiện tại của bạn ra QL1A → Dầu Giây → QL20.',
+                exit_tip:
+                  'Hệ thống sẽ tính tuyến đường từ đúng tọa độ GPS hiện tại của bạn ra QL1A → Dầu Giây → QL20.',
               });
               resolve();
             },
@@ -299,7 +315,9 @@ export function PlanBuilderModal({
       } else {
         const { status } = await Location.requestForegroundPermissionsAsync();
         if (status !== 'granted') {
-          setError('Chưa được cấp quyền GPS. Hãy chọn quận/huyện TP.HCM hoặc tìm địa chỉ cụ thể bên dưới.');
+          setError(
+            'Chưa được cấp quyền GPS. Hãy chọn quận/huyện TP.HCM hoặc tìm địa chỉ cụ thể bên dưới.'
+          );
           return;
         }
         const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
@@ -307,7 +325,8 @@ export function PlanBuilderModal({
           name: `Vị trí GPS của tôi (${loc.coords.latitude.toFixed(4)}, ${loc.coords.longitude.toFixed(4)})`,
           lat: Number(loc.coords.latitude.toFixed(5)),
           lng: Number(loc.coords.longitude.toFixed(5)),
-          exit_tip: 'Hệ thống sẽ tính tuyến đường từ đúng tọa độ GPS hiện tại của bạn ra QL1A → Dầu Giây → QL20.',
+          exit_tip:
+            'Hệ thống sẽ tính tuyến đường từ đúng tọa độ GPS hiện tại của bạn ra QL1A → Dầu Giây → QL20.',
         });
       }
     } catch {
@@ -363,7 +382,9 @@ export function PlanBuilderModal({
       return;
     }
     if (stayMode === 'CUSTOM' && customStayName.trim().length < 2) {
-      setError('Vui lòng nhập tên nơi lưu trú bạn đã đặt hoặc chuyển sang chọn từ danh sách xác thực.');
+      setError(
+        'Vui lòng nhập tên nơi lưu trú bạn đã đặt hoặc chuyển sang chọn từ danh sách xác thực.'
+      );
       return;
     }
 
@@ -379,7 +400,10 @@ export function PlanBuilderModal({
               address: customStayAddr.trim() || 'Đà Lạt, Lâm Đồng',
               lat: customStayCoords.lat,
               lng: customStayCoords.lng,
-              price_per_night_vnd: Math.max(100000, Number(customStayPrice.replace(/[^0-9]/g, '')) || 500000),
+              price_per_night_vnd: Math.max(
+                100000,
+                Number(customStayPrice.replace(/[^0-9]/g, '')) || 500000
+              ),
             }
           : null;
 
@@ -426,9 +450,7 @@ export function PlanBuilderModal({
     }
   }
 
-  async function handleEditMutation(
-    payload: Parameters<typeof editPlanActivity>[1]
-  ) {
+  async function handleEditMutation(payload: Parameters<typeof editPlanActivity>[1]) {
     if (!draft || editBusy) return;
     setEditBusy(true);
     setError('');
@@ -468,35 +490,43 @@ export function PlanBuilderModal({
   const budgetPct = Math.min(100, budgetInfo?.utilization_pct ?? 0);
   const budgetColor =
     budgetInfo?.budget_status === 'OVER_BUDGET'
-      ? highland.danger
+      ? theme.danger
       : budgetInfo?.budget_status === 'NEAR_LIMIT'
-        ? highland.warning
-        : highland.success;
+        ? theme.warning
+        : theme.success;
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={resetAndClose}>
       <View style={s.backdrop}>
-        <View style={s.sheet}>
+        <View style={[s.sheet, cardShadow(theme)]}>
           <View style={s.handle} />
 
           {/* Header */}
           <View style={s.header}>
-            <View style={{ flex: 1 }}>
-              <Text style={s.eyebrow}>✨ STUDIO LẬP KẾ HOẠCH ĐÀ LẠT · AI CO-PILOT</Text>
-              <Text style={s.title}>
+            <View style={{ flex: 1, gap: 2 }}>
+              <View style={s.eyebrowRow}>
+                <Ionicons name="sparkles" size={13} color={theme.accentDark} />
+                <Text style={s.eyebrow}>STUDIO LẬP KẾ HOẠCH ĐÀ LẠT · AI CO-PILOT</Text>
+              </View>
+              <Text accessibilityRole="header" style={s.title}>
                 {step === 1
-                  ? 'Bước 1: Chuẩn bị & Điểm xuất phát'
+                  ? 'Bước 1: Chuẩn bị & Xuất phát'
                   : step === 2
                     ? 'Bước 2: Lưu trú & Điểm muốn đi'
-                    : 'Bước 3: Chỉnh sửa & Tối ưu Lịch trình'}
+                    : 'Bước 3: Chỉnh sửa & Tối ưu'}
               </Text>
             </View>
-            <Pressable onPress={resetAndClose} style={s.closeBtn}>
-              <Text style={s.closeText}>Đóng</Text>
+            <Pressable
+              onPress={resetAndClose}
+              accessibilityRole="button"
+              accessibilityLabel="Đóng Studio lập kế hoạch"
+              style={({ pressed }) => [s.closeBtn, pressed && { opacity: 0.78 }]}
+            >
+              <Ionicons name="close" size={18} color={theme.ink} />
             </Pressable>
           </View>
 
-          {/* 3-Step Visual Stepper */}
+          {/* 3-Step Stepper */}
           <View style={s.stepper}>
             {[
               { num: 1 as const, label: '1. Chuẩn bị' },
@@ -517,6 +547,7 @@ export function PlanBuilderModal({
                     passed && s.stepPillDone,
                   ]}
                 >
+                  {passed && <Ionicons name="checkmark" size={13} color={theme.pine} />}
                   <Text
                     style={[
                       s.stepText,
@@ -524,7 +555,6 @@ export function PlanBuilderModal({
                       passed && s.stepTextDone,
                     ]}
                   >
-                    {passed ? '✓ ' : ''}
                     {st.label}
                   </Text>
                 </Pressable>
@@ -533,35 +563,43 @@ export function PlanBuilderModal({
           </View>
 
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.body}>
-            {/* ==================== STEP 1: PREP & DYNAMIC ORIGIN ==================== */}
+            {/* ==================== STEP 1 ==================== */}
             {step === 1 && (
               <>
                 {profile?.ai_memory_summary ? (
                   <View style={s.memoryBox}>
-                    <Text style={s.memoryTitle}>🧠 Hồ sơ Tay lái đang áp dụng</Text>
+                    <View style={s.inlineTitleRow}>
+                      <Ionicons name="hardware-chip-outline" size={14} color={theme.pine} />
+                      <Text style={s.memoryTitle}>Hồ sơ Tay lái đang áp dụng</Text>
+                    </View>
                     <Text style={s.memorySub}>{profile.ai_memory_summary}</Text>
                   </View>
                 ) : null}
 
-                {/* Dynamic TP.HCM Origin Picker */}
+                {/* Dynamic Origin Picker */}
                 <View style={s.card}>
                   <View style={s.rowBetween}>
-                    <Text style={s.label}>📍 Điểm xuất phát của bạn (TP.HCM & lân cận)</Text>
+                    <View style={s.inlineTitleRow}>
+                      <Ionicons name="location-outline" size={16} color={theme.pine} />
+                      <Text style={s.label}>Điểm xuất phát (TP.HCM & lân cận)</Text>
+                    </View>
                     <Pressable
                       disabled={gpsBusy}
                       onPress={() => void handleDetectOriginGps()}
                       style={s.gpsBtn}
                     >
-                      <Text style={s.gpsBtnText}>
-                        {gpsBusy ? 'Đang định vị…' : '📡 Lấy GPS'}
-                      </Text>
+                      <Ionicons name="locate-outline" size={14} color={theme.info} />
+                      <Text style={s.gpsBtnText}>{gpsBusy ? 'Định vị…' : 'Lấy GPS'}</Text>
                     </Pressable>
                   </View>
 
                   <View style={s.originBanner}>
-                    <Text style={s.originChosenName}>✓ {origin.name}</Text>
+                    <View style={s.inlineTitleRow}>
+                      <Ionicons name="checkmark-circle" size={15} color={theme.pine} />
+                      <Text style={s.originChosenName}>{origin.name}</Text>
+                    </View>
                     {!!origin.exit_tip && (
-                      <Text style={s.originTip}>🛵 Lộ trình thoát cửa ngõ: {origin.exit_tip}</Text>
+                      <Text style={s.originTip}>Lộ trình thoát cửa ngõ: {origin.exit_tip}</Text>
                     )}
                   </View>
 
@@ -569,8 +607,8 @@ export function PlanBuilderModal({
                     <TextInput
                       value={originQuery}
                       onChangeText={setOriginQuery}
-                      placeholder="Tìm địa chỉ cụ thể (VD: ĐH Bách Khoa, Ngã tư Hàng Xanh…)"
-                      placeholderTextColor={highland.muted}
+                      placeholder="Tìm địa chỉ cụ thể (VD: ĐH Bách Khoa, Hàng Xanh…)"
+                      placeholderTextColor={theme.muted}
                       style={[s.input, { flex: 1 }]}
                       onSubmitEditing={() => void handleSearchOrigin()}
                     />
@@ -603,7 +641,7 @@ export function PlanBuilderModal({
                           style={s.geoItem}
                         >
                           <Text style={s.geoTitle} numberOfLines={1}>
-                            📍 {r.name}
+                            {r.name}
                           </Text>
                           <Text style={s.geoAddr} numberOfLines={1}>
                             {r.address}
@@ -632,9 +670,12 @@ export function PlanBuilderModal({
                   </View>
                 </View>
 
-                {/* Duration, Date & Departure Time */}
+                {/* Duration, Date & Time */}
                 <View style={s.card}>
-                  <Text style={s.label}>🗓️ Thời gian & Giờ xuất phát</Text>
+                  <View style={s.inlineTitleRow}>
+                    <Ionicons name="calendar-outline" size={16} color={theme.pine} />
+                    <Text style={s.label}>Thời gian & Giờ xuất phát</Text>
+                  </View>
                   <View style={s.row}>
                     {[2, 3, 4, 5].map(n => (
                       <Pressable
@@ -675,7 +716,7 @@ export function PlanBuilderModal({
                     value={departureDate}
                     onChangeText={setDepartureDate}
                     placeholder="YYYY-MM-DD"
-                    placeholderTextColor={highland.muted}
+                    placeholderTextColor={theme.muted}
                     style={s.input}
                   />
 
@@ -695,10 +736,13 @@ export function PlanBuilderModal({
                   </View>
                 </View>
 
-                {/* Explicit Numeric VND Budget */}
+                {/* Explicit VND Budget */}
                 <View style={s.card}>
                   <View style={s.rowBetween}>
-                    <Text style={s.label}>💰 Tổng ngân sách chuyến đi (VNĐ cụ thể)</Text>
+                    <View style={s.inlineTitleRow}>
+                      <Ionicons name="wallet-outline" size={16} color={theme.pine} />
+                      <Text style={s.label}>Tổng ngân sách chuyến đi (VNĐ)</Text>
+                    </View>
                     <Text style={s.budgetHighlight}>{formatVnd(budgetVnd)}</Text>
                   </View>
                   <TextInput
@@ -706,7 +750,7 @@ export function PlanBuilderModal({
                     onChangeText={v => setBudgetInput(v.replace(/[^0-9]/g, ''))}
                     keyboardType="numeric"
                     placeholder="Nhập tổng tiền VNĐ (VD: 2500000)"
-                    placeholderTextColor={highland.muted}
+                    placeholderTextColor={theme.muted}
                     style={s.input}
                   />
                   <View style={s.row}>
@@ -726,8 +770,8 @@ export function PlanBuilderModal({
                     })}
                   </View>
                   <Text style={s.budgetHint}>
-                    📊 Phân bổ hợp lý cho {daysCount}N{nights}Đ: Phòng ≤{' '}
-                    <Text style={{ fontWeight: '800', color: highland.pine }}>
+                    Phân bổ gợi ý cho {daysCount}N{nights}Đ: Phòng ≤{' '}
+                    <Text style={{ fontWeight: '800', color: theme.pine }}>
                       {formatVnd(suggestedNightlyCap)}/đêm
                     </Text>{' '}
                     · Xăng xe máy ~{formatVnd(210000)} · Ăn uống & Cafe còn ~
@@ -735,29 +779,47 @@ export function PlanBuilderModal({
                   </Text>
                 </View>
 
-                {/* Da Lat Specific Pace, Cloud Hunting & Guidebook Presets */}
+                {/* Pace, Cloud Hunting & Presets */}
                 <View style={s.card}>
-                  <Text style={s.label}>🌲 Nhịp độ & Phong cách khám phá Đà Lạt</Text>
+                  <View style={s.inlineTitleRow}>
+                    <Ionicons name="leaf-outline" size={16} color={theme.pine} />
+                    <Text style={s.label}>Nhịp độ & Phong cách khám phá Đà Lạt</Text>
+                  </View>
                   <View style={s.row}>
-                    {PACE_OPTIONS.map(p => (
-                      <Pressable
-                        key={p.id}
-                        onPress={() => setTripPace(p.id)}
-                        style={[s.chip, tripPace === p.id && s.chipActive]}
-                      >
-                        <Text style={[s.chipText, tripPace === p.id && s.chipTextActive]}>
-                          {p.label} ({p.desc})
-                        </Text>
-                      </Pressable>
-                    ))}
+                    {PACE_OPTIONS.map(p => {
+                      const active = tripPace === p.id;
+                      return (
+                        <Pressable
+                          key={p.id}
+                          onPress={() => setTripPace(p.id)}
+                          style={[s.chip, active && s.chipActive]}
+                        >
+                          <Ionicons
+                            name={p.icon}
+                            size={14}
+                            color={active ? theme.onPine : theme.muted}
+                          />
+                          <Text style={[s.chipText, active && s.chipTextActive]}>
+                            {p.label} ({p.desc})
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
                   </View>
 
                   <Pressable
                     onPress={() => setHuntClouds(v => !v)}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: huntClouds }}
                     style={[s.toggleRow, huntClouds && s.toggleRowActive]}
                   >
-                    <Text style={[s.toggleText, huntClouds && { color: highland.pine }]}>
-                      {huntClouds ? '☑' : '☐'} ☁️ Lịch trình Săn mây sáng sớm (khởi hành 05:15 tại Đà Lạt)
+                    <Ionicons
+                      name={huntClouds ? 'checkbox' : 'square-outline'}
+                      size={20}
+                      color={huntClouds ? theme.pine : theme.muted}
+                    />
+                    <Text style={[s.toggleText, huntClouds && { color: theme.pine }]}>
+                      Lịch trình Săn mây sáng sớm (khởi hành 05:15 tại Đà Lạt)
                     </Text>
                   </Pressable>
 
@@ -771,6 +833,11 @@ export function PlanBuilderModal({
                           onPress={() => toggleInterest(item.id)}
                           style={[s.chip, active && s.chipActive]}
                         >
+                          <Ionicons
+                            name={item.icon}
+                            size={14}
+                            color={active ? theme.onPine : theme.muted}
+                          />
                           <Text style={[s.chipText, active && s.chipTextActive]}>{item.label}</Text>
                         </Pressable>
                       );
@@ -795,15 +862,15 @@ export function PlanBuilderModal({
                   {guidePresets.length > 0 && (
                     <>
                       <Text style={[s.label, { marginTop: 6 }]}>
-                        🧭 Chưa biết đi đâu? Chọn nhanh Cẩm nang Đà Lạt mẫu:
+                        Chưa biết đi đâu? Chọn nhanh Cẩm nang Đà Lạt mẫu:
                       </Text>
                       <Pressable
                         onPress={() => applyGuidePreset(null)}
                         style={[s.presetCard, guidePresetId === null && s.presetCardActive]}
                       >
-                        <Text style={s.presetTitle}>✨ Tự thiết kế tự do theo ý tôi</Text>
+                        <Text style={s.presetTitle}>Tự thiết kế tự do theo ý tôi</Text>
                         <Text style={s.presetDesc}>
-                          Bạn tự chọn Homestay & các điểm muốn đi ở Bước 2 hoặc để AI đề xuất mới hoàn toàn.
+                          Bạn tự chọn Homestay & các điểm muốn đi ở Bước 2 hoặc để AI đề xuất mới.
                         </Text>
                       </Pressable>
                       {guidePresets.map(pr => (
@@ -820,59 +887,70 @@ export function PlanBuilderModal({
                   )}
                 </View>
 
-                {/* Collapsible Da Lat Motorbike Prep Tips */}
+                {/* Collapsible Prep Tips */}
                 {prepTips.length > 0 && (
                   <View style={s.card}>
-                    <Pressable
-                      onPress={() => setShowPrepTips(v => !v)}
-                      style={s.rowBetween}
-                    >
-                      <Text style={s.label}>📘 Cẩm nang chuẩn bị đi xe máy Đà Lạt ({prepTips.length} lưu ý)</Text>
-                      <Text style={{ color: highland.pine, fontWeight: '800', fontSize: 12 }}>
-                        {showPrepTips ? 'Thu gọn ▲' : 'Xem ngay ▼'}
-                      </Text>
+                    <Pressable onPress={() => setShowPrepTips(v => !v)} style={s.rowBetween}>
+                      <View style={s.inlineTitleRow}>
+                        <Ionicons name="book-outline" size={16} color={theme.pine} />
+                        <Text style={s.label}>
+                          Cẩm nang đi xe máy Đà Lạt ({prepTips.length} lưu ý)
+                        </Text>
+                      </View>
+                      <Ionicons
+                        name={showPrepTips ? 'chevron-up' : 'chevron-down'}
+                        size={18}
+                        color={theme.pine}
+                      />
                     </Pressable>
                     {showPrepTips &&
                       prepTips.map((tip, idx) => (
                         <View key={idx} style={s.tipItem}>
-                          <Text style={s.tipTitle}>
-                            {tip.icon} {tip.title}
-                          </Text>
+                          <Text style={s.tipTitle}>{tip.title}</Text>
                           <Text style={s.tipDetail}>{tip.detail}</Text>
                         </View>
                       ))}
                   </View>
                 )}
 
-                {!!error && <Text style={s.error}>{error}</Text>}
+                {!!error && (
+                  <View accessibilityRole="alert" style={s.errorBox}>
+                    <Ionicons name="alert-circle-outline" size={18} color={theme.danger} />
+                    <Text style={s.errorText}>{error}</Text>
+                  </View>
+                )}
 
-                <Pressable
+                <ActionButton
+                  label="Tiếp tục: Chọn Lưu trú & Điểm muốn đi"
+                  icon="arrow-forward"
+                  variant="primary"
                   onPress={() => {
                     setError('');
                     setStep(2);
                   }}
-                  style={({ pressed }) => [s.primaryBtn, pressed && { opacity: 0.85 }]}
-                >
-                  <Text style={s.primaryBtnText}>Tiếp tục: Chọn Lưu trú & Điểm muốn đi →</Text>
-                </Pressable>
+                />
               </>
             )}
 
-            {/* ==================== STEP 2: VERIFIED STAY & MUST-VISIT ==================== */}
+            {/* ==================== STEP 2 ==================== */}
             {step === 2 && (
               <>
                 <View style={s.card}>
-                  <Text style={s.label}>🏡 Chọn nơi lưu trú tại Đà Lạt ({nights} đêm)</Text>
+                  <View style={s.inlineTitleRow}>
+                    <Ionicons name="home-outline" size={16} color={theme.pine} />
+                    <Text style={s.label}>Chọn nơi lưu trú tại Đà Lạt ({nights} đêm)</Text>
+                  </View>
                   <Text style={s.subLabel}>
-                    Dữ liệu 100% có thật kèm link Google Maps / Website / Fanpage để bạn tự kiểm chứng giá & phòng trước khi đặt.
+                    Dữ liệu 100% có thật kèm link Google Maps / Website / Fanpage để bạn tự kiểm
+                    chứng giá & phòng trước khi đặt.
                   </Text>
 
                   <View style={s.row}>
                     {(
                       [
-                        { id: 'CATALOG', label: `🏡 Danh sách thực (${staysCatalog.length})` },
-                        { id: 'CUSTOM', label: '✍️ Tự nhập chỗ đã đặt' },
-                        { id: 'AUTO', label: '✨ AI chọn giúp' },
+                        { id: 'CATALOG', label: `Danh sách thực (${staysCatalog.length})` },
+                        { id: 'CUSTOM', label: 'Tự nhập chỗ đã đặt' },
+                        { id: 'AUTO', label: 'AI chọn giúp' },
                       ] as const
                     ).map(tab => (
                       <Pressable
@@ -890,7 +968,9 @@ export function PlanBuilderModal({
                   {stayMode === 'AUTO' && (
                     <View style={s.infoBox}>
                       <Text style={s.infoBoxText}>
-                        ✨ AI sẽ chọn nơi lưu trú thực tế tại Đà Lạt có giá ≤ {formatVnd(suggestedNightlyCap)}/đêm, phù hợp tay lái của bạn và gần các điểm tham quan. Bạn vẫn có thể đổi lại ở Bước 3!
+                        AI sẽ chọn nơi lưu trú thực tế tại Đà Lạt có giá ≤{' '}
+                        {formatVnd(suggestedNightlyCap)}/đêm, phù hợp tay lái của bạn và gần các
+                        điểm tham quan. Bạn vẫn có thể đổi lại ở Bước 3.
                       </Text>
                     </View>
                   )}
@@ -901,7 +981,7 @@ export function PlanBuilderModal({
                         value={customStayName}
                         onChangeText={setCustomStayName}
                         placeholder="Tên homestay / khách sạn bạn đã đặt (VD: Nhà Của Gió)"
-                        placeholderTextColor={highland.muted}
+                        placeholderTextColor={theme.muted}
                         style={s.input}
                       />
                       <View style={s.searchRow}>
@@ -909,7 +989,7 @@ export function PlanBuilderModal({
                           value={customStayAddr}
                           onChangeText={setCustomStayAddr}
                           placeholder="Địa chỉ tại Đà Lạt để định vị bản đồ…"
-                          placeholderTextColor={highland.muted}
+                          placeholderTextColor={theme.muted}
                           style={[s.input, { flex: 1 }]}
                           onSubmitEditing={() => void handleSearchCustomStay()}
                         />
@@ -934,7 +1014,7 @@ export function PlanBuilderModal({
                               }}
                               style={s.geoItem}
                             >
-                              <Text style={s.geoTitle}>📍 {r.name}</Text>
+                              <Text style={s.geoTitle}>{r.name}</Text>
                               <Text style={s.geoAddr} numberOfLines={1}>
                                 {r.address}
                               </Text>
@@ -947,11 +1027,12 @@ export function PlanBuilderModal({
                         onChangeText={v => setCustomStayPrice(v.replace(/[^0-9]/g, ''))}
                         keyboardType="numeric"
                         placeholder="Giá phòng mỗi đêm (VNĐ, VD: 550000)"
-                        placeholderTextColor={highland.muted}
+                        placeholderTextColor={theme.muted}
                         style={s.input}
                       />
                       <Text style={s.subLabel}>
-                        Tọa độ neo bản đồ: {customStayCoords.lat.toFixed(4)}, {customStayCoords.lng.toFixed(4)}
+                        Tọa độ neo bản đồ: {customStayCoords.lat.toFixed(4)},{' '}
+                        {customStayCoords.lng.toFixed(4)}
                       </Text>
                     </View>
                   )}
@@ -962,13 +1043,13 @@ export function PlanBuilderModal({
                         value={staySearch}
                         onChangeText={setStaySearch}
                         placeholder="Tìm theo tên hoặc khu vực (VD: Hồ Xuân Hương, Hostel, Colline…)"
-                        placeholderTextColor={highland.muted}
+                        placeholderTextColor={theme.muted}
                         style={s.input}
                       />
                       {filteredStays.slice(0, 16).map(st => {
                         const selected = chosenStayId === st.place_id;
                         const fitsBudget = st.price_min_vnd <= suggestedNightlyCap;
-                        const diff = DIFFICULTY_META[st.road_difficulty] ?? DIFFICULTY_META.EASY;
+                        const diff = diffMap[st.road_difficulty] ?? diffMap.EASY;
                         return (
                           <View
                             key={st.place_id}
@@ -978,22 +1059,24 @@ export function PlanBuilderModal({
                               <Text style={s.stayName} numberOfLines={1}>
                                 {st.name}
                               </Text>
-                              <Text style={s.stayRating}>★ {st.rating.toFixed(1)}</Text>
+                              <View style={s.ratingRow}>
+                                <Ionicons name="star" size={12} color={theme.accentDark} />
+                                <Text style={s.stayRating}>{st.rating.toFixed(1)}</Text>
+                              </View>
                             </View>
                             <Text style={s.stayAddr} numberOfLines={2}>
-                              📍 {st.address}
+                              {st.address}
                               {st.dist_to_center_km ? ` · Cách Chợ ĐL ~${st.dist_to_center_km}km` : ''}
                             </Text>
                             <View style={s.row}>
-                              <View style={[s.badge, { backgroundColor: fitsBudget ? highland.successSoft : highland.warningSoft }]}>
-                                <Text style={[s.badgeText, { color: fitsBudget ? highland.success : highland.warning }]}>
-                                  {formatPriceRange(st.price_min_vnd, st.price_max_vnd)}/đêm{' '}
-                                  {fitsBudget ? '✓ Vừa ngân sách' : '⚠️ Hơi cao'}
-                                </Text>
-                              </View>
-                              <View style={[s.badge, { backgroundColor: diff.bg }]}>
-                                <Text style={[s.badgeText, { color: diff.color }]}>{diff.label}</Text>
-                              </View>
+                              <BadgePill
+                                label={`${formatPriceRange(st.price_min_vnd, st.price_max_vnd)}/đêm ${
+                                  fitsBudget ? '· Vừa ngân sách' : '· Hơi cao'
+                                }`}
+                                color={fitsBudget ? theme.success : theme.warning}
+                                bg={fitsBudget ? theme.successSoft : theme.warningSoft}
+                              />
+                              <BadgePill label={diff.label} color={diff.color} bg={diff.bg} />
                             </View>
                             <View style={s.linkActions}>
                               {!!st.google_maps_url && (
@@ -1001,7 +1084,8 @@ export function PlanBuilderModal({
                                   onPress={() => void Linking.openURL(st.google_maps_url!)}
                                   style={s.linkChip}
                                 >
-                                  <Text style={s.linkChipText}>🗺️ Maps</Text>
+                                  <Ionicons name="map-outline" size={13} color={theme.ink} />
+                                  <Text style={s.linkChipText}>Maps</Text>
                                 </Pressable>
                               )}
                               {!!st.website_url && (
@@ -1009,7 +1093,8 @@ export function PlanBuilderModal({
                                   onPress={() => void Linking.openURL(st.website_url!)}
                                   style={s.linkChip}
                                 >
-                                  <Text style={s.linkChipText}>🌐 Website</Text>
+                                  <Ionicons name="globe-outline" size={13} color={theme.ink} />
+                                  <Text style={s.linkChipText}>Web</Text>
                                 </Pressable>
                               )}
                               {!!st.fanpage_url && (
@@ -1017,15 +1102,18 @@ export function PlanBuilderModal({
                                   onPress={() => void Linking.openURL(st.fanpage_url!)}
                                   style={s.linkChip}
                                 >
-                                  <Text style={s.linkChipText}>📘 Fanpage</Text>
+                                  <Ionicons name="logo-facebook" size={13} color={theme.ink} />
+                                  <Text style={s.linkChipText}>Page</Text>
                                 </Pressable>
                               )}
                               <Pressable
                                 onPress={() => setChosenStayId(selected ? null : st.place_id)}
                                 style={[s.selectStayBtn, selected && s.selectStayBtnActive]}
                               >
-                                <Text style={[s.selectStayText, selected && { color: '#FFF' }]}>
-                                  {selected ? '✓ Đã chọn' : 'Chọn nơi này'}
+                                <Text
+                                  style={[s.selectStayText, selected && { color: theme.onPine }]}
+                                >
+                                  {selected ? 'Đã chọn' : 'Chọn nơi này'}
                                 </Text>
                               </Pressable>
                             </View>
@@ -1036,20 +1124,24 @@ export function PlanBuilderModal({
                   )}
                 </View>
 
-                {/* Section B: Must-Visit Spots Picker */}
+                {/* Must-Visit Picker */}
                 <View style={s.card}>
                   <View style={s.rowBetween}>
-                    <Text style={s.label}>📍 Các điểm bạn MUỐN ghé ({mustVisitIds.length}/10)</Text>
+                    <View style={s.inlineTitleRow}>
+                      <Ionicons name="pin-outline" size={16} color={theme.pine} />
+                      <Text style={s.label}>Các điểm MUỐN ghé ({mustVisitIds.length}/10)</Text>
+                    </View>
                     {mustVisitIds.length > 0 && (
-                      <Pressable onPress={() => setMustVisitIds([])}>
-                        <Text style={{ fontSize: 12, color: highland.danger, fontWeight: '700' }}>
+                      <Pressable onPress={() => setMustVisitIds([])} hitSlop={8}>
+                        <Text style={{ fontSize: 12, color: theme.danger, fontWeight: '700' }}>
                           Bỏ chọn hết
                         </Text>
                       </Pressable>
                     )}
                   </View>
                   <Text style={s.subLabel}>
-                    Chọn trước các quán cafe, món ngon, điểm tham quan yêu thích (hoặc bỏ trống để AI tự gợi ý theo cẩm nang).
+                    Chọn trước quán cafe, món ngon, điểm tham quan yêu thích (hoặc bỏ trống để AI tự
+                    gợi ý theo cẩm nang).
                   </Text>
 
                   {mustVisitIds.length > 0 && (
@@ -1063,7 +1155,8 @@ export function PlanBuilderModal({
                             onPress={() => toggleMustVisit(pid)}
                             style={s.selectedTag}
                           >
-                            <Text style={s.selectedTagText}>{found.name} ✕</Text>
+                            <Text style={s.selectedTagText}>{found.name}</Text>
+                            <Ionicons name="close" size={13} color={theme.onPine} />
                           </Pressable>
                         );
                       })}
@@ -1074,9 +1167,9 @@ export function PlanBuilderModal({
                     {(
                       [
                         { id: 'ALL', label: 'Tất cả' },
-                        { id: 'COFFEE', label: '☕ Cafe' },
-                        { id: 'FOOD', label: '🍲 Ẩm thực' },
-                        { id: 'SIGHTSEEING', label: '🌲 Tham quan' },
+                        { id: 'COFFEE', label: 'Cafe' },
+                        { id: 'FOOD', label: 'Ẩm thực' },
+                        { id: 'SIGHTSEEING', label: 'Tham quan' },
                       ] as const
                     ).map(c => (
                       <Pressable
@@ -1095,14 +1188,14 @@ export function PlanBuilderModal({
                     value={spotSearch}
                     onChangeText={setSpotSearch}
                     placeholder="Tìm quán cafe, quán ăn, điểm check-in Đà Lạt…"
-                    placeholderTextColor={highland.muted}
+                    placeholderTextColor={theme.muted}
                     style={s.input}
                   />
 
                   <View style={{ gap: 6 }}>
                     {filteredSpots.slice(0, 15).map(sp => {
                       const picked = mustVisitIds.includes(sp.place_id);
-                      const diff = DIFFICULTY_META[sp.road_difficulty] ?? DIFFICULTY_META.EASY;
+                      const diff = diffMap[sp.road_difficulty] ?? diffMap.EASY;
                       return (
                         <View key={sp.place_id} style={[s.spotRow, picked && s.spotRowPicked]}>
                           <View style={{ flex: 1, gap: 2 }}>
@@ -1116,17 +1209,18 @@ export function PlanBuilderModal({
                           {!!sp.google_maps_url && (
                             <Pressable
                               onPress={() => void Linking.openURL(sp.google_maps_url!)}
+                              accessibilityLabel={`Xem ${sp.name} trên bản đồ`}
                               style={s.miniMapBtn}
                             >
-                              <Text style={{ fontSize: 13 }}>🗺️</Text>
+                              <Ionicons name="map-outline" size={15} color={theme.ink} />
                             </Pressable>
                           )}
                           <Pressable
                             onPress={() => toggleMustVisit(sp.place_id)}
                             style={[s.miniAddBtn, picked && s.miniAddBtnActive]}
                           >
-                            <Text style={[s.miniAddText, picked && { color: '#FFF' }]}>
-                              {picked ? '✓ Đã chọn' : '+ Chọn'}
+                            <Text style={[s.miniAddText, picked && { color: theme.onPine }]}>
+                              {picked ? 'Đã chọn' : '+ Chọn'}
                             </Text>
                           </Pressable>
                         </View>
@@ -1135,29 +1229,34 @@ export function PlanBuilderModal({
                   </View>
                 </View>
 
-                {!!error && <Text style={s.error}>{error}</Text>}
+                {!!error && (
+                  <View accessibilityRole="alert" style={s.errorBox}>
+                    <Ionicons name="alert-circle-outline" size={18} color={theme.danger} />
+                    <Text style={s.errorText}>{error}</Text>
+                  </View>
+                )}
 
-                <Pressable
-                  disabled={busy}
+                <ActionButton
+                  label={
+                    busy
+                      ? 'Đang tính tuyến đường & gom cụm địa điểm…'
+                      : 'Tạo bản nháp & Mở Studio chỉnh sửa'
+                  }
+                  icon="sparkles-outline"
+                  variant="primary"
+                  loading={busy}
                   onPress={() => void handleGenerateDraft()}
-                  style={({ pressed }) => [s.primaryBtn, pressed && { opacity: 0.85 }]}
-                >
-                  {busy ? (
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                      <ActivityIndicator color="#FFF" />
-                      <Text style={s.primaryBtnText}>Đang tính tuyến đường & gom cụm địa điểm…</Text>
-                    </View>
-                  ) : (
-                    <Text style={s.primaryBtnText}>✨ Tạo bản nháp & Mở Studio chỉnh sửa</Text>
-                  )}
-                </Pressable>
-                <Pressable onPress={() => setStep(1)} style={s.secondaryBtn}>
-                  <Text style={s.secondaryBtnText}>← Quay lại Bước 1 (Xuất phát & Ngân sách)</Text>
-                </Pressable>
+                />
+                <ActionButton
+                  label="Quay lại Bước 1 (Xuất phát & Ngân sách)"
+                  icon="arrow-back"
+                  variant="secondary"
+                  onPress={() => setStep(1)}
+                />
               </>
             )}
 
-            {/* ==================== STEP 3: INTERACTIVE DRAFT STUDIO ==================== */}
+            {/* ==================== STEP 3 ==================== */}
             {step === 3 && draft && (
               <>
                 <View style={s.draftHero}>
@@ -1165,27 +1264,39 @@ export function PlanBuilderModal({
                   <Text style={s.draftSummary}>{draft.metadata?.ai_summary}</Text>
                   <View style={s.statsRow}>
                     <View style={s.statPill}>
+                      <Ionicons name="location-outline" size={12} color={theme.heroInk} />
                       <Text style={s.statVal}>
-                        📍 {draft.metadata?.origin?.name?.split('·')[0].trim() || 'TP.HCM'}
+                        {draft.metadata?.origin?.name?.split('·')[0].trim() || 'TP.HCM'}
                       </Text>
                     </View>
                     <View style={s.statPill}>
-                      <Text style={s.statVal}>🏡 {draft.metadata?.stay_place_name}</Text>
+                      <Ionicons name="home-outline" size={12} color={theme.heroInk} />
+                      <Text style={s.statVal}>{draft.metadata?.stay_place_name}</Text>
                     </View>
                     <View style={s.statPill}>
-                      <Text style={s.statVal}>
-                        🛵 ~{budgetInfo?.total_distance_km ?? 620} km
-                      </Text>
+                      <Ionicons name="speedometer-outline" size={12} color={theme.heroInk} />
+                      <Text style={s.statVal}>~{budgetInfo?.total_distance_km ?? 620} km</Text>
                     </View>
                   </View>
                 </View>
 
-                {/* Live Numeric VND Budget Meter */}
+                {/* Live Budget Meter */}
                 <View style={s.card}>
                   <View style={s.rowBetween}>
-                    <Text style={s.label}>💰 Kiểm soát ngân sách thực tế</Text>
-                    <Text style={{ fontSize: 14, fontWeight: '800', color: budgetColor }}>
-                      {formatVnd(budgetInfo?.total_vnd)} / {formatVnd(budgetInfo?.budget_vnd || budgetVnd)}
+                    <View style={s.inlineTitleRow}>
+                      <Ionicons name="wallet-outline" size={16} color={theme.pine} />
+                      <Text style={s.label}>Kiểm soát ngân sách thực tế</Text>
+                    </View>
+                    <Text
+                      style={{
+                        fontSize: 14,
+                        fontWeight: '800',
+                        color: budgetColor,
+                        fontVariant: ['tabular-nums'],
+                      }}
+                    >
+                      {formatVnd(budgetInfo?.total_vnd)} /{' '}
+                      {formatVnd(budgetInfo?.budget_vnd || budgetVnd)}
                     </Text>
                   </View>
                   <View style={s.meterTrack}>
@@ -1197,54 +1308,59 @@ export function PlanBuilderModal({
                     />
                   </View>
                   <View style={s.row}>
-                    <Text style={s.budgetChip}>🏡 Phòng: {formatVnd(budgetInfo?.stay_vnd)}</Text>
-                    <Text style={s.budgetChip}>⛽ Xăng: {formatVnd(budgetInfo?.fuel_vnd)}</Text>
-                    <Text style={s.budgetChip}>🍲 Ăn: {formatVnd(budgetInfo?.food_vnd)}</Text>
+                    <Text style={s.budgetChip}>Phòng: {formatVnd(budgetInfo?.stay_vnd)}</Text>
+                    <Text style={s.budgetChip}>Xăng: {formatVnd(budgetInfo?.fuel_vnd)}</Text>
+                    <Text style={s.budgetChip}>Ăn: {formatVnd(budgetInfo?.food_vnd)}</Text>
                     <Text style={s.budgetChip}>
-                      ☕ Cafe/Vé: {formatVnd(budgetInfo?.tickets_coffee_vnd)}
+                      Cafe/Vé: {formatVnd(budgetInfo?.tickets_coffee_vnd)}
                     </Text>
                   </View>
                 </View>
 
-                {/* Smart Constraint Warnings + 1-Tap Auto-Optimize */}
+                {/* Warnings + 1-Tap Auto-Optimize */}
                 {warnings.length > 0 && (
                   <View style={s.warningCard}>
-                    <Text style={s.warningHead}>
-                      ⚠️ Phát hiện {warnings.length} điểm cần lưu ý trong lịch trình
-                    </Text>
+                    <View style={s.inlineTitleRow}>
+                      <Ionicons name="warning-outline" size={16} color={theme.warning} />
+                      <Text style={s.warningHead}>
+                        Phát hiện {warnings.length} điểm cần lưu ý trong lịch trình
+                      </Text>
+                    </View>
                     {warnings.map((w, idx) => (
                       <View key={`${w.code}-${idx}`} style={s.warningItem}>
                         <Text style={s.warningTitle}>• {w.title}</Text>
                         <Text style={s.warningDetail}>{w.detail}</Text>
                       </View>
                     ))}
-                    <Pressable
-                      disabled={editBusy}
-                      onPress={() => void handleEditMutation({ action: 'AUTO_OPTIMIZE' })}
-                      style={s.autoFixBtn}
-                    >
-                      <Text style={s.autoFixText}>
-                        {editBusy
+                    <ActionButton
+                      label={
+                        editBusy
                           ? 'Đang tối ưu lộ trình…'
-                          : '⚡ Tự động tối ưu đường gần nhất & cắt điểm lệch tuyến'}
-                      </Text>
-                    </Pressable>
+                          : 'Tự động tối ưu đường gần nhất'
+                      }
+                      icon="flash-outline"
+                      variant="accent"
+                      loading={editBusy}
+                      onPress={() => void handleEditMutation({ action: 'AUTO_OPTIMIZE' })}
+                    />
                   </View>
                 )}
 
                 {!!changeNotice && (
                   <View style={s.noticeBanner}>
-                    <Text style={s.noticeText}>✓ {changeNotice}</Text>
+                    <Ionicons name="checkmark-circle" size={16} color={theme.success} />
+                    <Text style={s.noticeText}>{changeNotice}</Text>
                   </View>
                 )}
 
                 {draft.weather?.summary && (
                   <View style={s.weatherStrip}>
-                    <Text style={s.weatherText}>🌦️ {draft.weather.summary}</Text>
+                    <Ionicons name="partly-sunny-outline" size={16} color={theme.info} />
+                    <Text style={s.weatherText}>{draft.weather.summary}</Text>
                   </View>
                 )}
 
-                {/* Day-by-Day Interactive Cards */}
+                {/* Day-by-Day Cards */}
                 {draft.itinerary?.days.map(day => {
                   const isReturnDay = day.day_number === (draft.itinerary?.days.length ?? 0);
                   return (
@@ -1254,7 +1370,7 @@ export function PlanBuilderModal({
                           Ngày {day.day_number} ({day.date})
                         </Text>
                         <Text style={s.dayMetric}>
-                          🛵 {day.distance_km ?? 0}km · ~{day.travel_minutes ?? 0}p
+                          {day.distance_km ?? 0}km · ~{day.travel_minutes ?? 0}p
                         </Text>
                       </View>
                       <Text style={s.dayTheme}>{day.theme}</Text>
@@ -1264,8 +1380,9 @@ export function PlanBuilderModal({
                           onPress={() => void Linking.openURL(day.google_maps_dir_url!)}
                           style={s.gmapsBtn}
                         >
+                          <Ionicons name="navigate-outline" size={14} color={theme.info} />
                           <Text style={s.gmapsBtnText}>
-                            🧭 Xem tuyến đường xe máy Ngày {day.day_number} trên Google Maps
+                            Xem tuyến xe máy Ngày {day.day_number} trên Google Maps
                           </Text>
                         </Pressable>
                       )}
@@ -1279,14 +1396,22 @@ export function PlanBuilderModal({
                               <View style={s.actRow}>
                                 <Text style={s.actTime}>{a.start_time}</Text>
                                 <View style={{ flex: 1, gap: 2 }}>
-                                  <Text style={s.actName} numberOfLines={2}>
-                                    {a.type === 'REST' ? '⏸️ ' : '📍 '}
-                                    {a.name}
-                                  </Text>
+                                  <View style={s.inlineTitleRow}>
+                                    <Ionicons
+                                      name={a.type === 'REST' ? 'cafe-outline' : 'location-outline'}
+                                      size={14}
+                                      color={a.type === 'REST' ? theme.warning : theme.pine}
+                                    />
+                                    <Text style={s.actName} numberOfLines={2}>
+                                      {a.name}
+                                    </Text>
+                                  </View>
                                   {a.place && (
                                     <Text style={s.actSub}>
                                       {formatPriceRange(a.place.price_min_vnd, a.place.price_max_vnd)}
-                                      {a.place.road_difficulty === 'STEEP_PASS' ? ' · ⚠️ Đường dốc' : ''}
+                                      {a.place.road_difficulty === 'STEEP_PASS'
+                                        ? ' · Đường dốc gắt'
+                                        : ''}
                                     </Text>
                                   )}
                                 </View>
@@ -1299,7 +1424,8 @@ export function PlanBuilderModal({
                                       onPress={() => void Linking.openURL(a.place!.google_maps_url!)}
                                       style={s.actEditBtn}
                                     >
-                                      <Text style={s.actEditText}>🗺️ Maps</Text>
+                                      <Ionicons name="map-outline" size={13} color={theme.ink} />
+                                      <Text style={s.actEditText}>Maps</Text>
                                     </Pressable>
                                   )}
                                   <Pressable
@@ -1309,7 +1435,8 @@ export function PlanBuilderModal({
                                     }
                                     style={s.actEditBtn}
                                   >
-                                    <Text style={s.actEditText}>🔄 Đổi điểm</Text>
+                                    <Ionicons name="swap-horizontal-outline" size={13} color={theme.ink} />
+                                    <Text style={s.actEditText}>Đổi điểm</Text>
                                   </Pressable>
                                   <Pressable
                                     disabled={editBusy}
@@ -1320,9 +1447,16 @@ export function PlanBuilderModal({
                                         activity_id: a.activity_id,
                                       })
                                     }
-                                    style={[s.actEditBtn, { borderColor: '#F2C6C6', backgroundColor: highland.dangerSoft }]}
+                                    style={[
+                                      s.actEditBtn,
+                                      {
+                                        borderColor: theme.dangerBorder,
+                                        backgroundColor: theme.dangerSoft,
+                                      },
+                                    ]}
                                   >
-                                    <Text style={[s.actEditText, { color: highland.danger }]}>🗑️ Bỏ</Text>
+                                    <Ionicons name="trash-outline" size={13} color={theme.danger} />
+                                    <Text style={[s.actEditText, { color: theme.danger }]}>Bỏ</Text>
                                   </Pressable>
                                 </View>
                               )}
@@ -1340,15 +1474,19 @@ export function PlanBuilderModal({
                           }}
                           style={s.addDayBtn}
                         >
+                          <Ionicons
+                            name={addDayNumber === day.day_number ? 'chevron-up' : 'add-circle-outline'}
+                            size={15}
+                            color={theme.pine}
+                          />
                           <Text style={s.addDayBtnText}>
                             {addDayNumber === day.day_number
-                              ? '▲ Đóng bảng thêm điểm'
-                              : `➕ Thêm điểm tham quan / ăn uống vào Ngày ${day.day_number}`}
+                              ? 'Đóng bảng thêm điểm'
+                              : `Thêm điểm vào Ngày ${day.day_number}`}
                           </Text>
                         </Pressable>
                       )}
 
-                      {/* Inline Add Place Drawer for this Day */}
                       {addDayNumber === day.day_number && (
                         <View style={s.inlineDrawer}>
                           <View style={s.row}>
@@ -1357,15 +1495,17 @@ export function PlanBuilderModal({
                               style={[s.chip, addTab === 'CATALOG' && s.chipActive]}
                             >
                               <Text style={[s.chipText, addTab === 'CATALOG' && s.chipTextActive]}>
-                                📚 Danh mục Đà Lạt
+                                Danh mục Đà Lạt
                               </Text>
                             </Pressable>
                             <Pressable
                               onPress={() => setAddTab('SEARCH_REAL')}
                               style={[s.chip, addTab === 'SEARCH_REAL' && s.chipActive]}
                             >
-                              <Text style={[s.chipText, addTab === 'SEARCH_REAL' && s.chipTextActive]}>
-                                🔎 Tìm địa chỉ thật (OSM)
+                              <Text
+                                style={[s.chipText, addTab === 'SEARCH_REAL' && s.chipTextActive]}
+                              >
+                                Tìm địa chỉ thật (OSM)
                               </Text>
                             </Pressable>
                           </View>
@@ -1379,7 +1519,7 @@ export function PlanBuilderModal({
                                   ? 'Lọc quán cafe, món ăn, điểm check-in…'
                                   : 'Nhập tên địa điểm thật ở Đà Lạt (VD: Đồi Đa Phú)…'
                               }
-                              placeholderTextColor={highland.muted}
+                              placeholderTextColor={theme.muted}
                               style={[s.input, { flex: 1 }]}
                               onSubmitEditing={() =>
                                 addTab === 'SEARCH_REAL' && void handleSearchAddRealPlace()
@@ -1414,7 +1554,8 @@ export function PlanBuilderModal({
                                   <View style={{ flex: 1 }}>
                                     <Text style={s.spotName}>{sp.name}</Text>
                                     <Text style={s.spotMeta}>
-                                      {formatPriceRange(sp.price_min_vnd, sp.price_max_vnd)} · {sp.address}
+                                      {formatPriceRange(sp.price_min_vnd, sp.price_max_vnd)} ·{' '}
+                                      {sp.address}
                                     </Text>
                                   </View>
                                   <Text style={s.altChoose}>+ Thêm</Text>
@@ -1426,9 +1567,9 @@ export function PlanBuilderModal({
                               <View style={s.row}>
                                 {(
                                   [
-                                    { id: 'COFFEE', label: '☕ Cafe' },
-                                    { id: 'FOOD', label: '🍲 Ăn uống' },
-                                    { id: 'SIGHTSEEING', label: '🌲 Tham quan' },
+                                    { id: 'COFFEE', label: 'Cafe' },
+                                    { id: 'FOOD', label: 'Ăn uống' },
+                                    { id: 'SIGHTSEEING', label: 'Tham quan' },
                                   ] as const
                                 ).map(c => (
                                   <Pressable
@@ -1436,7 +1577,12 @@ export function PlanBuilderModal({
                                     onPress={() => setAddCustomCat(c.id)}
                                     style={[s.chip, addCustomCat === c.id && s.chipActive]}
                                   >
-                                    <Text style={[s.chipText, addCustomCat === c.id && s.chipTextActive]}>
+                                    <Text
+                                      style={[
+                                        s.chipText,
+                                        addCustomCat === c.id && s.chipTextActive,
+                                      ]}
+                                    >
                                       {c.label}
                                     </Text>
                                   </Pressable>
@@ -1447,7 +1593,7 @@ export function PlanBuilderModal({
                                 onChangeText={v => setAddCustomPrice(v.replace(/[^0-9]/g, ''))}
                                 keyboardType="numeric"
                                 placeholder="Chi phí dự kiến tại đây (VNĐ, VD: 65000)"
-                                placeholderTextColor={highland.muted}
+                                placeholderTextColor={theme.muted}
                                 style={s.input}
                               />
                               {addGeoResults.map((r, i) => (
@@ -1464,14 +1610,15 @@ export function PlanBuilderModal({
                                         lat: r.lat,
                                         lng: r.lng,
                                         category: addCustomCat,
-                                        price_vnd: Number(addCustomPrice.replace(/[^0-9]/g, '')) || 60000,
+                                        price_vnd:
+                                          Number(addCustomPrice.replace(/[^0-9]/g, '')) || 60000,
                                       },
                                     })
                                   }
                                   style={s.altRow}
                                 >
                                   <View style={{ flex: 1 }}>
-                                    <Text style={s.spotName}>📍 {r.name}</Text>
+                                    <Text style={s.spotName}>{r.name}</Text>
                                     <Text style={s.spotMeta} numberOfLines={1}>
                                       {r.address}
                                     </Text>
@@ -1487,19 +1634,19 @@ export function PlanBuilderModal({
                   );
                 })}
 
-                {/* Inline Swap Alternatives Sheet */}
+                {/* Swap Alternatives */}
                 {swapTarget && (
                   <View style={s.swapBox}>
                     <View style={s.rowBetween}>
-                      <Text style={s.label}>
-                        {`🔄 Đổi "${swapTarget.activityName}" (Ngày ${swapTarget.dayNumber})`}
+                      <Text style={[s.label, { flex: 1 }]}>
+                        {`Đổi "${swapTarget.activityName}" (Ngày ${swapTarget.dayNumber})`}
                       </Text>
-                      <Pressable onPress={() => setSwapTarget(null)}>
-                        <Text style={{ color: highland.muted, fontWeight: '700' }}>Đóng ✕</Text>
+                      <Pressable onPress={() => setSwapTarget(null)} hitSlop={8}>
+                        <Ionicons name="close" size={18} color={theme.muted} />
                       </Pressable>
                     </View>
                     {swapLoading ? (
-                      <ActivityIndicator color={highland.pine} />
+                      <ActivityIndicator color={theme.pine} />
                     ) : swapAlts.length === 0 ? (
                       <Text style={s.subLabel}>Không còn điểm thay thế gần khu vực này.</Text>
                     ) : (
@@ -1531,22 +1678,31 @@ export function PlanBuilderModal({
                   </View>
                 )}
 
-                {!!error && <Text style={s.error}>{error}</Text>}
+                {!!error && (
+                  <View accessibilityRole="alert" style={s.errorBox}>
+                    <Ionicons name="alert-circle-outline" size={18} color={theme.danger} />
+                    <Text style={s.errorText}>{error}</Text>
+                  </View>
+                )}
 
-                <Pressable
-                  disabled={confirming || editBusy}
-                  onPress={() => void handleConfirm()}
-                  style={({ pressed }) => [s.primaryBtn, pressed && { opacity: 0.85 }]}
-                >
-                  <Text style={s.primaryBtnText}>
-                    {confirming
+                <ActionButton
+                  label={
+                    confirming
                       ? 'Đang kích hoạt hành trình…'
-                      : '✓ Xác nhận & Kích hoạt Live Tracking + ADAPT'}
-                  </Text>
-                </Pressable>
-                <Pressable onPress={() => setStep(2)} style={s.secondaryBtn}>
-                  <Text style={s.secondaryBtnText}>← Quay lại Bước 2 (Đổi chỗ ở / Điểm muốn đi)</Text>
-                </Pressable>
+                      : 'Xác nhận & Kích hoạt Live Tracking'
+                  }
+                  icon="checkmark-circle-outline"
+                  variant="primary"
+                  loading={confirming}
+                  disabled={editBusy}
+                  onPress={() => void handleConfirm()}
+                />
+                <ActionButton
+                  label="Quay lại Bước 2 (Đổi chỗ ở / Điểm muốn đi)"
+                  icon="arrow-back"
+                  variant="secondary"
+                  onPress={() => setStep(2)}
+                />
               </>
             )}
           </ScrollView>
@@ -1556,139 +1712,474 @@ export function PlanBuilderModal({
   );
 }
 
-const s = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(10,30,28,0.52)', justifyContent: 'flex-end' },
-  sheet: {
-    backgroundColor: highland.bg,
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    maxHeight: '94%',
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 22,
-    width: '100%',
-    maxWidth: 720,
-    alignSelf: 'center',
-  },
-  handle: { width: 44, height: 5, borderRadius: 3, backgroundColor: highland.border, alignSelf: 'center', marginBottom: 8 },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10 },
-  eyebrow: { fontSize: 11, fontWeight: '800', color: highland.accent, letterSpacing: 0.6 },
-  title: { fontSize: 19, fontWeight: '800', color: highland.ink },
-  closeBtn: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12, backgroundColor: highland.surface, borderWidth: 1, borderColor: highland.border },
-  closeText: { fontSize: 13, fontWeight: '700', color: highland.ink },
-  stepper: { flexDirection: 'row', gap: 6, marginBottom: 12 },
-  stepPill: { flex: 1, paddingVertical: 8, borderRadius: 12, backgroundColor: highland.surfaceMuted, alignItems: 'center' },
-  stepPillActive: { backgroundColor: highland.pine },
-  stepPillDone: { backgroundColor: highland.pineSoft, borderWidth: 1, borderColor: highland.pine },
-  stepText: { fontSize: 12, fontWeight: '700', color: highland.muted },
-  stepTextActive: { color: '#FFF' },
-  stepTextDone: { color: highland.pine },
-  body: { gap: 12, paddingBottom: 28 },
-  memoryBox: { backgroundColor: highland.pineSoft, borderRadius: 14, padding: 12, borderLeftWidth: 4, borderLeftColor: highland.pine },
-  memoryTitle: { fontSize: 12, fontWeight: '800', color: highland.pine },
-  memorySub: { fontSize: 13, color: highland.ink, marginTop: 2 },
-  card: { backgroundColor: highland.surface, borderRadius: 18, padding: 14, borderWidth: 1, borderColor: highland.border, gap: 8 },
-  label: { fontSize: 14, fontWeight: '800', color: highland.ink },
-  subLabel: { fontSize: 12, color: highland.muted, lineHeight: 17 },
-  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
-  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  chip: { paddingHorizontal: 11, paddingVertical: 7, borderRadius: 11, backgroundColor: highland.surfaceMuted, borderWidth: 1, borderColor: 'transparent' },
-  chipActive: { backgroundColor: highland.pine, borderColor: highland.pine },
-  chipText: { fontSize: 12, fontWeight: '700', color: highland.ink },
-  chipTextActive: { color: '#FFF' },
-  input: { backgroundColor: highland.bg, borderWidth: 1, borderColor: highland.border, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9, fontSize: 13, color: highland.ink },
-  searchRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
-  searchBtn: { backgroundColor: highland.pine, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 12 },
-  searchBtnText: { color: '#FFF', fontWeight: '800', fontSize: 13 },
-  gpsBtn: { backgroundColor: highland.infoSoft, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 10 },
-  gpsBtnText: { color: highland.info, fontWeight: '800', fontSize: 12 },
-  originBanner: { backgroundColor: highland.pineSoft, borderRadius: 12, padding: 10, gap: 4 },
-  originChosenName: { fontSize: 13, fontWeight: '800', color: highland.pine },
-  originTip: { fontSize: 12, color: highland.inkSecondary, lineHeight: 17 },
-  geoList: { backgroundColor: highland.bg, borderRadius: 12, borderWidth: 1, borderColor: highland.border, overflow: 'hidden' },
-  geoItem: { padding: 10, borderBottomWidth: 1, borderBottomColor: highland.border, gap: 2 },
-  geoTitle: { fontSize: 13, fontWeight: '700', color: highland.ink },
-  geoAddr: { fontSize: 11, color: highland.muted },
-  budgetHighlight: { fontSize: 16, fontWeight: '800', color: highland.pine },
-  budgetHint: { fontSize: 12, color: highland.inkSecondary, lineHeight: 18, backgroundColor: highland.bg, padding: 10, borderRadius: 10 },
-  toggleRow: { padding: 10, borderRadius: 12, backgroundColor: highland.surfaceMuted },
-  toggleRowActive: { backgroundColor: highland.pineSoft, borderWidth: 1, borderColor: highland.pine },
-  toggleText: { fontSize: 13, fontWeight: '700', color: highland.ink },
-  presetCard: { padding: 11, borderRadius: 14, backgroundColor: highland.bg, borderWidth: 1, borderColor: highland.border, gap: 3 },
-  presetCardActive: { backgroundColor: highland.pineSoft, borderColor: highland.pine, borderWidth: 1.5 },
-  presetTitle: { fontSize: 13, fontWeight: '800', color: highland.ink },
-  presetDesc: { fontSize: 12, color: highland.muted, lineHeight: 17 },
-  tipItem: { backgroundColor: highland.bg, borderRadius: 12, padding: 10, gap: 2 },
-  tipTitle: { fontSize: 13, fontWeight: '700', color: highland.ink },
-  tipDetail: { fontSize: 12, color: highland.muted, lineHeight: 17 },
-  infoBox: { backgroundColor: highland.pineSoft, borderRadius: 12, padding: 12 },
-  infoBoxText: { fontSize: 12, color: highland.pine, lineHeight: 18, fontWeight: '600' },
-  stayCard: { backgroundColor: highland.bg, borderRadius: 14, padding: 12, borderWidth: 1, borderColor: highland.border, gap: 6 },
-  stayCardSelected: { borderColor: highland.pine, borderWidth: 2, backgroundColor: highland.pineSoft },
-  stayName: { fontSize: 14, fontWeight: '800', color: highland.ink, flex: 1 },
-  stayRating: { fontSize: 12, fontWeight: '800', color: highland.accent },
-  stayAddr: { fontSize: 12, color: highland.muted, lineHeight: 17 },
-  badge: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 },
-  badgeText: { fontSize: 11, fontWeight: '700' },
-  linkActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center', marginTop: 2 },
-  linkChip: { paddingHorizontal: 9, paddingVertical: 5, borderRadius: 8, backgroundColor: highland.surface, borderWidth: 1, borderColor: highland.border },
-  linkChipText: { fontSize: 11, fontWeight: '700', color: highland.ink },
-  selectStayBtn: { marginLeft: 'auto', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 10, backgroundColor: highland.surface, borderWidth: 1, borderColor: highland.pine },
-  selectStayBtnActive: { backgroundColor: highland.pine },
-  selectStayText: { fontSize: 12, fontWeight: '800', color: highland.pine },
-  selectedTag: { backgroundColor: highland.pine, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999 },
-  selectedTagText: { color: '#FFF', fontSize: 11, fontWeight: '700' },
-  spotRow: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: highland.bg, padding: 10, borderRadius: 12, borderWidth: 1, borderColor: highland.border },
-  spotRowPicked: { backgroundColor: highland.pineSoft, borderColor: highland.pine },
-  spotName: { fontSize: 13, fontWeight: '700', color: highland.ink },
-  spotMeta: { fontSize: 11, color: highland.muted },
-  miniMapBtn: { padding: 6, borderRadius: 8, backgroundColor: highland.surface, borderWidth: 1, borderColor: highland.border },
-  miniAddBtn: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 10, backgroundColor: highland.surface, borderWidth: 1, borderColor: highland.pine },
-  miniAddBtnActive: { backgroundColor: highland.pine },
-  miniAddText: { fontSize: 11, fontWeight: '800', color: highland.pine },
-  primaryBtn: { backgroundColor: highland.pine, paddingVertical: 15, borderRadius: 16, alignItems: 'center' },
-  primaryBtnText: { color: '#FFF', fontSize: 14, fontWeight: '800' },
-  secondaryBtn: { backgroundColor: highland.surface, borderWidth: 1, borderColor: highland.border, paddingVertical: 12, borderRadius: 14, alignItems: 'center' },
-  secondaryBtnText: { color: highland.ink, fontSize: 13, fontWeight: '700' },
-  error: { color: highland.danger, backgroundColor: highland.dangerSoft, padding: 10, borderRadius: 10, fontSize: 13, fontWeight: '600' },
-  draftHero: { backgroundColor: highland.pine, borderRadius: 20, padding: 15, gap: 6 },
-  draftTitle: { color: '#FFF', fontSize: 18, fontWeight: '800' },
-  draftSummary: { color: '#DCF0EA', fontSize: 12, lineHeight: 18 },
-  statsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 },
-  statPill: { backgroundColor: 'rgba(255,255,255,0.16)', paddingHorizontal: 9, paddingVertical: 4, borderRadius: 9 },
-  statVal: { color: '#FFF', fontSize: 11, fontWeight: '700' },
-  meterTrack: { height: 9, borderRadius: 6, backgroundColor: highland.surfaceMuted, overflow: 'hidden' },
-  meterFill: { height: '100%', borderRadius: 6 },
-  budgetChip: { fontSize: 11, fontWeight: '700', color: highland.inkSecondary, backgroundColor: highland.bg, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 },
-  warningCard: { backgroundColor: highland.warningSoft, borderRadius: 16, padding: 13, borderWidth: 1, borderColor: '#F0D090', gap: 8 },
-  warningHead: { fontSize: 13, fontWeight: '800', color: highland.warning },
-  warningItem: { gap: 2 },
-  warningTitle: { fontSize: 12, fontWeight: '800', color: highland.ink },
-  warningDetail: { fontSize: 12, color: highland.inkSecondary, lineHeight: 17 },
-  autoFixBtn: { backgroundColor: highland.accent, paddingVertical: 10, borderRadius: 12, alignItems: 'center' },
-  autoFixText: { color: '#FFF', fontSize: 12, fontWeight: '800' },
-  noticeBanner: { backgroundColor: highland.successSoft, padding: 10, borderRadius: 12 },
-  noticeText: { color: highland.success, fontSize: 12, fontWeight: '700' },
-  weatherStrip: { backgroundColor: highland.infoSoft, borderRadius: 12, padding: 10 },
-  weatherText: { color: highland.info, fontSize: 12, fontWeight: '600' },
-  dayPreviewCard: { backgroundColor: highland.surface, borderRadius: 16, padding: 13, borderWidth: 1, borderColor: highland.border, gap: 8 },
-  dayHead: { fontSize: 14, fontWeight: '800', color: highland.pine },
-  dayMetric: { fontSize: 11, fontWeight: '800', color: highland.accent },
-  dayTheme: { fontSize: 12, color: highland.muted },
-  gmapsBtn: { backgroundColor: highland.infoSoft, paddingVertical: 8, paddingHorizontal: 10, borderRadius: 10, alignItems: 'center' },
-  gmapsBtnText: { color: highland.info, fontSize: 12, fontWeight: '800' },
-  studioActCard: { backgroundColor: highland.bg, borderRadius: 12, padding: 10, gap: 6 },
-  actRow: { flexDirection: 'row', gap: 8, alignItems: 'flex-start' },
-  actTime: { width: 42, fontSize: 12, fontWeight: '800', color: highland.accent },
-  actName: { fontSize: 13, fontWeight: '700', color: highland.ink },
-  actSub: { fontSize: 11, color: highland.muted },
-  actEditRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginLeft: 50 },
-  actEditBtn: { paddingHorizontal: 9, paddingVertical: 5, borderRadius: 8, backgroundColor: highland.surface, borderWidth: 1, borderColor: highland.border },
-  actEditText: { fontSize: 11, fontWeight: '700', color: highland.ink },
-  addDayBtn: { paddingVertical: 9, borderRadius: 10, borderWidth: 1, borderStyle: 'dashed', borderColor: highland.pine, alignItems: 'center', backgroundColor: highland.pineSoft },
-  addDayBtnText: { fontSize: 12, fontWeight: '800', color: highland.pine },
-  inlineDrawer: { backgroundColor: highland.bg, borderRadius: 12, padding: 10, borderWidth: 1, borderColor: highland.pine, gap: 8 },
-  swapBox: { backgroundColor: highland.surface, borderRadius: 16, padding: 13, borderWidth: 1.5, borderColor: highland.accent, gap: 8 },
-  altRow: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: highland.bg, padding: 10, borderRadius: 10, borderWidth: 1, borderColor: highland.border },
-  altChoose: { fontSize: 12, fontWeight: '800', color: highland.pine },
-});
+const createStyles = (t: AppPalette) =>
+  StyleSheet.create({
+    backdrop: { flex: 1, backgroundColor: t.scrim, justifyContent: 'flex-end' },
+    sheet: {
+      backgroundColor: t.bg,
+      borderTopLeftRadius: radius.xxl,
+      borderTopRightRadius: radius.xxl,
+      borderTopWidth: 1,
+      borderColor: t.border,
+      maxHeight: '94%',
+      paddingHorizontal: 16,
+      paddingTop: 10,
+      paddingBottom: 22,
+      width: '100%',
+      maxWidth: 720,
+      alignSelf: 'center',
+    },
+    handle: {
+      width: 44,
+      height: 5,
+      borderRadius: 3,
+      backgroundColor: t.borderStrong,
+      alignSelf: 'center',
+      marginBottom: 8,
+    },
+    header: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10 },
+    eyebrowRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+    eyebrow: { fontSize: 11, fontWeight: '800', color: t.accentDark, letterSpacing: 0.6 },
+    title: { fontSize: 19, fontWeight: '900', color: t.ink, letterSpacing: -0.3 },
+    closeBtn: {
+      width: 42,
+      height: 42,
+      borderRadius: radius.pill,
+      backgroundColor: t.surface,
+      borderWidth: 1,
+      borderColor: t.border,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    stepper: { flexDirection: 'row', gap: 6, marginBottom: 12 },
+    stepPill: {
+      flex: 1,
+      minHeight: 38,
+      borderRadius: radius.md,
+      backgroundColor: t.surfaceMuted,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 4,
+    },
+    stepPillActive: { backgroundColor: t.pine },
+    stepPillDone: { backgroundColor: t.pineSoft, borderWidth: 1, borderColor: t.pineBorder },
+    stepText: { fontSize: 12, fontWeight: '700', color: t.muted },
+    stepTextActive: { color: t.onPine, fontWeight: '800' },
+    stepTextDone: { color: t.pine, fontWeight: '800' },
+    body: { gap: 12, paddingBottom: 28 },
+    inlineTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
+    memoryBox: {
+      backgroundColor: t.pineSoft,
+      borderRadius: radius.md,
+      borderWidth: 1,
+      borderColor: t.pineBorder,
+      borderLeftWidth: 4,
+      borderLeftColor: t.pine,
+      padding: 12,
+      gap: 3,
+    },
+    memoryTitle: { fontSize: 12, fontWeight: '800', color: t.pine },
+    memorySub: { fontSize: 13, color: t.ink, lineHeight: 19 },
+    card: {
+      backgroundColor: t.surface,
+      borderRadius: radius.xl,
+      padding: 15,
+      borderWidth: 1,
+      borderColor: t.border,
+      gap: 9,
+    },
+    label: { fontSize: 14, fontWeight: '800', color: t.ink, flexShrink: 1 },
+    subLabel: { fontSize: 12, color: t.muted, lineHeight: 18 },
+    row: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
+    rowBetween: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+    },
+    chip: {
+      minHeight: 38,
+      paddingHorizontal: 11,
+      paddingVertical: 7,
+      borderRadius: radius.sm,
+      backgroundColor: t.surfaceMuted,
+      borderWidth: 1,
+      borderColor: t.border,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+    },
+    chipActive: { backgroundColor: t.pine, borderColor: t.pine },
+    chipText: { fontSize: 12, fontWeight: '700', color: t.ink },
+    chipTextActive: { color: t.onPine },
+    input: {
+      backgroundColor: t.surfaceSubtle,
+      borderWidth: 1,
+      borderColor: t.border,
+      borderRadius: radius.md,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      fontSize: 13,
+      color: t.ink,
+      minHeight: 44,
+    },
+    searchRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
+    searchBtn: {
+      minHeight: 44,
+      backgroundColor: t.pine,
+      paddingHorizontal: 15,
+      borderRadius: radius.md,
+      justifyContent: 'center',
+    },
+    searchBtnText: { color: t.onPine, fontWeight: '800', fontSize: 13 },
+    gpsBtn: {
+      minHeight: 36,
+      backgroundColor: t.infoSoft,
+      borderWidth: 1,
+      borderColor: t.infoBorder,
+      paddingHorizontal: 10,
+      borderRadius: radius.sm,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+    },
+    gpsBtnText: { color: t.info, fontWeight: '800', fontSize: 12 },
+    originBanner: {
+      backgroundColor: t.pineSoft,
+      borderWidth: 1,
+      borderColor: t.pineBorder,
+      borderRadius: radius.md,
+      padding: 11,
+      gap: 4,
+    },
+    originChosenName: { fontSize: 13, fontWeight: '800', color: t.pine, flexShrink: 1 },
+    originTip: { fontSize: 12, color: t.inkSecondary, lineHeight: 17 },
+    geoList: {
+      backgroundColor: t.surfaceSubtle,
+      borderRadius: radius.md,
+      borderWidth: 1,
+      borderColor: t.border,
+      overflow: 'hidden',
+    },
+    geoItem: { padding: 11, borderBottomWidth: 1, borderBottomColor: t.border, gap: 2 },
+    geoTitle: { fontSize: 13, fontWeight: '700', color: t.ink },
+    geoAddr: { fontSize: 11, color: t.muted },
+    budgetHighlight: {
+      fontSize: 16,
+      fontWeight: '900',
+      color: t.pine,
+      fontVariant: ['tabular-nums'],
+    },
+    budgetHint: {
+      fontSize: 12,
+      color: t.inkSecondary,
+      lineHeight: 18,
+      backgroundColor: t.surfaceSubtle,
+      padding: 10,
+      borderRadius: radius.sm,
+    },
+    toggleRow: {
+      minHeight: 44,
+      padding: 11,
+      borderRadius: radius.md,
+      backgroundColor: t.surfaceMuted,
+      borderWidth: 1,
+      borderColor: t.border,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    toggleRowActive: { backgroundColor: t.pineSoft, borderColor: t.pineBorder },
+    toggleText: { flex: 1, fontSize: 13, fontWeight: '700', color: t.ink },
+    presetCard: {
+      padding: 12,
+      borderRadius: radius.md,
+      backgroundColor: t.surfaceSubtle,
+      borderWidth: 1,
+      borderColor: t.border,
+      gap: 3,
+    },
+    presetCardActive: { backgroundColor: t.pineSoft, borderColor: t.pine, borderWidth: 1.5 },
+    presetTitle: { fontSize: 13, fontWeight: '800', color: t.ink },
+    presetDesc: { fontSize: 12, color: t.muted, lineHeight: 17 },
+    tipItem: {
+      backgroundColor: t.surfaceSubtle,
+      borderRadius: radius.md,
+      padding: 11,
+      gap: 3,
+    },
+    tipTitle: { fontSize: 13, fontWeight: '800', color: t.ink },
+    tipDetail: { fontSize: 12, color: t.muted, lineHeight: 18 },
+    infoBox: {
+      backgroundColor: t.pineSoft,
+      borderWidth: 1,
+      borderColor: t.pineBorder,
+      borderRadius: radius.md,
+      padding: 12,
+    },
+    infoBoxText: { fontSize: 12, color: t.pine, lineHeight: 18, fontWeight: '600' },
+    stayCard: {
+      backgroundColor: t.surfaceSubtle,
+      borderRadius: radius.md,
+      padding: 12,
+      borderWidth: 1,
+      borderColor: t.border,
+      gap: 7,
+    },
+    stayCardSelected: { borderColor: t.pine, borderWidth: 2, backgroundColor: t.pineSoft },
+    stayName: { fontSize: 14, fontWeight: '800', color: t.ink, flex: 1 },
+    ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
+    stayRating: {
+      fontSize: 12,
+      fontWeight: '800',
+      color: t.accentDark,
+      fontVariant: ['tabular-nums'],
+    },
+    stayAddr: { fontSize: 12, color: t.muted, lineHeight: 17 },
+    linkActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center', marginTop: 2 },
+    linkChip: {
+      minHeight: 36,
+      paddingHorizontal: 10,
+      borderRadius: radius.sm,
+      backgroundColor: t.surface,
+      borderWidth: 1,
+      borderColor: t.border,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+    },
+    linkChipText: { fontSize: 11, fontWeight: '700', color: t.ink },
+    selectStayBtn: {
+      marginLeft: 'auto',
+      minHeight: 36,
+      paddingHorizontal: 13,
+      borderRadius: radius.sm,
+      backgroundColor: t.surface,
+      borderWidth: 1,
+      borderColor: t.pine,
+      justifyContent: 'center',
+    },
+    selectStayBtnActive: { backgroundColor: t.pine },
+    selectStayText: { fontSize: 12, fontWeight: '800', color: t.pine },
+    selectedTag: {
+      backgroundColor: t.pine,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderRadius: radius.pill,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+    },
+    selectedTagText: { color: t.onPine, fontSize: 11, fontWeight: '700' },
+    spotRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      backgroundColor: t.surfaceSubtle,
+      padding: 10,
+      borderRadius: radius.md,
+      borderWidth: 1,
+      borderColor: t.border,
+    },
+    spotRowPicked: { backgroundColor: t.pineSoft, borderColor: t.pine },
+    spotName: { fontSize: 13, fontWeight: '700', color: t.ink },
+    spotMeta: { fontSize: 11, color: t.muted },
+    miniMapBtn: {
+      width: 36,
+      height: 36,
+      borderRadius: radius.sm,
+      backgroundColor: t.surface,
+      borderWidth: 1,
+      borderColor: t.border,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    miniAddBtn: {
+      minHeight: 36,
+      paddingHorizontal: 11,
+      borderRadius: radius.sm,
+      backgroundColor: t.surface,
+      borderWidth: 1,
+      borderColor: t.pine,
+      justifyContent: 'center',
+    },
+    miniAddBtnActive: { backgroundColor: t.pine },
+    miniAddText: { fontSize: 11, fontWeight: '800', color: t.pine },
+    errorBox: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      backgroundColor: t.dangerSoft,
+      borderColor: t.dangerBorder,
+      borderWidth: 1,
+      padding: 11,
+      borderRadius: radius.md,
+    },
+    errorText: { flex: 1, color: t.danger, fontSize: 13, fontWeight: '600' },
+    draftHero: {
+      backgroundColor: t.heroBg,
+      borderColor: t.heroBorder,
+      borderWidth: 1,
+      borderRadius: radius.xl,
+      padding: 16,
+      gap: 6,
+    },
+    draftTitle: { color: t.heroInk, fontSize: 18, fontWeight: '900' },
+    draftSummary: { color: t.heroSub, fontSize: 12, lineHeight: 18 },
+    statsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 },
+    statPill: {
+      backgroundColor: t.heroSurface,
+      paddingHorizontal: 9,
+      paddingVertical: 5,
+      borderRadius: radius.sm,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+    },
+    statVal: { color: t.heroInk, fontSize: 11, fontWeight: '700' },
+    meterTrack: {
+      height: 9,
+      borderRadius: 6,
+      backgroundColor: t.surfaceMuted,
+      overflow: 'hidden',
+    },
+    meterFill: { height: '100%', borderRadius: 6 },
+    budgetChip: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: t.inkSecondary,
+      backgroundColor: t.surfaceSubtle,
+      paddingHorizontal: 9,
+      paddingVertical: 5,
+      borderRadius: radius.sm,
+      fontVariant: ['tabular-nums'],
+    },
+    warningCard: {
+      backgroundColor: t.warningSoft,
+      borderRadius: radius.lg,
+      padding: 14,
+      borderWidth: 1,
+      borderColor: t.warningBorder,
+      gap: 8,
+    },
+    warningHead: { fontSize: 13, fontWeight: '800', color: t.warning, flexShrink: 1 },
+    warningItem: { gap: 2 },
+    warningTitle: { fontSize: 12, fontWeight: '800', color: t.ink },
+    warningDetail: { fontSize: 12, color: t.inkSecondary, lineHeight: 17 },
+    noticeBanner: {
+      backgroundColor: t.successSoft,
+      borderColor: t.successBorder,
+      borderWidth: 1,
+      padding: 11,
+      borderRadius: radius.md,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    noticeText: { flex: 1, color: t.success, fontSize: 12, fontWeight: '700' },
+    weatherStrip: {
+      backgroundColor: t.infoSoft,
+      borderColor: t.infoBorder,
+      borderWidth: 1,
+      borderRadius: radius.md,
+      padding: 11,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    weatherText: { flex: 1, color: t.info, fontSize: 12, fontWeight: '600', lineHeight: 17 },
+    dayPreviewCard: {
+      backgroundColor: t.surface,
+      borderRadius: radius.lg,
+      padding: 14,
+      borderWidth: 1,
+      borderColor: t.border,
+      gap: 8,
+    },
+    dayHead: { fontSize: 14, fontWeight: '800', color: t.pine },
+    dayMetric: {
+      fontSize: 11,
+      fontWeight: '800',
+      color: t.accentDark,
+      fontVariant: ['tabular-nums'],
+    },
+    dayTheme: { fontSize: 12, color: t.muted },
+    gmapsBtn: {
+      minHeight: 38,
+      backgroundColor: t.infoSoft,
+      borderColor: t.infoBorder,
+      borderWidth: 1,
+      paddingHorizontal: 10,
+      borderRadius: radius.sm,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+    },
+    gmapsBtnText: { color: t.info, fontSize: 12, fontWeight: '800' },
+    studioActCard: { backgroundColor: t.surfaceSubtle, borderRadius: radius.md, padding: 11, gap: 7 },
+    actRow: { flexDirection: 'row', gap: 8, alignItems: 'flex-start' },
+    actTime: {
+      width: 44,
+      fontSize: 12,
+      fontWeight: '800',
+      color: t.accentDark,
+      fontVariant: ['tabular-nums'],
+    },
+    actName: { fontSize: 13, fontWeight: '700', color: t.ink, flexShrink: 1 },
+    actSub: { fontSize: 11, color: t.muted },
+    actEditRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginLeft: 52 },
+    actEditBtn: {
+      minHeight: 34,
+      paddingHorizontal: 10,
+      borderRadius: radius.sm,
+      backgroundColor: t.surface,
+      borderWidth: 1,
+      borderColor: t.border,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+    },
+    actEditText: { fontSize: 11, fontWeight: '700', color: t.ink },
+    addDayBtn: {
+      minHeight: 40,
+      borderRadius: radius.md,
+      borderWidth: 1,
+      borderStyle: 'dashed',
+      borderColor: t.pine,
+      backgroundColor: t.pineSoft,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+    },
+    addDayBtnText: { fontSize: 12, fontWeight: '800', color: t.pine },
+    inlineDrawer: {
+      backgroundColor: t.surfaceSubtle,
+      borderRadius: radius.md,
+      padding: 10,
+      borderWidth: 1,
+      borderColor: t.pineBorder,
+      gap: 8,
+    },
+    swapBox: {
+      backgroundColor: t.surface,
+      borderRadius: radius.lg,
+      padding: 14,
+      borderWidth: 1.5,
+      borderColor: t.accent,
+      gap: 8,
+    },
+    altRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      backgroundColor: t.surfaceSubtle,
+      padding: 11,
+      borderRadius: radius.md,
+      borderWidth: 1,
+      borderColor: t.border,
+    },
+    altChoose: { fontSize: 12, fontWeight: '800', color: t.pine },
+  });

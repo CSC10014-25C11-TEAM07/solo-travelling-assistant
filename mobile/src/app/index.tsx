@@ -1,15 +1,18 @@
-import { useEffect } from 'react';
+import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
+import { useEffect } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import { clearToken, me, token } from '@/features/plan/api';
 import { usePlan } from '@/features/plan/state';
 import { useAssistant } from '@/features/v2/context';
-import { highland } from '@/theme/highland';
+import { useAppTheme } from '@/theme/ThemeProvider';
+import { radius, spacing } from '@/theme/highland';
 
 export default function SplashRedirect() {
   const { clearSession, setAccount } = usePlan();
   const { refreshAll } = useAssistant();
+  const { theme } = useAppTheme();
 
   useEffect(() => {
     let active = true;
@@ -51,22 +54,54 @@ export default function SplashRedirect() {
   }, [clearSession, setAccount, refreshAll]);
 
   return (
-    <View style={s.screen}>
-      <ActivityIndicator color={highland.pine} size="large" />
-      <Text style={s.title}>Solo Travelling Assistant</Text>
-      <Text style={s.sub}>Đang khởi động AI Co-Pilot Đà Lạt…</Text>
+    <View style={[styles.screen, { backgroundColor: theme.bg }]}>
+      <View
+        style={[
+          styles.emblem,
+          { backgroundColor: theme.pineSoft, borderColor: theme.pineBorder },
+        ]}
+      >
+        <Ionicons
+          name="compass"
+          size={36}
+          color={theme.pine}
+          accessibilityElementsHidden
+          importantForAccessibility="no"
+        />
+      </View>
+      <Text style={[styles.title, { color: theme.ink }]}>Solo Travelling</Text>
+      <Text style={[styles.sub, { color: theme.muted }]}>
+        Đang khởi động AI Co-Pilot TP.HCM ⇄ Đà Lạt…
+      </Text>
+      <ActivityIndicator color={theme.pine} size="small" style={{ marginTop: spacing.xs }} />
     </View>
   );
 }
 
-const s = StyleSheet.create({
+const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: highland.bg,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 10,
+    padding: spacing.xl,
+    gap: spacing.sm,
   },
-  title: { fontSize: 22, fontWeight: '900', color: highland.pine },
-  sub: { fontSize: 13, color: highland.muted },
+  emblem: {
+    width: 72,
+    height: 72,
+    borderRadius: radius.xl,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: spacing.xxs,
+  },
+  title: {
+    fontSize: 24,
+    fontWeight: '900',
+    letterSpacing: -0.5,
+  },
+  sub: {
+    fontSize: 13,
+    textAlign: 'center',
+  },
 });
