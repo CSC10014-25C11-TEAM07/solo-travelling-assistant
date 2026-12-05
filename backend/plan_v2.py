@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 import itertools
+import random
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query
@@ -204,6 +205,65 @@ class EditActivityInput(BaseModel):
     custom_stay: CustomStayInput | None = None
 
 
+def _place_avg_price(place: dict[str, Any]) -> int:
+    pmin = int(place.get("price_min_vnd") or 0)
+    pmax = int(place.get("price_max_vnd") or pmin)
+    return int((pmin + pmax) / 2)
+
+
+def _recent_user_history(user_id: str, limit_trips: int = 4) -> dict[str, set[str]]:
+    """Collect recently suggested stays, visits, and Day-1 dinners for this user so AI rotates fresh spots."""
+    recent_stays: set[str] = set()
+    recent_visits: set[str] = set()
+    last_day1_dinners: set[str] = set()
+    try:
+        with store.connect() as db:
+            rows = db.execute(
+                "SELECT itinerary_id FROM itineraries WHERE user_id = ? ORDER BY created_at DESC LIMIT ?",
+                (user_id, limit_trips),
+            ).fetchall()
+            trip_ids = [r["itinerary_id"] for r in rows]
+            if not trip_ids:
+                return {
+                    "recent_stays": recent_stays,
+                    "recent_visits": recent_visits,
+                    "last_day1_dinners": last_day1_dinners,
+                }
+            placeholders = ",".join("?" for _ in trip_ids)
+            meta_rows = db.execute(
+                f"SELECT stay_place_id FROM itinerary_metadata WHERE itinerary_id IN ({placeholders})",
+                tuple(trip_ids),
+            ).fetchall()
+            for mr in meta_rows:
+                if mr["stay_place_id"]:
+                    recent_stays.add(str(mr["stay_place_id"]))
+
+            act_rows = db.execute(
+                f"""
+                SELECT d.itinerary_id, d.day_number, a.place_id
+                FROM activities a
+                JOIN itinerary_days d ON d.day_id = a.day_id
+                WHERE d.itinerary_id IN ({placeholders})
+                  AND a.type = 'VISIT'
+                  AND a.place_id IS NOT NULL
+                  AND a.status IN ('PENDING', 'DONE')
+                """,
+                tuple(trip_ids),
+            ).fetchall()
+            for ar in act_rows:
+                pid = str(ar["place_id"])
+                recent_visits.add(pid)
+                if ar["day_number"] == 1:
+                    last_day1_dinners.add(pid)
+    except Exception:
+        pass
+    return {
+        "recent_stays": recent_stays,
+        "recent_visits": recent_visits,
+        "last_day1_dinners": last_day1_dinners,
+    }
+
+
 def _select_stay_anchor(
     user_id: str,
     requested_stay_id: str | None,
@@ -212,6 +272,10 @@ def _select_stay_anchor(
     budget_tier: str,
     budget_vnd: int | None,
     nights: int,
+    *,
+    days_count: int | None = None,
+    recent_stays: set[str] | None = None,
+    rng: random.Random | None = None,
 ) -> dict[str, Any]:
     if custom_stay is not None:
         return ustore.save_custom_place(
@@ -238,30 +302,99 @@ def _select_stay_anchor(
     if requested_stay_id and requested_stay_id in catalog:
         return catalog[requested_stay_id]
 
-    stays = ustore.query_rich_places(user_id=user_id, category="STAY", limit=30)
+    stays = ustore.query_rich_places(user_id=user_id, category="STAY", limit=40)
+    effective_days = days_count or (nights + 1)
     if budget_vnd:
-        # Allocate ~38% of explicit total budget to lodging
-        cap = max(250000, int((budget_vnd * 0.42) / max(1, nights)))
+        # Reserve realistic corridor fuel (~340k) + modest daily meals/coffee before allocating lodging
+        est_non_stay = 340000 + effective_days * 180000
+        cap_by_ratio = int((budget_vnd * 0.42) / max(1, nights))
+        cap_by_remainder = int(max(220000, budget_vnd - est_non_stay) / max(1, nights))
+        cap = max(200000, min(cap_by_ratio, cap_by_remainder))
     else:
-        price_caps = {"BUDGET": 480000, "MODERATE": 950000, "COMFORT": 3500000}
-        cap = price_caps.get(budget_tier, 950000)
+        price_caps = {"BUDGET": 450000, "MODERATE": 750000, "COMFORT": 3500000}
+        cap = price_caps.get(budget_tier, 750000)
 
-    filtered = [s for s in stays if s.get("price_min_vnd", 0) <= cap] or stays
+    # Filter strictly by average nightly price (exact same metric used in _estimate_budget_exact!)
+    filtered = [s for s in stays if _place_avg_price(s) <= cap]
+    if not filtered:
+        # Tight budget: pick from the most affordable stays in catalog
+        cheapest = sorted(stays, key=_place_avg_price)
+        filtered = cheapest[:4]
+
     if profile.get("experience_level") == "BEGINNER":
         easy = [s for s in filtered if s.get("road_difficulty") == "EASY"]
         if easy:
             filtered = easy
 
+    recent = recent_stays or set()
     pref = (profile.get("preferred_stay_style") or "HOMESTAY").lower()
     filtered.sort(
         key=lambda s: (
+            s["place_id"] not in recent,
             pref in s["name"].lower(),
             s.get("solo_friendly", True),
-            s.get("rating", 4.5),
+            round(float(s.get("rating", 4.5)), 1),
+            -_place_avg_price(s),
         ),
         reverse=True,
     )
+    if rng is not None and len(filtered) > 1:
+        top_fresh = [s for s in filtered if s["place_id"] not in recent][:3] or filtered[:3]
+        return rng.choice(top_fresh)
     return filtered[0]
+
+
+def _pick_day1_dinner(
+    candidates: list[dict[str, Any]],
+    stay_place: dict[str, Any],
+    *,
+    profile: dict[str, Any],
+    interests: set[str],
+    recent_visits: set[str],
+    last_day1_dinners: set[str],
+    max_dinner_budget: int | None = None,
+    rng: random.Random | None = None,
+) -> dict[str, Any] | None:
+    """Pick a fresh, budget-compatible, well-located Day 1 evening food spot instead of always the same place."""
+    pool = [
+        c for c in candidates
+        if c["category"] == "FOOD"
+        and (
+            "EVENING" in c.get("best_time_of_day", [])
+            or _to_min(c.get("opening_hours", {}).get("close", "21:00")) >= _to_min("20:00")
+        )
+    ]
+    if not pool:
+        return None
+
+    if profile.get("experience_level") == "BEGINNER":
+        safe = [c for c in pool if c.get("road_difficulty") != "STEEP_PASS"]
+        if safe:
+            pool = safe
+
+    def _score(c: dict[str, Any]) -> tuple[int, int, int, int, float, float]:
+        avg = _place_avg_price(c)
+        fits_budget = 1 if (max_dinner_budget is None or avg <= max_dinner_budget) else 0
+        not_last_d1 = 1 if c["place_id"] not in last_day1_dinners else 0
+        not_recent = 1 if c["place_id"] not in recent_visits else 0
+        dist_km = ustore.haversine_km(stay_place["lat"], stay_place["lng"], c["lat"], c["lng"])
+        near_stay = 1 if dist_km <= 4.5 else 0
+        interest_hits = len(interests.intersection(c.get("interests", [])))
+        return (
+            fits_budget,
+            not_last_d1,
+            not_recent,
+            near_stay,
+            interest_hits * 0.6 + float(c.get("rating", 4.5)) - dist_km * 0.08,
+            -float(avg),
+        )
+
+    pool.sort(key=_score, reverse=True)
+    if rng is not None and len(pool) > 1:
+        best_tier = _score(pool[0])[:3]
+        same_tier = [c for c in pool if _score(c)[:3] == best_tier][:4]
+        return rng.choice(same_tier or pool[:3])
+    return pool[0]
 
 
 def _path_distance_km(
@@ -612,21 +745,39 @@ def _heuristic_dalat_day_picks(
     *,
     max_stops_per_day: int = 5,
     hunt_clouds: bool = False,
+    interests: list[str] | None = None,
+    recent_visit_ids: set[str] | None = None,
+    activity_budget_vnd: int | None = None,
+    rng: random.Random | None = None,
 ) -> tuple[dict[int, list[dict[str, Any]]], dict[str, str]]:
     used: set[str] = set()
     by_id = {c["place_id"]: c for c in candidates}
     day_picks: dict[int, list[dict[str, Any]]] = {}
     day_themes: dict[str, str] = {}
+    interest_set = set(interests or [])
+    recent = recent_visit_ids or set()
+    remaining_budget = activity_budget_vnd
 
-    default_themes = [
-        "Săn mây, Cafe rừng thông & Ẩm thực nóng" if hunt_clouds else "Kiến trúc cổ điển, Rừng thông & Ẩm thực nóng",
-        "Hồ Tuyền Lâm thơ mộng, Cafe chill & Đặc sản Đà Lạt",
-        "Khám phá Trại Mát, Chợ đêm & Góc yên bình",
-    ]
+    zone_themes = {
+        "DALAT_CAUDAT": "Săn mây Cầu Đất, Đồi chè & Cafe thung lũng",
+        "DALAT_SOUTH": "Hồ Tuyền Lâm thơ mộng, Rừng thông & Cafe chill",
+        "DALAT_CENTER": "Kiến trúc cổ điển, Phố cafe & Ẩm thực nóng trung tâm",
+        "DALAT_TANUNG": "Cung đèo Tà Nung, Cafe rừng & Góc yên bình",
+        "DALAT_NORTH": "Langbiang, Rừng thông phía Bắc & Đặc sản cao nguyên",
+    }
+    available_zones = ["DALAT_SOUTH", "DALAT_CENTER", "DALAT_CAUDAT", "DALAT_TANUNG", "DALAT_NORTH"]
+    if rng is not None:
+        rng.shuffle(available_zones)
+    if hunt_clouds and "DALAT_CAUDAT" in available_zones:
+        available_zones.remove("DALAT_CAUDAT")
+        available_zones.insert(0, "DALAT_CAUDAT")
+    elif "food" in interest_set and "culture" in interest_set and "DALAT_CENTER" in available_zones:
+        available_zones.remove("DALAT_CENTER")
+        available_zones.insert(0, "DALAT_CENTER")
 
     # Distribute must-includes evenly across Da Lat days
     valid_must = [by_id[pid] for pid in must_include_ids if pid in by_id and by_id[pid]["category"] != "STAY"]
-    for i, dnum in enumerate(dalat_day_numbers):
+    for dnum in dalat_day_numbers:
         day_picks[dnum] = []
     for idx, p in enumerate(valid_must):
         if p["place_id"] in used or not dalat_day_numbers:
@@ -635,6 +786,13 @@ def _heuristic_dalat_day_picks(
         if len(day_picks[target_d]) < max_stops_per_day:
             day_picks[target_d].append(p)
             used.add(p["place_id"])
+            if remaining_budget is not None:
+                remaining_budget = max(0, remaining_budget - _place_avg_price(p))
+
+    total_slots_remaining = max(
+        1,
+        sum(max(0, max_stops_per_day - len(day_picks[d])) for d in dalat_day_numbers),
+    )
 
     def take(
         category: str | None = None,
@@ -643,7 +801,9 @@ def _heuristic_dalat_day_picks(
         evening: bool = False,
         anchor: dict[str, Any] | None = None,
         prefer_early: bool = False,
+        preferred_zone: str | None = None,
     ) -> dict[str, Any] | None:
+        nonlocal remaining_budget, total_slots_remaining
         pool = [c for c in candidates if c["place_id"] not in used and (category is None or c["category"] == category)]
         if not pool:
             return None
@@ -654,38 +814,92 @@ def _heuristic_dalat_day_picks(
                 pool = [c for c in pool if c.get("area") != "DALAT_TANUNG"] or pool
             elif a_area == "DALAT_TANUNG":
                 pool = [c for c in pool if c.get("area") != "DALAT_CAUDAT"] or pool
-        pool.sort(
-            key=lambda c: (
-                prefer_early and (_to_min(c.get("opening_hours", {}).get("open", "07:00")) <= _to_min("05:30") or c.get("area") == "DALAT_CAUDAT"),
-                prefer_indoor and c["environment"] == "INDOOR",
-                evening and "EVENING" in c.get("best_time_of_day", []),
-                -(ustore.haversine_km(anchor["lat"], anchor["lng"], c["lat"], c["lng"]) / 15.0) if anchor else 0.0,
-                c.get("rating", 4.5),
-            ),
-            reverse=True,
+
+        per_slot_cap = (
+            max(45000, int((remaining_budget / max(1, total_slots_remaining)) * 1.45))
+            if remaining_budget is not None
+            else None
         )
-        pick = pool[0]
+
+        def _score(c: dict[str, Any]) -> tuple[int, int, int, int, int, float, float]:
+            avg = _place_avg_price(c)
+            fits_budget = 1 if (per_slot_cap is None or avg <= per_slot_cap) else 0
+            not_recent = 1 if c["place_id"] not in recent else 0
+            zone_match = 1 if (preferred_zone and c.get("area") == preferred_zone) else 0
+            early_ok = 1 if (prefer_early and (_to_min(c.get("opening_hours", {}).get("open", "07:00")) <= _to_min("05:30") or c.get("area") == "DALAT_CAUDAT")) else 0
+            indoor_ok = 1 if (prefer_indoor and c["environment"] == "INDOOR") else 0
+            ev_ok = 1 if (evening and "EVENING" in c.get("best_time_of_day", [])) else 0
+            interest_hits = len(interest_set.intersection(c.get("interests", [])))
+            dist_pen = -(ustore.haversine_km(anchor["lat"], anchor["lng"], c["lat"], c["lng"]) / 14.0) if anchor else 0.0
+            return (
+                fits_budget,
+                early_ok,
+                not_recent,
+                zone_match + indoor_ok + ev_ok,
+                interest_hits,
+                dist_pen + float(c.get("rating", 4.5)),
+                -float(avg) / 100000.0,
+            )
+
+        pool.sort(key=_score, reverse=True)
+        if rng is not None and len(pool) > 1:
+            top_tier = _score(pool[0])[:3]
+            contenders = [c for c in pool if _score(c)[:3] == top_tier][:3]
+            pick = rng.choice(contenders or pool[:2])
+        else:
+            pick = pool[0]
         used.add(pick["place_id"])
+        total_slots_remaining = max(1, total_slots_remaining - 1)
+        if remaining_budget is not None:
+            remaining_budget = max(0, remaining_budget - _place_avg_price(pick))
         return pick
 
     for i, dnum in enumerate(dalat_day_numbers):
         picks = day_picks[dnum]
-        slots = [
-            ("COFFEE" if (hunt_clouds and i == 0) else "SIGHTSEEING", False, False, hunt_clouds and i == 0),
-            ("SIGHTSEEING" if (hunt_clouds and i == 0) else "COFFEE", has_rain_risk, False, False),
-            ("FOOD", True, False, False),
-            ("SIGHTSEEING", has_rain_risk, False, False),
-            ("FOOD", True, True, False),
-            ("COFFEE", True, True, False),
-        ]
+        day_zone = available_zones[i % len(available_zones)]
+        # Vary daily slot rhythm based on user interests so trips feel personalized
+        if "food" in interest_set and "coffee" not in interest_set:
+            slots = [
+                ("FOOD", True, False, False),
+                ("SIGHTSEEING", False, False, hunt_clouds and i == 0),
+                ("FOOD", True, False, False),
+                ("SIGHTSEEING", has_rain_risk, False, False),
+                ("FOOD", True, True, False),
+                ("COFFEE", True, True, False),
+            ]
+        elif "coffee" in interest_set and "chill" in interest_set:
+            slots = [
+                ("COFFEE", False, False, hunt_clouds and i == 0),
+                ("SIGHTSEEING", False, False, False),
+                ("FOOD", True, False, False),
+                ("COFFEE", has_rain_risk, False, False),
+                ("FOOD", True, True, False),
+                ("SIGHTSEEING", has_rain_risk, False, False),
+            ]
+        else:
+            slots = [
+                ("COFFEE" if (hunt_clouds and i == 0) else "SIGHTSEEING", False, False, hunt_clouds and i == 0),
+                ("SIGHTSEEING" if (hunt_clouds and i == 0) else "COFFEE", has_rain_risk, False, False),
+                ("FOOD", True, False, False),
+                ("SIGHTSEEING", has_rain_risk, False, False),
+                ("FOOD", True, True, False),
+                ("COFFEE", True, True, False),
+            ]
         for cat, indoor, ev, early in slots:
             if len(picks) >= max_stops_per_day:
                 break
             anchor = picks[-1] if picks else None
-            chosen = take(cat, prefer_indoor=indoor, evening=ev, anchor=anchor, prefer_early=early)
+            chosen = take(
+                cat,
+                prefer_indoor=indoor,
+                evening=ev,
+                anchor=anchor,
+                prefer_early=early,
+                preferred_zone=day_zone if not anchor else None,
+            )
             if chosen:
                 picks.append(chosen)
-        day_themes[str(dnum)] = default_themes[i % len(default_themes)]
+        day_themes[str(dnum)] = zone_themes.get(day_zone, f"Ngày {dnum} · Khám phá Đà Lạt")
     return day_picks, day_themes
 
 
@@ -953,38 +1167,40 @@ def _estimate_budget_exact(
 ) -> dict[str, Any]:
     days_count = len(itinerary_days)
     nights = max(1, days_count - 1)
-    pmin = int(stay_place.get("price_min_vnd") or 450000)
-    pmax = int(stay_place.get("price_max_vnd") or pmin)
-    stay_nightly = int((pmin + pmax) / 2)
+    stay_nightly = _place_avg_price(stay_place) or 450000
     stay_vnd = nights * stay_nightly
 
     total_km = 0.0
     planned_food_vnd = 0
     planned_tickets_coffee_vnd = 0
-    food_days_seen: set[int] = set()
 
     for idx, day in enumerate(itinerary_days, start=1):
         metrics = _compute_day_metrics(day, idx, days_count, origin_point, stay_place, catalog)
         total_km += metrics["distance_km"]
         for a in day["activities"]:
-            if a.get("status", "PENDING") not in ("PENDING", "DONE") or a["type"] != "VISIT":
+            if a.get("status", "PENDING") not in ("PENDING", "DONE"):
                 continue
             p = catalog.get(a.get("place_id") or "")
             if not p:
                 continue
-            avg_price = int(((p.get("price_min_vnd") or 0) + (p.get("price_max_vnd") or 0)) / 2)
-            if p["category"] == "FOOD":
-                planned_food_vnd += max(45000, avg_price)
-                food_days_seen.add(idx)
-            else:
-                planned_tickets_coffee_vnd += avg_price
+            if a["type"] == "VISIT":
+                avg_price = _place_avg_price(p)
+                if p["category"] == "FOOD":
+                    planned_food_vnd += max(35000, avg_price)
+                else:
+                    planned_tickets_coffee_vnd += avg_price
+            elif a["type"] == "REST" and p["category"] == "FOOD":
+                # Lunch rest held at an actual restaurant counts toward real food spend
+                planned_food_vnd += max(35000, _place_avg_price(p))
 
     # Realistic motorbike fuel: ~42km/L * 24,000 VND/L, rounded to 10k
     fuel_vnd = max(180000, int(round((total_km / 42.0) * 24000 / 10000.0)) * 10000)
-    # Add baseline daily meals (breakfast/lunch/water on road & non-logged meals)
-    base_meal_per_day = {"BUDGET": 120000, "MODERATE": 160000, "COMFORT": 240000}.get(budget_tier, 160000)
-    food_vnd = max(days_count * base_meal_per_day, planned_food_vnd + days_count * 90000)
-    tickets_coffee_vnd = max(60000, planned_tickets_coffee_vnd)
+    # Light unlisted breakfast/water buffer only (no high artificial floor so REMOVE visibly reduces cost!)
+    corridor_days = min(2, days_count)
+    dalat_days = max(0, days_count - corridor_days)
+    road_water_buffer = corridor_days * 50000 + dalat_days * 40000
+    food_vnd = planned_food_vnd + road_water_buffer
+    tickets_coffee_vnd = planned_tickets_coffee_vnd
     total = stay_vnd + fuel_vnd + food_vnd + tickets_coffee_vnd
 
     result: dict[str, Any] = {
@@ -1249,8 +1465,20 @@ def generate_plan_v2(payload: PlanV2Request, user_id: Annotated[str, Depends(cur
     budget_tier = payload.budget_tier or _budget_vnd_to_tier(
         payload.budget_vnd, days_count, profile.get("budget_tier", "MODERATE")
     )
+    history = _recent_user_history(user_id)
+    rng = random.SystemRandom()
+    user_locked_stay = bool(payload.stay_place_id or payload.custom_stay is not None)
     stay_place = _select_stay_anchor(
-        user_id, payload.stay_place_id, payload.custom_stay, profile, budget_tier, payload.budget_vnd, nights
+        user_id,
+        payload.stay_place_id,
+        payload.custom_stay,
+        profile,
+        budget_tier,
+        payload.budget_vnd,
+        nights,
+        days_count=days_count,
+        recent_stays=history["recent_stays"],
+        rng=rng,
     )
     catalog = ustore.rich_catalog_by_id(user_id)
     weather = ext.fetch_corridor_weather(payload.departure_date.isoformat())
@@ -1265,22 +1493,44 @@ def generate_plan_v2(payload: PlanV2Request, user_id: Annotated[str, Depends(cur
         if len(safe_dalat) >= 15:
             all_dalat = safe_dalat
 
+    # Compute exact activity budget left after lodging, corridor fuel, and light snack buffer
+    stay_total_est = nights * (_place_avg_price(stay_place) or 450000)
+    est_fuel_and_snacks = 350000 + min(2, days_count) * 50000 + max(0, days_count - 2) * 40000
+    remaining_activity_budget: int | None = (
+        max(120000, payload.budget_vnd - stay_total_est - est_fuel_and_snacks)
+        if payload.budget_vnd
+        else None
+    )
+
     interest_set = set(merged_interests)
     all_dalat.sort(
         key=lambda c: (
             c["place_id"] in must_ids,
+            c["place_id"] not in history["recent_visits"],
             len(interest_set.intersection(c.get("interests", []))),
-            c.get("rating", 4.5),
+            float(c.get("rating", 4.5)),
+            -_place_avg_price(c),
         ),
         reverse=True,
     )
 
-    evening_foods = [
-        c for c in all_dalat
-        if c["category"] == "FOOD" and "EVENING" in c.get("best_time_of_day", [])
-    ]
-    evening_foods.sort(key=lambda c: ustore.haversine_km(stay_place["lat"], stay_place["lng"], c["lat"], c["lng"]))
-    day1_dinner = evening_foods[0] if evening_foods else None
+    max_dinner_budget = (
+        max(70000, int(remaining_activity_budget * 0.35))
+        if remaining_activity_budget is not None
+        else None
+    )
+    day1_dinner = _pick_day1_dinner(
+        all_dalat,
+        stay_place,
+        profile=profile,
+        interests=interest_set,
+        recent_visits=history["recent_visits"],
+        last_day1_dinners=history["last_day1_dinners"],
+        max_dinner_budget=max_dinner_budget,
+        rng=rng,
+    )
+    if remaining_activity_budget is not None and day1_dinner:
+        remaining_activity_budget = max(60000, remaining_activity_budget - _place_avg_price(day1_dinner))
 
     dalat_day_numbers = list(range(2, days_count))
     remaining_candidates = [c for c in all_dalat if not day1_dinner or c["place_id"] != day1_dinner["place_id"]]
@@ -1296,6 +1546,9 @@ def generate_plan_v2(payload: PlanV2Request, user_id: Annotated[str, Depends(cur
             stay_place=stay_place,
             candidates=remaining_candidates,
             weather_brief=weather["summary"],
+            budget_vnd=payload.budget_vnd,
+            remaining_activity_budget_vnd=remaining_activity_budget,
+            avoid_recent_place_ids=sorted(history["recent_visits"]),
         )
 
     origin_short = origin_point["name"].split("·")[0].strip()
@@ -1341,51 +1594,136 @@ def generate_plan_v2(payload: PlanV2Request, user_id: Annotated[str, Depends(cur
             weather["has_rain_risk"],
             max_stops_per_day=max_stops_per_day,
             hunt_clouds=hunt_clouds,
+            interests=merged_interests,
+            recent_visit_ids=history["recent_visits"],
+            activity_budget_vnd=remaining_activity_budget,
+            rng=rng,
         )
         day_picks.update(fb_picks)
         day_themes.update(fb_themes)
         if preset:
             ai_mode = "GUIDE_PRESET"
 
-    planned_days: list[dict[str, Any]] = []
-    planned_days.append(
-        _build_corridor_day(
-            day_date=payload.departure_date.isoformat(),
-            direction="UP",
-            start_time_str=payload.departure_time,
-            origin_point=origin_point,
-            stay_place=stay_place,
-            profile=profile,
-            min_rest_minutes=payload.min_rest_minutes,
-            catalog=catalog,
-            dinner_place=day1_dinner,
-        )
-    )
-    for dnum in dalat_day_numbers:
-        d_date = (payload.departure_date + timedelta(days=dnum - 1)).isoformat()
-        planned_days.append(
-            _build_dalat_exploration_day(
-                day_date=d_date,
-                stay_place=stay_place,
-                selected_places=day_picks[dnum],
+    def _assemble_days(
+        anchor_stay: dict[str, Any],
+        d1_dinner: dict[str, Any] | None,
+        picks_by_day: dict[int, list[dict[str, Any]]],
+    ) -> list[dict[str, Any]]:
+        built: list[dict[str, Any]] = [
+            _build_corridor_day(
+                day_date=payload.departure_date.isoformat(),
+                direction="UP",
+                start_time_str=payload.departure_time,
+                origin_point=origin_point,
+                stay_place=anchor_stay,
+                profile=profile,
                 min_rest_minutes=payload.min_rest_minutes,
-                avoid_night_riding=bool(profile.get("avoid_night_riding", True)),
-                hunt_clouds=hunt_clouds and dnum == 2,
+                catalog=catalog,
+                dinner_place=d1_dinner,
+            )
+        ]
+        for dnum in dalat_day_numbers:
+            d_date = (payload.departure_date + timedelta(days=dnum - 1)).isoformat()
+            built.append(
+                _build_dalat_exploration_day(
+                    day_date=d_date,
+                    stay_place=anchor_stay,
+                    selected_places=picks_by_day[dnum],
+                    min_rest_minutes=payload.min_rest_minutes,
+                    avoid_night_riding=bool(profile.get("avoid_night_riding", True)),
+                    hunt_clouds=hunt_clouds and dnum == 2,
+                )
+            )
+        ret_start = "07:00" if profile.get("experience_level") == "BEGINNER" else "08:00"
+        built.append(
+            _build_corridor_day(
+                day_date=payload.return_date.isoformat(),
+                direction="DOWN",
+                start_time_str=ret_start,
+                origin_point=origin_point,
+                stay_place=anchor_stay,
+                profile=profile,
+                min_rest_minutes=payload.min_rest_minutes,
+                catalog=catalog,
             )
         )
-    return_start = "07:00" if profile.get("experience_level") == "BEGINNER" else "08:00"
-    planned_days.append(
-        _build_corridor_day(
-            day_date=payload.return_date.isoformat(),
-            direction="DOWN",
-            start_time_str=return_start,
-            origin_point=origin_point,
-            stay_place=stay_place,
-            profile=profile,
-            min_rest_minutes=payload.min_rest_minutes,
-            catalog=catalog,
+        return built
+
+    planned_days = _assemble_days(stay_place, day1_dinner, day_picks)
+
+    # Pre-save strict budget guard: when user did NOT lock an expensive stay, ensure AI draft fits budget_vnd!
+    if payload.budget_vnd and not user_locked_stay:
+        pre_budget = _estimate_budget_exact(
+            planned_days, stay_place, origin_point, catalog, budget_tier, payload.budget_vnd
         )
-    )
+        if pre_budget["total_vnd"] > payload.budget_vnd:
+            # 1. Step down stay to a cheaper verified stay if lodging is pushing over budget
+            stays_all = ustore.query_rich_places(user_id=user_id, category="STAY", limit=40)
+            if profile.get("experience_level") == "BEGINNER":
+                stays_all = [s for s in stays_all if s.get("road_difficulty") == "EASY"] or stays_all
+            cheaper_stays = sorted(
+                [s for s in stays_all if _place_avg_price(s) < _place_avg_price(stay_place)],
+                key=lambda s: (_place_avg_price(s), -float(s.get("rating", 4.5))),
+            )
+            for cand_stay in cheaper_stays:
+                stay_place = cand_stay
+                day_themes["1"] = f"Khởi hành {origin_short} → QL20 → Đèo Bảo Lộc → {stay_place['name']}"
+                planned_days = _assemble_days(stay_place, day1_dinner, day_picks)
+                pre_budget = _estimate_budget_exact(
+                    planned_days, stay_place, origin_point, catalog, budget_tier, payload.budget_vnd
+                )
+                if pre_budget["total_vnd"] <= payload.budget_vnd:
+                    break
+
+        # 2. Swap expensive non-must visits to cheaper same-category spots or trim until within budget
+        must_set = set(must_ids)
+        for _ in range(10):
+            if pre_budget["total_vnd"] <= payload.budget_vnd:
+                break
+            used_now = {p["place_id"] for plist in day_picks.values() for p in plist}
+            if day1_dinner:
+                used_now.add(day1_dinner["place_id"])
+            best_target: tuple[int, int, dict[str, Any]] | None = None
+            for dnum in dalat_day_numbers:
+                for p in day_picks[dnum]:
+                    if p["place_id"] in must_set:
+                        continue
+                    avg = _place_avg_price(p)
+                    if avg >= 40000 and (best_target is None or avg > best_target[0]):
+                        best_target = (avg, dnum, p)
+            if day1_dinner and day1_dinner["place_id"] not in must_set:
+                d1_avg = _place_avg_price(day1_dinner)
+                if d1_avg >= 60000 and (best_target is None or d1_avg > best_target[0]):
+                    best_target = (d1_avg, 1, day1_dinner)
+            if best_target is None:
+                break
+            t_avg, t_day, t_place = best_target
+            cheaper_same_cat = sorted(
+                [
+                    c for c in all_dalat
+                    if c["category"] == t_place["category"]
+                    and c["place_id"] not in used_now
+                    and _place_avg_price(c) + 25000 <= t_avg
+                ],
+                key=lambda c: (_place_avg_price(c), -float(c.get("rating", 4.5))),
+            )
+            if cheaper_same_cat:
+                replacement = cheaper_same_cat[0]
+                if t_day == 1:
+                    day1_dinner = replacement
+                else:
+                    idx_p = day_picks[t_day].index(t_place)
+                    day_picks[t_day][idx_p] = replacement
+            elif t_day == 1:
+                day1_dinner = None
+            elif len(day_picks[t_day]) > 2:
+                day_picks[t_day].remove(t_place)
+            else:
+                break
+            planned_days = _assemble_days(stay_place, day1_dinner, day_picks)
+            pre_budget = _estimate_budget_exact(
+                planned_days, stay_place, origin_point, catalog, budget_tier, payload.budget_vnd
+            )
 
     class _SaveProxy:
         departure_date = payload.departure_date
@@ -1699,35 +2037,171 @@ def edit_plan_activity(
                 )
                 _persist_rebuilt_day(db, itinerary_id, d["day_id"], rebuilt["activities"])
 
-            # 4. If still over budget_vnd, switch to an affordable stay OR trim most expensive paid visit
+            # 4. If still over budget_vnd, actually rebalance stay + expensive paid visits until within budget!
             temp_it = owned(db, itinerary_id, user_id)
             temp_budget = _estimate_budget_exact(temp_it["days"], stay_place, origin_point, catalog, budget_tier, budget_vnd)
+            stay_changed_name: str | None = None
+            swapped_cheaper: list[str] = []
+
             if budget_vnd and temp_budget["total_vnd"] > budget_vnd:
-                # Try trimming the priciest non-essential visit on the fullest Da Lat day first
-                for d in temp_it["days"][1:-1]:
-                    d_places = [
-                        catalog[a["place_id"]]
-                        for a in d["activities"]
-                        if a["type"] == "VISIT" and a["status"] in ("PENDING", "DONE") and a.get("place_id") in catalog
+                nights_opt = max(1, total_days - 1)
+                is_custom_stay = bool(meta.get("custom_stay")) or stay_place.get("source_platform") == "USER_BOOKED_STAY"
+                if not is_custom_stay and temp_budget["stay_vnd"] > int(budget_vnd * 0.42):
+                    stays_pool = [
+                        p for p in catalog.values()
+                        if p.get("category") == "STAY"
+                        and p.get("source_platform") != "USER_BOOKED_STAY"
+                        and _place_avg_price(p) < _place_avg_price(stay_place)
                     ]
-                    if len(d_places) > 2:
-                        priciest = max(d_places, key=lambda p: p.get("price_max_vnd", 0))
-                        if priciest.get("price_max_vnd", 0) >= 80000:
-                            d_places.remove(priciest)
-                            trimmed.append(priciest["name"])
-                            rebuilt = _build_dalat_exploration_day(
+                    if is_beginner:
+                        stays_pool = [s for s in stays_pool if s.get("road_difficulty") == "EASY"] or stays_pool
+                    target_nightly = max(200000, int((budget_vnd * 0.42) / nights_opt))
+                    fitting_stays = [s for s in stays_pool if _place_avg_price(s) <= target_nightly]
+                    cand_list = (
+                        sorted(fitting_stays, key=lambda s: (float(s.get("rating", 4.5)), -_place_avg_price(s)), reverse=True)
+                        if fitting_stays
+                        else sorted(stays_pool, key=_place_avg_price)
+                    )
+                    if cand_list:
+                        stay_place = cand_list[0]
+                        stay_changed_name = stay_place["name"]
+                        d1_visits = [
+                            catalog[a["place_id"]]
+                            for a in temp_it["days"][0]["activities"]
+                            if a["type"] == "VISIT" and a["status"] in ("PENDING", "DONE") and a.get("place_id") in catalog
+                        ]
+                        rebuilt_d1 = _build_corridor_day(
+                            day_date=temp_it["days"][0]["date"],
+                            direction="UP",
+                            start_time_str=temp_it["departure_time"],
+                            origin_point=origin_point,
+                            stay_place=stay_place,
+                            profile=profile,
+                            min_rest_minutes=min_rest,
+                            catalog=catalog,
+                            dinner_place=d1_visits[0] if d1_visits else None,
+                        )
+                        _persist_rebuilt_day(db, itinerary_id, temp_it["days"][0]["day_id"], rebuilt_d1["activities"])
+                        for d in temp_it["days"][1:-1]:
+                            d_places = [
+                                catalog[a["place_id"]]
+                                for a in d["activities"]
+                                if a["type"] == "VISIT" and a["status"] in ("PENDING", "DONE") and a.get("place_id") in catalog
+                            ]
+                            rebuilt_mid = _build_dalat_exploration_day(
                                 day_date=d["date"],
                                 stay_place=stay_place,
                                 selected_places=d_places,
                                 min_rest_minutes=min_rest,
                                 avoid_night_riding=avoid_night,
                                 hunt_clouds=hunt_clouds and d["day_number"] == 2,
+                                force_include_all=True,
                             )
-                            _persist_rebuilt_day(db, itinerary_id, d["day_id"], rebuilt["activities"])
+                            _persist_rebuilt_day(db, itinerary_id, d["day_id"], rebuilt_mid["activities"])
+                        ret_start = "07:00" if is_beginner else "08:00"
+                        rebuilt_last = _build_corridor_day(
+                            day_date=temp_it["days"][-1]["date"],
+                            direction="DOWN",
+                            start_time_str=ret_start,
+                            origin_point=origin_point,
+                            stay_place=stay_place,
+                            profile=profile,
+                            min_rest_minutes=min_rest,
+                            catalog=catalog,
+                        )
+                        _persist_rebuilt_day(db, itinerary_id, temp_it["days"][-1]["day_id"], rebuilt_last["activities"])
+                        temp_it = owned(db, itinerary_id, user_id)
+                        temp_budget = _estimate_budget_exact(temp_it["days"], stay_place, origin_point, catalog, budget_tier, budget_vnd)
 
+                # Iteratively swap expensive visits to cheaper same-category alternatives or trim optional stops
+                all_dalat_pool = [
+                    p for p in catalog.values()
+                    if p.get("category") in ("COFFEE", "FOOD", "SIGHTSEEING")
+                    and p.get("area") != "EN_ROUTE"
+                    and (not is_beginner or p.get("road_difficulty") != "STEEP_PASS")
+                ]
+                for _ in range(10):
+                    if temp_budget["total_vnd"] <= budget_vnd:
+                        break
+                    used_ids_opt = {
+                        a["place_id"]
+                        for d in temp_it["days"]
+                        for a in d["activities"]
+                        if a["status"] in ("PENDING", "DONE") and a.get("place_id")
+                    }
+                    # Find priciest visit across exploration days & Day 1 dinner
+                    priciest_entry: tuple[int, dict[str, Any], list[dict[str, Any]], dict[str, Any]] | None = None
+                    for d in temp_it["days"][:-1]:
+                        d_places = [
+                            catalog[a["place_id"]]
+                            for a in d["activities"]
+                            if a["type"] == "VISIT" and a["status"] in ("PENDING", "DONE") and a.get("place_id") in catalog
+                        ]
+                        for p in d_places:
+                            avg = _place_avg_price(p)
+                            if avg >= 40000 and (priciest_entry is None or avg > priciest_entry[0]):
+                                priciest_entry = (avg, d, d_places, p)
+                    if priciest_entry is None:
+                        break
+                    p_avg, p_day, p_list, p_obj = priciest_entry
+                    cheaper_alts = sorted(
+                        [
+                            c for c in all_dalat_pool
+                            if c["category"] == p_obj["category"]
+                            and c["place_id"] not in used_ids_opt
+                            and _place_avg_price(c) + 25000 <= p_avg
+                        ],
+                        key=lambda c: (_place_avg_price(c), -float(c.get("rating", 4.5))),
+                    )
+                    if cheaper_alts:
+                        rep = cheaper_alts[0]
+                        new_list = [rep if x["place_id"] == p_obj["place_id"] else x for x in p_list]
+                        swapped_cheaper.append(f"{p_obj['name']} → {rep['name']}")
+                    elif p_day["day_number"] == 1:
+                        new_list = []
+                        trimmed.append(p_obj["name"])
+                    elif len(p_list) > 2:
+                        new_list = [x for x in p_list if x["place_id"] != p_obj["place_id"]]
+                        trimmed.append(p_obj["name"])
+                    else:
+                        break
+
+                    if p_day["day_number"] == 1:
+                        rebuilt_d = _build_corridor_day(
+                            day_date=p_day["date"],
+                            direction="UP",
+                            start_time_str=temp_it["departure_time"],
+                            origin_point=origin_point,
+                            stay_place=stay_place,
+                            profile=profile,
+                            min_rest_minutes=min_rest,
+                            catalog=catalog,
+                            dinner_place=new_list[0] if new_list else None,
+                        )
+                    else:
+                        rebuilt_d = _build_dalat_exploration_day(
+                            day_date=p_day["date"],
+                            stay_place=stay_place,
+                            selected_places=new_list,
+                            min_rest_minutes=min_rest,
+                            avoid_night_riding=avoid_night,
+                            hunt_clouds=hunt_clouds and p_day["day_number"] == 2,
+                            force_include_all=True,
+                        )
+                    _persist_rebuilt_day(db, itinerary_id, p_day["day_id"], rebuilt_d["activities"])
+                    temp_it = owned(db, itinerary_id, user_id)
+                    temp_budget = _estimate_budget_exact(temp_it["days"], stay_place, origin_point, catalog, budget_tier, budget_vnd)
+
+            summary_parts: list[str] = []
+            if stay_changed_name:
+                summary_parts.append(f"đổi nơi ở hợp ngân sách ({stay_changed_name})")
+            if swapped_cheaper:
+                summary_parts.append(f"đổi {len(swapped_cheaper)} điểm giá mềm hơn")
+            if trimmed:
+                summary_parts.append(f"cắt gọn {len(trimmed)} điểm lệch tuyến/tốn phí ({', '.join(trimmed[:2])})")
             change_summary = (
-                f"Đã tối ưu tuyến đường gần nhất và cắt gọn {len(trimmed)} điểm lệch tuyến/tốn sức ({', '.join(trimmed[:3])})."
-                if trimmed
+                "Đã tối ưu lộ trình: " + ", ".join(summary_parts) + "."
+                if summary_parts
                 else "Đã sắp xếp lại thứ tự các điểm theo tuyến đường ngắn nhất (Nearest-Neighbor)."
             )
 

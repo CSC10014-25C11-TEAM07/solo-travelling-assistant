@@ -546,6 +546,106 @@ class UpgradeV2Tests(unittest.TestCase):
                 f"Expected HTTPS production photo URL, got {item['image_url']}",
             )
 
+    def test_ai_budget_compliance_remove_reduces_cost_auto_optimize_and_diversity(self):
+        headers = self.demo_headers()
+        self.client.put(
+            "/api/v1/profile",
+            headers=headers,
+            json={"vehicle_type": "UNDERBONE", "experience_level": "INTERMEDIATE"},
+        )
+
+        # 1. Default AI generation with explicit 2.5M budget & NO user-picked stay MUST stay <= 2.5M!
+        day1_dinners: list[str] = []
+        day2_sets: list[frozenset[str]] = []
+        first_draft = None
+        for idx in range(3):
+            res = self.client.post(
+                "/api/v2/plans/generate",
+                headers=headers,
+                json={
+                    "departure_date": f"2026-12-{10 + idx:02d}",
+                    "return_date": f"2026-12-{12 + idx:02d}",
+                    "departure_time": "05:30",
+                    "interests": ["nature", "coffee", "food"],
+                    "min_rest_minutes": 60,
+                    "budget_vnd": 2500000,
+                    "trip_pace": "BALANCED",
+                    "hunt_clouds": False,
+                },
+            )
+            self.assertEqual(res.status_code, 201, res.text)
+            data = res.json()
+            if first_draft is None:
+                first_draft = data
+            eb = data["metadata"]["estimated_budget"]
+            self.assertLessEqual(
+                eb["total_vnd"],
+                2500000,
+                f"AI default draft #{idx} exceeded 2.5M budget: {eb}",
+            )
+            self.assertNotEqual(eb["budget_status"], "OVER_BUDGET")
+            d1_visits = [a["place_id"] for a in data["itinerary"]["days"][0]["activities"] if a["type"] == "VISIT" and a.get("place_id")]
+            if d1_visits:
+                day1_dinners.append(d1_visits[0])
+            d2_visits = frozenset(a["place_id"] for a in data["itinerary"]["days"][1]["activities"] if a["type"] == "VISIT" and a.get("place_id"))
+            day2_sets.append(d2_visits)
+
+        # 2. Diversity: 3 consecutive drafts MUST vary Day-1 dinner & Day-2 stops (no hardcoded Tao Ngo every time!)
+        self.assertGreaterEqual(len(set(day1_dinners)), 2, f"Day-1 dinners repeated identically: {day1_dinners}")
+        self.assertGreaterEqual(len(set(day2_sets)), 2, f"Day-2 visits repeated identically: {day2_sets}")
+
+        # 3. Removing a paid activity MUST strictly reduce estimated total_vnd!
+        assert first_draft is not None
+        iid = first_draft["draft_id"]
+        before_total = first_draft["metadata"]["estimated_budget"]["total_vnd"]
+        paid_visit = None
+        paid_day = None
+        for d in first_draft["itinerary"]["days"][:-1]:
+            for a in d["activities"]:
+                if a["type"] == "VISIT" and a.get("place") and ((a["place"].get("price_min_vnd") or 0) + (a["place"].get("price_max_vnd") or 0)) > 0:
+                    paid_visit = a
+                    paid_day = d["day_number"]
+                    break
+            if paid_visit:
+                break
+        self.assertIsNotNone(paid_visit)
+        removed = self.client.post(
+            f"/api/v2/plans/{iid}/edit-activity",
+            headers=headers,
+            json={"action": "REMOVE", "day_number": paid_day, "activity_id": paid_visit["activity_id"]},
+        )
+        self.assertEqual(removed.status_code, 200, removed.text)
+        after_total = removed.json()["metadata"]["estimated_budget"]["total_vnd"]
+        self.assertLess(after_total, before_total, f"Removing paid stop did not reduce cost: {before_total} -> {after_total}")
+
+        # 4. AUTO_OPTIMIZE on an over-budget draft (expensive Hotel Colline + 1.8M budget) MUST bring total_vnd <= budget_vnd!
+        over = self.client.post(
+            "/api/v2/plans/generate",
+            headers=headers,
+            json={
+                "departure_date": "2026-12-20",
+                "return_date": "2026-12-22",
+                "departure_time": "05:30",
+                "interests": ["coffee", "food"],
+                "min_rest_minutes": 60,
+                "stay_place_id": "DL-STAY-010",
+                "budget_vnd": 1800000,
+                "trip_pace": "BALANCED",
+            },
+        )
+        self.assertEqual(over.status_code, 201, over.text)
+        over_data = over.json()
+        self.assertEqual(over_data["metadata"]["estimated_budget"]["budget_status"], "OVER_BUDGET")
+        opt = self.client.post(
+            f"/api/v2/plans/{over_data['draft_id']}/edit-activity",
+            headers=headers,
+            json={"action": "AUTO_OPTIMIZE"},
+        )
+        self.assertEqual(opt.status_code, 200, opt.text)
+        opt_budget = opt.json()["metadata"]["estimated_budget"]
+        self.assertLessEqual(opt_budget["total_vnd"], 1800000, f"AUTO_OPTIMIZE still over budget: {opt_budget}")
+        self.assertNotEqual(opt_budget["budget_status"], "OVER_BUDGET")
+
 
 if __name__ == "__main__":
     unittest.main()

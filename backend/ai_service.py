@@ -746,27 +746,35 @@ def design_dalat_days_with_ai(
     stay_place: dict[str, Any],
     candidates: list[dict[str, Any]],
     weather_brief: str,
+    budget_vnd: int | None = None,
+    remaining_activity_budget_vnd: int | None = None,
+    avoid_recent_place_ids: list[str] | None = None,
 ) -> tuple[dict[str, Any] | None, str]:
-    """Ask Gemini to craft diverse, non-repeating Da Lat exploration days from grounded POIs."""
+    """Ask Gemini to craft diverse, budget-aware, non-repeating Da Lat exploration days from grounded POIs."""
     compact_pois = [
         {
             "place_id": item["place_id"],
             "name": item["name"],
             "category": item["category"],
+            "area": item.get("area"),
             "environment": item["environment"],
             "road_difficulty": item["road_difficulty"],
+            "price_avg_vnd": int(((item.get("price_min_vnd") or 0) + (item.get("price_max_vnd") or item.get("price_min_vnd") or 0)) / 2),
             "interests": item["interests"],
             "best_time": item["best_time_of_day"],
             "open": item["opening_hours"]["open"],
             "close": item["opening_hours"]["close"],
         }
-        for item in candidates[:32]
+        for item in candidates[:36]
     ]
     system_instruction = (
         "Bạn là AI kiến trúc sư lịch trình du lịch Đà Lạt cho người đi xe máy một mình. "
         "Hãy chọn cho MỖI NGÀY tại Đà Lạt đúng 4-5 địa điểm (gồm: 1 điểm sáng, 1 quán ăn trưa FOOD, "
         "1-2 điểm tham quan/cafe chiều, 1 quán ăn tối/chợ đêm FOOD) từ danh sách candidates. "
         "QUY TẮC BẮT BUỘC: Không lặp lại cùng một place_id giữa các ngày. "
+        "ƯU TIÊN ĐA DẠNG: Tránh tối đa các địa điểm nằm trong avoid_recent_place_ids để mỗi lần tạo lịch là trải nghiệm mới mẻ. "
+        "KIỂM SOÁT NGÂN SÁCH: Tổng price_avg_vnd của toàn bộ điểm chọn phải nhỏ hơn hoặc bằng remaining_activity_budget_vnd (nếu có). "
+        "GOM CỤM ĐỊA LÝ: Không trộn khu vực DALAT_CAUDAT và DALAT_TANUNG trong cùng một ngày. "
         "Nếu tay lái là BEGINNER, tránh địa điểm STEEP_PASS. "
         "Nếu dự báo có mưa chiều, ưu tiên địa điểm INDOOR vào chiều/tối. "
         "Viết trip_title, ai_summary và theme từng ngày bằng tiếng Việt hấp dẫn, súc tích."
@@ -777,6 +785,9 @@ def design_dalat_days_with_ai(
         "dalat_day_numbers": dalat_day_numbers,
         "requested_interests": interests,
         "weather_brief": weather_brief,
+        "budget_vnd": budget_vnd,
+        "remaining_activity_budget_vnd": remaining_activity_budget_vnd,
+        "avoid_recent_place_ids": (avoid_recent_place_ids or [])[:25],
         "candidates": compact_pois,
     }
     return _call_gemini_json(

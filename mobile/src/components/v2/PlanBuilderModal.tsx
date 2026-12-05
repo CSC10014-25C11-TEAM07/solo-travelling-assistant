@@ -16,7 +16,6 @@ import {
 import { AppIcon } from '@/components/ui/AppIcon';
 import {
   ActionButton,
-  BadgePill,
   RefreshPillButton,
   cardShadow,
   type AppIconName,
@@ -67,6 +66,19 @@ function addDaysFromIso(iso: string, add: number): string {
   return `${y}-${m}-${day}`;
 }
 
+function formatShortDate(iso: string): string {
+  const parts = iso.split('-');
+  if (parts.length !== 3) return iso;
+  return `${parts[2]}/${parts[1]}`;
+}
+
+function avgPlacePrice(place?: Partial<RichPlace> | null): number {
+  if (!place) return 0;
+  const pmin = place.price_min_vnd ?? 0;
+  const pmax = place.price_max_vnd ?? pmin;
+  return Math.round((pmin + pmax) / 2);
+}
+
 /** Deterministic non-mutating shuffle for "Làm mới" suggestion controls. */
 function shuffleWithSeed<T>(items: T[], seed: number): T[] {
   if (seed <= 0 || items.length <= 1) return items;
@@ -92,8 +104,8 @@ const DEFAULT_ORIGIN: HcmcOrigin = {
 
 const INTEREST_OPTIONS: { id: string; label: string; icon: AppIconName }[] = [
   { id: 'nature', label: 'Thiên nhiên', icon: 'leaf' },
-  { id: 'coffee', label: 'Cafe săn mây', icon: 'coffee' },
-  { id: 'food', label: 'Ẩm thực nóng', icon: 'food' },
+  { id: 'coffee', label: 'Cafe', icon: 'coffee' },
+  { id: 'food', label: 'Ẩm thực', icon: 'food' },
   { id: 'culture', label: 'Văn hóa', icon: 'book' },
   { id: 'chill', label: 'Chữa lành', icon: 'drop' },
   { id: 'photo', label: 'Check-in', icon: 'camera' },
@@ -107,10 +119,10 @@ const PACE_OPTIONS: {
 }[] = [
   { id: 'RELAXED', label: 'Thong thả', desc: '3 điểm/ngày', icon: 'leaf' },
   { id: 'BALANCED', label: 'Cân bằng', desc: '4–5 điểm/ngày', icon: 'sliders' },
-  { id: 'PACKED', label: 'Khám phá nhiều', desc: '6 điểm/ngày', icon: 'bolt' },
+  { id: 'PACKED', label: 'Dày đặc', desc: '6 điểm/ngày', icon: 'bolt' },
 ];
 
-const SWAP_PAGE_SIZE = 5;
+const SWAP_PAGE_SIZE = 6;
 
 export function PlanBuilderModal({
   visible,
@@ -129,6 +141,7 @@ export function PlanBuilderModal({
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
 
+  // Catalog & presets
   const [origins, setOrigins] = useState<HcmcOrigin[]>([DEFAULT_ORIGIN]);
   const [guidePresets, setGuidePresets] = useState<GuidePreset[]>([]);
   const [prepTips, setPrepTips] = useState<DalatPrepTip[]>([]);
@@ -137,6 +150,7 @@ export function PlanBuilderModal({
   const [spotsCatalog, setSpotsCatalog] = useState<RichPlace[]>([]);
   const [catalogLoaded, setCatalogLoaded] = useState(false);
 
+  // Step 1 core inputs
   const [origin, setOrigin] = useState<HcmcOrigin>(DEFAULT_ORIGIN);
   const [originQuery, setOriginQuery] = useState('');
   const [originResults, setOriginResults] = useState<GeocodeResult[]>([]);
@@ -147,6 +161,7 @@ export function PlanBuilderModal({
   const [departureDate, setDepartureDate] = useState(addDaysIso(2));
   const [departureTime, setDepartureTime] = useState('05:30');
   const [budgetInput, setBudgetInput] = useState('2500000');
+  const [showBudgetCustom, setShowBudgetCustom] = useState(false);
   const [tripPace, setTripPace] = useState<'RELAXED' | 'BALANCED' | 'PACKED'>('BALANCED');
   const [huntClouds, setHuntClouds] = useState(false);
   const [minRest, setMinRest] = useState(60);
@@ -154,15 +169,25 @@ export function PlanBuilderModal({
     profile?.travel_styles?.length ? profile.travel_styles.slice(0, 4) : ['nature', 'coffee', 'food']
   );
   const [guidePresetId, setGuidePresetId] = useState<string | null>(null);
-  const [showPrepTips, setShowPrepTips] = useState(false);
 
-  const [stayMode, setStayMode] = useState<'CATALOG' | 'CUSTOM' | 'AUTO'>('CATALOG');
+  // Step 1 Progressive Disclosure drawers & tooltips
+  const [originSheetOpen, setOriginSheetOpen] = useState(false);
+  const [scheduleSheetOpen, setScheduleSheetOpen] = useState(false);
+  const [advancedSheetOpen, setAdvancedSheetOpen] = useState(false);
+  const [showTimeTip, setShowTimeTip] = useState(false);
+
+  // Step 2 segmented tabs + stay & spots state
+  const [step2Tab, setStep2Tab] = useState<'STAY' | 'SPOTS'>('STAY');
+  const [stayMode, setStayMode] = useState<'AUTO' | 'CATALOG' | 'CUSTOM'>(
+    selectedStayId ? 'CATALOG' : 'AUTO'
+  );
   const [chosenStayId, setChosenStayId] = useState<string | null>(selectedStayId);
   const [staySearch, setStaySearch] = useState('');
   const [stayShuffleSeed, setStayShuffleSeed] = useState(0);
+  const [stayPreview, setStayPreview] = useState<RichPlace | null>(null);
   const [customStayName, setCustomStayName] = useState('');
   const [customStayAddr, setCustomStayAddr] = useState('');
-  const [customStayPrice, setCustomStayPrice] = useState('550000');
+  const [customStayPrice, setCustomStayPrice] = useState('450000');
   const [customStayCoords, setCustomStayCoords] = useState<{ lat: number; lng: number }>({
     lat: 11.9408,
     lng: 108.4451,
@@ -175,13 +200,25 @@ export function PlanBuilderModal({
   const [spotSearch, setSpotSearch] = useState('');
   const [spotShuffleSeed, setSpotShuffleSeed] = useState(0);
 
+  // Step 3 Studio state
   const [draft, setDraft] = useState<(EnrichedTrip & { draft_id: string }) | null>(null);
+  const [activeDayNum, setActiveDayNum] = useState(1);
+  const [showBudgetDetail, setShowBudgetDetail] = useState(false);
+  const [showWeatherTip, setShowWeatherTip] = useState(false);
+  const [showWarningsDetail, setShowWarningsDetail] = useState(false);
   const [busy, setBusy] = useState(false);
   const [editBusy, setEditBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState('');
   const [changeNotice, setChangeNotice] = useState('');
 
+  // Step 3 Progressive Disclosure sheets (Action menu / Swap / Add)
+  const [actionMenuAct, setActionMenuAct] = useState<{
+    dayNumber: number;
+    activityId: string;
+    name: string;
+    mapsUrl?: string | null;
+  } | null>(null);
   const [swapTarget, setSwapTarget] = useState<{
     dayNumber: number;
     activityId: string;
@@ -204,13 +241,9 @@ export function PlanBuilderModal({
     if (!place) return;
     if (place.name) setCustomStayName(place.name);
     if (place.address) setCustomStayAddr(place.address);
-    const minP = place.price_min_vnd ?? 0;
-    const maxP = place.price_max_vnd ?? 0;
-    const avgPrice =
-      minP > 0 && maxP > 0
-        ? Math.round(((minP + maxP) / 2) / 10000) * 10000
-        : minP || maxP || 550000;
-    setCustomStayPrice(String(Math.max(100000, avgPrice)));
+    const avgPrice = avgPlacePrice(place);
+    const rounded = avgPrice > 0 ? Math.round(avgPrice / 10000) * 10000 : 450000;
+    setCustomStayPrice(String(Math.max(100000, rounded)));
     if (typeof place.lat === 'number' && typeof place.lng === 'number') {
       setCustomStayCoords({ lat: place.lat, lng: place.lng });
     }
@@ -248,7 +281,7 @@ export function PlanBuilderModal({
     };
   }, [visible, catalogLoaded]);
 
-  // Feedback #3 & #4: Sync Explore-selected homestay into Step 2 AND auto-fill Custom Stay fields
+  // Feedback #3 & #4: Sync Explore-selected stay into Step 2 & auto-fill Custom Stay fields
   const syncStayKey =
     visible && selectedStayId
       ? `${selectedStayId}|${staysCatalog.some(st => st.place_id === selectedStayId) ? 'cat' : 'ctx'}`
@@ -259,6 +292,7 @@ export function PlanBuilderModal({
   } else if (syncStayKey && syncStayKey !== lastSyncedStayKey) {
     setLastSyncedStayKey(syncStayKey);
     setChosenStayId(selectedStayId);
+    setStayMode('CATALOG');
     const matched = staysCatalog.find(st => st.place_id === selectedStayId) ?? selectedStayPlace;
     if (matched) {
       populateCustomStayFromPlace(matched);
@@ -280,7 +314,8 @@ export function PlanBuilderModal({
 
   const budgetVnd = Math.max(500000, Number(budgetInput.replace(/[^0-9]/g, '')) || 2500000);
   const nights = Math.max(1, daysCount - 1);
-  const suggestedNightlyCap = Math.round((budgetVnd * 0.4) / nights / 10000) * 10000;
+  // Match backend average nightly cap accurately
+  const suggestedNightlyCap = Math.max(200000, Math.round((budgetVnd * 0.42) / nights / 10000) * 10000);
 
   const filteredStays = useMemo(() => {
     const q = staySearch.trim().toLowerCase();
@@ -289,8 +324,8 @@ export function PlanBuilderModal({
       return `${st.name} ${st.address} ${st.solo_tips}`.toLowerCase().includes(q);
     });
     const ranked = [...list].sort((a, b) => {
-      const aFit = a.price_min_vnd <= suggestedNightlyCap ? 1 : 0;
-      const bFit = b.price_min_vnd <= suggestedNightlyCap ? 1 : 0;
+      const aFit = avgPlacePrice(a) <= suggestedNightlyCap ? 1 : 0;
+      const bFit = avgPlacePrice(b) <= suggestedNightlyCap ? 1 : 0;
       if (aFit !== bFit) return bFit - aFit;
       return b.rating - a.rating;
     });
@@ -354,12 +389,17 @@ export function PlanBuilderModal({
     setStep(1);
     setError('');
     setChangeNotice('');
+    setOriginSheetOpen(false);
+    setScheduleSheetOpen(false);
+    setAdvancedSheetOpen(false);
+    setStayPreview(null);
+    setActionMenuAct(null);
     setSwapTarget(null);
     setAddDayNumber(null);
     onClose();
   }
 
-  function handleSelectStayMode(nextMode: 'CATALOG' | 'CUSTOM' | 'AUTO') {
+  function handleSelectStayMode(nextMode: 'AUTO' | 'CATALOG' | 'CUSTOM') {
     setStayMode(nextMode);
     if (nextMode === 'CUSTOM' && !customStayName.trim() && activeChosenStayObj) {
       populateCustomStayFromPlace(activeChosenStayObj);
@@ -413,11 +453,10 @@ export function PlanBuilderModal({
           navigator.geolocation.getCurrentPosition(
             pos => {
               setOrigin({
-                name: `Vị trí GPS của tôi (${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)})`,
+                name: `GPS (${pos.coords.latitude.toFixed(3)}, ${pos.coords.longitude.toFixed(3)})`,
                 lat: Number(pos.coords.latitude.toFixed(5)),
                 lng: Number(pos.coords.longitude.toFixed(5)),
-                exit_tip:
-                  'Hệ thống sẽ tính tuyến đường từ đúng tọa độ GPS hiện tại của bạn ra QL1A → Dầu Giây → QL20.',
+                exit_tip: 'Tính tuyến trực tiếp từ tọa độ GPS hiện tại ra QL1A → QL20.',
               });
               resolve();
             },
@@ -428,22 +467,20 @@ export function PlanBuilderModal({
       } else {
         const { status } = await Location.requestForegroundPermissionsAsync();
         if (status !== 'granted') {
-          setError(
-            'Chưa được cấp quyền GPS. Hãy chọn quận/huyện TP.HCM hoặc tìm địa chỉ cụ thể bên dưới.'
-          );
+          setError('Chưa có quyền GPS. Bạn có thể bấm "Đổi" để chọn khu vực.');
           return;
         }
         const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
         setOrigin({
-          name: `Vị trí GPS của tôi (${loc.coords.latitude.toFixed(4)}, ${loc.coords.longitude.toFixed(4)})`,
+          name: `GPS (${loc.coords.latitude.toFixed(3)}, ${loc.coords.longitude.toFixed(3)})`,
           lat: Number(loc.coords.latitude.toFixed(5)),
           lng: Number(loc.coords.longitude.toFixed(5)),
-          exit_tip:
-            'Hệ thống sẽ tính tuyến đường từ đúng tọa độ GPS hiện tại của bạn ra QL1A → Dầu Giây → QL20.',
+          exit_tip: 'Tính tuyến trực tiếp từ tọa độ GPS hiện tại ra QL1A → QL20.',
         });
       }
+      setOriginSheetOpen(false);
     } catch {
-      setError('Không lấy được GPS lúc này. Bạn có thể chọn nhanh khu vực TP.HCM hoặc gõ tên đường để tìm!');
+      setError('Không lấy được GPS lúc này. Hãy chọn nhanh quận/huyện.');
     } finally {
       setGpsBusy(false);
     }
@@ -491,13 +528,11 @@ export function PlanBuilderModal({
 
   async function handleGenerateDraft() {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(departureDate)) {
-      setError('Ngày khởi hành cần đúng định dạng YYYY-MM-DD (VD: 2026-12-06).');
+      setError('Ngày khởi hành cần dạng YYYY-MM-DD (VD: 2026-12-07).');
       return;
     }
     if (stayMode === 'CUSTOM' && customStayName.trim().length < 2) {
-      setError(
-        'Vui lòng nhập tên nơi lưu trú bạn đã đặt hoặc chuyển sang chọn từ danh sách xác thực.'
-      );
+      setError('Vui lòng nhập tên nơi lưu trú hoặc chuyển sang "AI chọn giúp".');
       return;
     }
 
@@ -515,7 +550,7 @@ export function PlanBuilderModal({
               lng: customStayCoords.lng,
               price_per_night_vnd: Math.max(
                 100000,
-                Number(customStayPrice.replace(/[^0-9]/g, '')) || 500000
+                Number(customStayPrice.replace(/[^0-9]/g, '')) || 450000
               ),
             }
           : null;
@@ -540,6 +575,10 @@ export function PlanBuilderModal({
         use_rider_profile: true,
       });
       setDraft(res);
+      setActiveDayNum((res.itinerary?.days?.length ?? 0) >= 2 ? 2 : 1);
+      setShowBudgetDetail(false);
+      setShowWarningsDetail(false);
+      setShowWeatherTip(false);
       setStep(3);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Không thể tạo bản nháp lịch trình.');
@@ -550,6 +589,7 @@ export function PlanBuilderModal({
 
   async function handleOpenSwap(dayNumber: number, activityId: string, activityName: string) {
     if (!draft) return;
+    setActionMenuAct(null);
     setSwapTarget({ dayNumber, activityId, activityName });
     setSwapLoading(true);
     setSwapAlts([]);
@@ -572,6 +612,7 @@ export function PlanBuilderModal({
       const updated = await editPlanActivity(draft.draft_id, payload);
       setDraft({ ...updated, draft_id: draft.draft_id });
       setChangeNotice(updated.change_summary);
+      setActionMenuAct(null);
       setSwapTarget(null);
       setAddDayNumber(null);
     } catch (e) {
@@ -613,9 +654,26 @@ export function PlanBuilderModal({
       : budgetInfo?.budget_status === 'NEAR_LIMIT'
         ? theme.warning
         : theme.success;
+  const activePreset = guidePresets.find(p => p.id === guidePresetId) ?? null;
+  const paceLabel = PACE_OPTIONS.find(p => p.id === tripPace)?.label ?? 'Cân bằng';
+  const originShort = origin.name.split('·')[0].trim();
+
+  const stayTabSummary =
+    stayMode === 'AUTO'
+      ? 'AI chọn'
+      : stayMode === 'CUSTOM'
+        ? customStayName.trim() || 'Tự nhập'
+        : activeChosenStayObj?.name
+          ? '1 đã chọn'
+          : 'Danh sách';
 
   const shownStays = filteredStays.slice(0, 10);
-  const shownSpots = filteredSpots.slice(0, 12);
+  const shownSpots = filteredSpots.slice(0, 14);
+  const draftDays = draft?.itinerary?.days ?? [];
+  const selectedDraftDay =
+    draftDays.find(d => d.day_number === activeDayNum) ?? draftDays[0] ?? null;
+  const isSelectedReturnDay =
+    selectedDraftDay != null && selectedDraftDay.day_number === draftDays.length;
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={resetAndClose}>
@@ -623,347 +681,223 @@ export function PlanBuilderModal({
         <View style={[s.sheet, cardShadow(theme)]}>
           <View style={s.handle} />
 
-          {/* Header */}
+          {/* Clean Minimal Sticky Header + 3-Segment Progress Bar */}
           <View style={s.header}>
-            <View style={{ flex: 1, gap: 2 }}>
-              <View style={s.eyebrowRow}>
-                <AppIcon name="sparkle" size={13} color={theme.accentDark} weight="duotone" />
-                <Text style={s.eyebrow}>STUDIO LẬP KẾ HOẠCH ĐÀ LẠT · AI CO-PILOT</Text>
-              </View>
-              <Text accessibilityRole="header" style={s.title}>
+            {step > 1 ? (
+              <Pressable
+                onPress={() => {
+                  setError('');
+                  setStep(step === 3 ? 2 : 1);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Quay lại bước trước"
+                style={({ pressed }) => [s.iconBtn, pressed && { opacity: 0.72 }]}
+              >
+                <AppIcon name="arrowLeft" size={18} color={theme.ink} weight="bold" />
+              </Pressable>
+            ) : (
+              <View style={s.iconBtnSpacer} />
+            )}
+
+            <View style={{ flex: 1, alignItems: 'center' }}>
+              <Text accessibilityRole="header" style={s.title} numberOfLines={1}>
                 {step === 1
-                  ? 'Bước 1: Chuẩn bị & Xuất phát'
+                  ? 'Tạo chuyến đi'
                   : step === 2
-                    ? 'Bước 2: Lưu trú & Điểm muốn đi'
-                    : 'Bước 3: Chỉnh sửa & Tối ưu'}
+                    ? 'Chỗ ở & Điểm ghé'
+                    : 'Xem & Chỉnh lịch'}
               </Text>
             </View>
+
             <Pressable
               onPress={resetAndClose}
               accessibilityRole="button"
-              accessibilityLabel="Đóng Studio lập kế hoạch"
-              style={({ pressed }) => [s.closeBtn, pressed && { opacity: 0.78 }]}
+              accessibilityLabel="Đóng"
+              style={({ pressed }) => [s.iconBtn, pressed && { opacity: 0.72 }]}
             >
               <AppIcon name="close" size={18} color={theme.ink} weight="bold" />
             </Pressable>
           </View>
 
-          {/* 3-Step Stepper */}
-          <View style={s.stepper}>
-            {[
-              { num: 1 as const, label: '1. Chuẩn bị' },
-              { num: 2 as const, label: '2. Chỗ ở & Điểm' },
-              { num: 3 as const, label: '3. Studio chỉnh' },
-            ].map(st => {
-              const active = step === st.num;
-              const passed = step > st.num;
-              const clickable = st.num < 3 || !!draft;
+          {/* Slim 3-Step Indicator (clickable for completed steps) */}
+          <View style={s.progressRow}>
+            {([1, 2, 3] as const).map(num => {
+              const filled = step >= num;
+              const canJump = num < 3 || !!draft;
               return (
                 <Pressable
-                  key={st.num}
-                  disabled={!clickable}
-                  onPress={() => clickable && setStep(st.num)}
-                  style={[
-                    s.stepPill,
-                    active && s.stepPillActive,
-                    passed && s.stepPillDone,
-                  ]}
-                >
-                  {passed && <AppIcon name="check" size={13} color={theme.pine} weight="bold" />}
-                  <Text
-                    style={[
-                      s.stepText,
-                      active && s.stepTextActive,
-                      passed && s.stepTextDone,
-                    ]}
-                  >
-                    {st.label}
-                  </Text>
-                </Pressable>
+                  key={num}
+                  disabled={!canJump}
+                  onPress={() => canJump && setStep(num)}
+                  style={[s.progressBarSeg, filled && { backgroundColor: theme.pine }]}
+                  accessibilityLabel={`Bước ${num}`}
+                />
               );
             })}
+            <Text style={s.stepCounter}>Bước {step}/3</Text>
           </View>
 
-          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.body}>
-            {/* ==================== STEP 1 ==================== */}
+          {/* ==================== MAIN WORKSPACE ==================== */}
+          <ScrollView
+            style={{ flex: 1 }}
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={s.body}
+          >
+            {/* ==================== STEP 1: SINGLE CLEAN SCREEN ==================== */}
             {step === 1 && (
               <>
-                {profile?.ai_memory_summary ? (
-                  <View style={s.memoryBox}>
-                    <View style={s.inlineTitleRow}>
-                      <AppIcon name="cpu" size={15} color={theme.pine} weight="duotone" />
-                      <Text style={s.memoryTitle}>Hồ sơ Tay lái đang áp dụng</Text>
-                    </View>
-                    <Text style={s.memorySub}>{profile.ai_memory_summary}</Text>
-                  </View>
-                ) : null}
-
-                {/* Dynamic Origin Picker */}
-                <View style={s.card}>
+                {/* 1. Origin Row */}
+                <View style={s.section}>
+                  <Text style={s.sectionLabel}>XUẤT PHÁT</Text>
                   <View style={s.rowBetween}>
-                    <View style={s.inlineTitleRow}>
-                      <AppIcon name="pin" size={16} color={theme.pine} weight="duotone" />
-                      <Text style={s.label}>Điểm xuất phát (TP.HCM & lân cận)</Text>
-                    </View>
                     <Pressable
-                      disabled={gpsBusy}
-                      onPress={() => void handleDetectOriginGps()}
-                      style={s.gpsBtn}
+                      onPress={() => setOriginSheetOpen(true)}
+                      style={s.originSummaryPress}
                     >
-                      <AppIcon name="gps" size={14} color={theme.info} weight="duotone" />
-                      <Text style={s.gpsBtnText}>{gpsBusy ? 'Định vị…' : 'Lấy GPS'}</Text>
+                      <AppIcon name="pin" size={18} color={theme.pine} weight="duotone" />
+                      <Text style={s.valueText} numberOfLines={1}>
+                        {originShort}
+                      </Text>
                     </Pressable>
-                  </View>
-
-                  <View style={s.originBanner}>
-                    <View style={s.inlineTitleRow}>
-                      <AppIcon name="checkCircle" size={15} color={theme.pine} weight="fill" />
-                      <Text style={s.originChosenName}>{origin.name}</Text>
+                    <View style={s.inlineActions}>
+                      <Pressable
+                        disabled={gpsBusy}
+                        onPress={() => void handleDetectOriginGps()}
+                        style={s.ghostChip}
+                      >
+                        <AppIcon name="gps" size={14} color={theme.pine} weight="duotone" />
+                        <Text style={s.ghostChipText}>{gpsBusy ? '…' : 'GPS'}</Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => setOriginSheetOpen(true)}
+                        style={s.ghostChip}
+                      >
+                        <Text style={s.ghostChipText}>Đổi</Text>
+                        <AppIcon name="caretRight" size={13} color={theme.muted} weight="bold" />
+                      </Pressable>
                     </View>
-                    {!!origin.exit_tip && (
-                      <Text style={s.originTip}>Lộ trình thoát cửa ngõ: {origin.exit_tip}</Text>
-                    )}
                   </View>
+                </View>
 
-                  <View style={s.searchRow}>
-                    <TextInput
-                      value={originQuery}
-                      onChangeText={setOriginQuery}
-                      placeholder="Tìm địa chỉ cụ thể (VD: ĐH Bách Khoa, Hàng Xanh…)"
-                      placeholderTextColor={theme.muted}
-                      style={[s.input, { flex: 1 }]}
-                      onSubmitEditing={() => void handleSearchOrigin()}
-                    />
-                    <Pressable
-                      disabled={originSearching}
-                      onPress={() => void handleSearchOrigin()}
-                      style={s.searchBtn}
-                    >
-                      <Text style={s.searchBtnText}>{originSearching ? '…' : 'Tìm'}</Text>
-                    </Pressable>
-                  </View>
+                <View style={s.divider} />
 
-                  {originResults.length > 0 && (
-                    <View style={s.geoList}>
-                      {originResults.map((r, idx) => (
+                {/* 2. Duration, Date & Departure Time */}
+                <View style={s.section}>
+                  <Text style={s.sectionLabel}>THỜI GIAN</Text>
+                  <View style={s.chipRow}>
+                    {[2, 3, 4, 5].map(n => {
+                      const active = daysCount === n;
+                      return (
                         <Pressable
-                          key={`${r.lat}-${r.lng}-${idx}`}
-                          onPress={() => {
-                            setOrigin({
-                              name: r.name,
-                              lat: r.lat,
-                              lng: r.lng,
-                              exit_tip:
-                                r.exit_tip ||
-                                'Lộ trình xe máy sẽ dẫn trực tiếp từ địa chỉ này ra QL1A → Dầu Giây → QL20.',
-                            });
-                            setOriginResults([]);
-                            setOriginQuery('');
-                          }}
-                          style={s.geoItem}
+                          key={n}
+                          onPress={() => setDaysCount(n)}
+                          style={[s.pill, active && s.pillActive]}
                         >
-                          <Text style={s.geoTitle} numberOfLines={1}>
-                            {r.name}
-                          </Text>
-                          <Text style={s.geoAddr} numberOfLines={1}>
-                            {r.address}
+                          <Text style={[s.pillText, active && s.pillTextActive]}>
+                            {n}N{n - 1}Đ
                           </Text>
                         </Pressable>
-                      ))}
-                    </View>
+                      );
+                    })}
+                  </View>
+
+                  <View style={s.metaTriggerRow}>
+                    <Pressable
+                      onPress={() => setScheduleSheetOpen(true)}
+                      style={s.metaSelectBtn}
+                    >
+                      <AppIcon name="calendar" size={15} color={theme.pine} weight="duotone" />
+                      <Text style={s.metaSelectLabel}>Ngày</Text>
+                      <Text style={s.metaSelectVal}>{formatShortDate(departureDate)}</Text>
+                      <AppIcon name="caretDown" size={13} color={theme.muted} weight="bold" />
+                    </Pressable>
+
+                    <Pressable
+                      onPress={() => setScheduleSheetOpen(true)}
+                      style={s.metaSelectBtn}
+                    >
+                      <AppIcon name="clock" size={15} color={theme.pine} weight="duotone" />
+                      <Text style={s.metaSelectLabel}>Giờ</Text>
+                      <Text style={s.metaSelectVal}>{departureTime}</Text>
+                      <AppIcon name="caretDown" size={13} color={theme.muted} weight="bold" />
+                    </Pressable>
+
+                    <Pressable
+                      onPress={() => setShowTimeTip(v => !v)}
+                      accessibilityLabel="Gợi ý giờ xuất phát"
+                      style={[s.infoIconBtn, showTimeTip && { borderColor: theme.pine }]}
+                    >
+                      <AppIcon name="info" size={16} color={theme.pine} weight="duotone" />
+                    </Pressable>
+                  </View>
+
+                  {showTimeTip && (
+                    <Text style={s.tooltipText}>
+                      Khuyên xuất phát 05:00–06:00 để qua Đèo Bảo Lộc mát mẻ trước mưa chiều.
+                    </Text>
                   )}
-
-                  <Text style={s.subLabel}>Hoặc chọn nhanh cửa ngõ / khu vực tại TP.HCM:</Text>
-                  <View style={s.row}>
-                    {origins.map(hub => {
-                      const active = origin.name === hub.name;
-                      return (
-                        <Pressable
-                          key={hub.id || hub.name}
-                          onPress={() => setOrigin(hub)}
-                          style={[s.chip, active && s.chipActive]}
-                        >
-                          <Text style={[s.chipText, active && s.chipTextActive]}>
-                            {hub.name.split('·')[0].trim()}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
                 </View>
 
-                {/* Duration, Date & Time */}
-                <View style={s.card}>
-                  <View style={s.inlineTitleRow}>
-                    <AppIcon name="calendar" size={16} color={theme.pine} weight="duotone" />
-                    <Text style={s.label}>Thời gian & Giờ xuất phát</Text>
-                  </View>
-                  <View style={s.row}>
-                    {[2, 3, 4, 5].map(n => (
-                      <Pressable
-                        key={n}
-                        onPress={() => setDaysCount(n)}
-                        style={[s.chip, daysCount === n && s.chipActive]}
-                      >
-                        <Text style={[s.chipText, daysCount === n && s.chipTextActive]}>
-                          {n}N{n - 1}Đ
-                        </Text>
-                      </Pressable>
-                    ))}
-                  </View>
+                <View style={s.divider} />
 
-                  <Text style={s.subLabel}>Ngày khởi hành (chọn nhanh hoặc nhập YYYY-MM-DD):</Text>
-                  <View style={s.row}>
-                    {[
-                      { offset: 1, label: 'Ngày mai' },
-                      { offset: 2, label: '2 ngày nữa' },
-                      { offset: 5, label: 'Cuối tuần' },
-                    ].map(opt => {
-                      const iso = addDaysIso(opt.offset);
-                      const active = departureDate === iso;
-                      return (
-                        <Pressable
-                          key={opt.offset}
-                          onPress={() => setDepartureDate(iso)}
-                          style={[s.chip, active && s.chipActive]}
-                        >
-                          <Text style={[s.chipText, active && s.chipTextActive]}>
-                            {opt.label} ({iso.slice(5)})
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                  <TextInput
-                    value={departureDate}
-                    onChangeText={setDepartureDate}
-                    placeholder="YYYY-MM-DD"
-                    placeholderTextColor={theme.muted}
-                    style={s.input}
-                  />
-
-                  <Text style={s.subLabel}>
-                    Giờ khởi hành (khuyên 05:00–06:00 để qua Đèo Bảo Lộc trước mưa chiều):
-                  </Text>
-                  <View style={s.row}>
-                    {['04:30', '05:00', '05:30', '06:00', '07:00', '08:00'].map(t => (
-                      <Pressable
-                        key={t}
-                        onPress={() => setDepartureTime(t)}
-                        style={[s.chip, departureTime === t && s.chipActive]}
-                      >
-                        <Text
-                          style={[
-                            s.chipText,
-                            { fontFamily: fonts.monoBold },
-                            departureTime === t && s.chipTextActive,
-                          ]}
-                        >
-                          {t}
-                        </Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                </View>
-
-                {/* Explicit VND Budget */}
-                <View style={s.card}>
+                {/* 3. Budget */}
+                <View style={s.section}>
                   <View style={s.rowBetween}>
-                    <View style={s.inlineTitleRow}>
-                      <AppIcon name="wallet" size={16} color={theme.pine} weight="duotone" />
-                      <Text style={s.label}>Tổng ngân sách chuyến đi (VNĐ)</Text>
-                    </View>
-                    <Text style={s.budgetHighlight}>{formatVnd(budgetVnd)}</Text>
+                    <Text style={s.sectionLabel}>NGÂN SÁCH DỰ KIẾN</Text>
+                    <Text style={s.metricAccent}>{formatVnd(budgetVnd)}</Text>
                   </View>
-                  <TextInput
-                    value={budgetInput}
-                    onChangeText={v => setBudgetInput(v.replace(/[^0-9]/g, ''))}
-                    keyboardType="numeric"
-                    placeholder="Nhập tổng tiền VNĐ (VD: 2500000)"
-                    placeholderTextColor={theme.muted}
-                    style={s.input}
-                  />
-                  <View style={s.row}>
+                  <View style={s.chipRow}>
                     {budgetChips.map(val => {
                       const active = budgetVnd === val;
                       return (
                         <Pressable
                           key={val}
-                          onPress={() => setBudgetInput(String(val))}
-                          style={[s.chip, active && s.chipActive]}
+                          onPress={() => {
+                            setBudgetInput(String(val));
+                            setShowBudgetCustom(false);
+                          }}
+                          style={[s.pill, active && s.pillActive]}
                         >
-                          <Text style={[s.chipText, active && s.chipTextActive]}>
-                            {(val / 1000000).toFixed(1).replace('.0', '')} triệu
+                          <Text style={[s.pillText, active && s.pillTextActive]}>
+                            {(val / 1000000).toFixed(1).replace('.0', '')}tr
                           </Text>
                         </Pressable>
                       );
                     })}
+                    <Pressable
+                      onPress={() => setShowBudgetCustom(v => !v)}
+                      style={[s.pill, showBudgetCustom && s.pillActive]}
+                    >
+                      <Text style={[s.pillText, showBudgetCustom && s.pillTextActive]}>
+                        Số khác
+                      </Text>
+                    </Pressable>
                   </View>
-                  <Text style={s.budgetHint}>
-                    Phân bổ gợi ý cho {daysCount}N{nights}Đ: Phòng ≤{' '}
-                    <Text style={{ fontFamily: fonts.sansBold, color: theme.pine }}>
-                      {formatVnd(suggestedNightlyCap)}/đêm
-                    </Text>{' '}
-                    · Xăng xe máy ~{formatVnd(210000)} · Ăn uống & Cafe còn ~
-                    {formatVnd(Math.max(300000, budgetVnd - suggestedNightlyCap * nights - 210000))}.
-                  </Text>
+                  {showBudgetCustom && (
+                    <TextInput
+                      value={budgetInput}
+                      onChangeText={v => setBudgetInput(v.replace(/[^0-9]/g, ''))}
+                      keyboardType="numeric"
+                      placeholder="Nhập ngân sách VNĐ (VD: 2500000)"
+                      placeholderTextColor={theme.muted}
+                      style={s.input}
+                    />
+                  )}
                 </View>
 
-                {/* Pace, Cloud Hunting & Presets */}
-                <View style={s.card}>
-                  <View style={s.inlineTitleRow}>
-                    <AppIcon name="pine" size={16} color={theme.pine} weight="duotone" />
-                    <Text style={s.label}>Nhịp độ & Phong cách khám phá Đà Lạt</Text>
-                  </View>
-                  <View style={s.row}>
-                    {PACE_OPTIONS.map(p => {
-                      const active = tripPace === p.id;
-                      return (
-                        <Pressable
-                          key={p.id}
-                          onPress={() => setTripPace(p.id)}
-                          style={[s.chip, active && s.chipActive]}
-                        >
-                          <AppIcon
-                            name={p.icon}
-                            size={14}
-                            color={active ? theme.onPine : theme.muted}
-                            weight={active ? 'fill' : 'duotone'}
-                          />
-                          <Text style={[s.chipText, active && s.chipTextActive]}>
-                            {p.label} ({p.desc})
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
+                <View style={s.divider} />
 
-                  <Pressable
-                    onPress={() => setHuntClouds(v => !v)}
-                    accessibilityRole="checkbox"
-                    accessibilityState={{ checked: huntClouds }}
-                    style={[s.toggleRow, huntClouds && s.toggleRowActive]}
-                  >
-                    <AppIcon
-                      name={huntClouds ? 'checkSquare' : 'square'}
-                      size={20}
-                      color={huntClouds ? theme.pine : theme.muted}
-                      weight={huntClouds ? 'fill' : 'regular'}
-                    />
-                    <Text style={[s.toggleText, huntClouds && { color: theme.pine }]}>
-                      Lịch trình Săn mây sáng sớm (khởi hành 05:15 tại Đà Lạt)
-                    </Text>
-                  </Pressable>
-
-                  <Text style={s.subLabel}>Gu trải nghiệm ưu tiên:</Text>
-                  <View style={s.row}>
+                {/* 4. Experience Interests + Cloud Hunting */}
+                <View style={s.section}>
+                  <Text style={s.sectionLabel}>GU TRẢI NGHIỆM</Text>
+                  <View style={s.chipRow}>
                     {INTEREST_OPTIONS.map(item => {
                       const active = interests.includes(item.id);
                       return (
                         <Pressable
                           key={item.id}
                           onPress={() => toggleInterest(item.id)}
-                          style={[s.chip, active && s.chipActive]}
+                          style={[s.pill, active && s.pillActive]}
                         >
                           <AppIcon
                             name={item.icon}
@@ -971,1034 +905,1388 @@ export function PlanBuilderModal({
                             color={active ? theme.onPine : theme.muted}
                             weight={active ? 'fill' : 'duotone'}
                           />
-                          <Text style={[s.chipText, active && s.chipTextActive]}>{item.label}</Text>
+                          <Text style={[s.pillText, active && s.pillTextActive]}>{item.label}</Text>
                         </Pressable>
                       );
                     })}
-                  </View>
-
-                  <Text style={s.subLabel}>Nghỉ tối thiểu mỗi ngày:</Text>
-                  <View style={s.row}>
-                    {[45, 60, 90, 120].map(m => (
-                      <Pressable
-                        key={m}
-                        onPress={() => setMinRest(m)}
-                        style={[s.chip, minRest === m && s.chipActive]}
-                      >
-                        <Text style={[s.chipText, minRest === m && s.chipTextActive]}>
-                          Nghỉ ≥ {m}p
-                        </Text>
-                      </Pressable>
-                    ))}
-                  </View>
-
-                  {guidePresets.length > 0 && (
-                    <>
-                      <Text style={[s.label, { marginTop: 6 }]}>
-                        Chưa biết đi đâu? Chọn nhanh Cẩm nang Đà Lạt mẫu:
+                    <Pressable
+                      onPress={() => setHuntClouds(v => !v)}
+                      style={[s.pill, huntClouds && s.pillActive]}
+                    >
+                      <AppIcon
+                        name="sun"
+                        size={14}
+                        color={huntClouds ? theme.onPine : theme.muted}
+                        weight={huntClouds ? 'fill' : 'duotone'}
+                      />
+                      <Text style={[s.pillText, huntClouds && s.pillTextActive]}>
+                        Săn mây 05:15
                       </Text>
-                      <Pressable
-                        onPress={() => applyGuidePreset(null)}
-                        style={[s.presetCard, guidePresetId === null && s.presetCardActive]}
-                      >
-                        <Text style={s.presetTitle}>Tự thiết kế tự do theo ý tôi</Text>
-                        <Text style={s.presetDesc}>
-                          Bạn tự chọn Homestay & các điểm muốn đi ở Bước 2 hoặc để AI đề xuất mới.
-                        </Text>
-                      </Pressable>
-                      {guidePresets.map(pr => (
-                        <Pressable
-                          key={pr.id}
-                          onPress={() => applyGuidePreset(pr)}
-                          style={[s.presetCard, guidePresetId === pr.id && s.presetCardActive]}
-                        >
-                          <Text style={s.presetTitle}>{pr.title}</Text>
-                          <Text style={s.presetDesc}>{pr.subtitle}</Text>
-                        </Pressable>
-                      ))}
-                    </>
-                  )}
+                    </Pressable>
+                  </View>
                 </View>
 
-                {/* Collapsible Prep Tips */}
-                {prepTips.length > 0 && (
-                  <View style={s.card}>
-                    <Pressable onPress={() => setShowPrepTips(v => !v)} style={s.rowBetween}>
-                      <View style={s.inlineTitleRow}>
-                        <AppIcon name="book" size={16} color={theme.pine} weight="duotone" />
-                        <Text style={s.label}>
-                          Cẩm nang đi xe máy Đà Lạt ({prepTips.length} lưu ý)
-                        </Text>
-                      </View>
-                      <AppIcon
-                        name={showPrepTips ? 'caretUp' : 'caretDown'}
-                        size={18}
-                        color={theme.pine}
-                        weight="bold"
-                      />
-                    </Pressable>
-                    {showPrepTips &&
-                      prepTips.map((tip, idx) => (
-                        <View key={idx} style={s.tipItem}>
-                          <Text style={s.tipTitle}>{tip.title}</Text>
-                          <Text style={s.tipDetail}>{tip.detail}</Text>
-                        </View>
-                      ))}
-                  </View>
-                )}
+                <View style={s.divider} />
 
-                {!!error && (
-                  <View accessibilityRole="alert" style={s.errorBox}>
-                    <AppIcon name="warning" size={18} color={theme.danger} weight="duotone" />
-                    <Text style={s.errorText}>{error}</Text>
+                {/* 5. Single Progressive Disclosure Row for Advanced Settings */}
+                <Pressable
+                  onPress={() => setAdvancedSheetOpen(true)}
+                  style={s.drawerTriggerRow}
+                  accessibilityRole="button"
+                >
+                  <AppIcon name="sliders" size={17} color={theme.pine} weight="duotone" />
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={s.drawerTriggerTitle}>Tùy chỉnh nâng cao</Text>
+                    <Text style={s.drawerTriggerSub} numberOfLines={1}>
+                      {paceLabel} · Nghỉ ≥{minRest}p
+                      {activePreset ? ` · ${activePreset.title.replace(/^[^\wÀ-ỹ]+/, '')}` : ''}
+                    </Text>
                   </View>
-                )}
-
-                <ActionButton
-                  label="Tiếp tục: Chọn Lưu trú & Điểm muốn đi"
-                  icon="arrowRight"
-                  variant="primary"
-                  onPress={() => {
-                    setError('');
-                    setStep(2);
-                  }}
-                />
+                  <AppIcon name="caretRight" size={15} color={theme.muted} weight="bold" />
+                </Pressable>
               </>
             )}
 
-            {/* ==================== STEP 2 ==================== */}
+            {/* ==================== STEP 2: 2 CLEAN TABS (STAY | SPOTS) ==================== */}
             {step === 2 && (
               <>
-                <View style={s.card}>
-                  <View style={s.rowBetween}>
-                    <View style={s.inlineTitleRow}>
-                      <AppIcon name="home" size={16} color={theme.pine} weight="duotone" />
-                      <Text style={s.label}>Chọn nơi lưu trú ({nights} đêm)</Text>
-                    </View>
-                    {stayMode === 'CATALOG' && staysCatalog.length > 1 && (
-                      <RefreshPillButton
-                        compact
-                        label="Làm mới"
-                        onPress={() => setStayShuffleSeed(v => v + 1)}
-                      />
-                    )}
-                  </View>
-                  <Text style={s.subLabel}>
-                    Dữ liệu có thật kèm link Google Maps / Website / Fanpage để bạn tự kiểm chứng
-                    giá & phòng trước khi đặt.
-                  </Text>
+                {/* Segmented Tab Switcher */}
+                <View style={s.segmentedBar}>
+                  <Pressable
+                    onPress={() => setStep2Tab('STAY')}
+                    style={[s.segTab, step2Tab === 'STAY' && s.segTabActive]}
+                  >
+                    <AppIcon
+                      name="home"
+                      size={15}
+                      color={step2Tab === 'STAY' ? theme.pine : theme.muted}
+                      weight={step2Tab === 'STAY' ? 'duotone' : 'regular'}
+                    />
+                    <Text
+                      style={[s.segTabText, step2Tab === 'STAY' && s.segTabTextActive]}
+                      numberOfLines={1}
+                    >
+                      Lưu trú · {stayTabSummary}
+                    </Text>
+                  </Pressable>
 
-                  {activeChosenStayObj?.name && (
-                    <View style={s.originBanner}>
-                      <View style={s.rowBetween}>
-                        <View style={s.inlineTitleRow}>
-                          <AppIcon name="checkCircle" size={15} color={theme.pine} weight="fill" />
-                          <Text style={s.originChosenName} numberOfLines={1}>
-                            Đang chọn: {activeChosenStayObj.name}
-                          </Text>
-                        </View>
-                        <Pressable
-                          onPress={() => {
-                            setChosenStayId(null);
-                            setSelectedStay(null, null, null);
-                          }}
-                          hitSlop={8}
-                        >
-                          <Text style={{ fontSize: 11, color: theme.danger, fontFamily: fonts.sansBold }}>
-                            Bỏ chọn
-                          </Text>
-                        </Pressable>
-                      </View>
-                      <Text style={s.originTip}>
-                        Đã tự động đồng bộ từ mục Khám phá và điền sẵn vào tab &quot;Tự nhập chỗ đã đặt&quot;.
-                      </Text>
-                    </View>
-                  )}
-
-                  <View style={s.row}>
-                    {(
-                      [
-                        { id: 'CATALOG', label: `Danh sách thực (${staysCatalog.length})` },
-                        { id: 'CUSTOM', label: 'Tự nhập chỗ đã đặt' },
-                        { id: 'AUTO', label: 'AI chọn giúp' },
-                      ] as const
-                    ).map(tab => (
-                      <Pressable
-                        key={tab.id}
-                        onPress={() => handleSelectStayMode(tab.id)}
-                        style={[s.chip, stayMode === tab.id && s.chipActive]}
-                      >
-                        <Text style={[s.chipText, stayMode === tab.id && s.chipTextActive]}>
-                          {tab.label}
-                        </Text>
-                      </Pressable>
-                    ))}
-                  </View>
-
-                  {stayMode === 'AUTO' && (
-                    <View style={s.infoBox}>
-                      <Text style={s.infoBoxText}>
-                        AI sẽ chọn nơi lưu trú thực tế tại Đà Lạt có giá ≤{' '}
-                        {formatVnd(suggestedNightlyCap)}/đêm, phù hợp tay lái của bạn và gần các
-                        điểm tham quan. Bạn vẫn có thể đổi lại ở Bước 3.
-                      </Text>
-                    </View>
-                  )}
-
-                  {stayMode === 'CUSTOM' && (
-                    <View style={{ gap: 8, marginTop: 4 }}>
-                      {activeChosenStayObj?.name && (
-                        <View style={s.prefillBanner}>
-                          <AppIcon name="sparkle" size={14} color={theme.pine} weight="duotone" />
-                          <Text style={s.prefillText} numberOfLines={2}>
-                            {customStayName.trim() === activeChosenStayObj.name
-                              ? `Đã tự động điền từ "${activeChosenStayObj.name}". Bạn có thể sửa lại giá hoặc địa chỉ bên dưới.`
-                              : `Muốn lấy lại thông tin từ "${activeChosenStayObj.name}"?`}
-                          </Text>
-                          {customStayName.trim() !== activeChosenStayObj.name && (
-                            <Pressable
-                              onPress={() => populateCustomStayFromPlace(activeChosenStayObj)}
-                              style={s.prefillBtn}
-                            >
-                              <Text style={s.prefillBtnText}>Điền lại</Text>
-                            </Pressable>
-                          )}
-                        </View>
-                      )}
-                      <TextInput
-                        value={customStayName}
-                        onChangeText={setCustomStayName}
-                        placeholder="Tên homestay / khách sạn bạn đã đặt (VD: Nhà Của Gió)"
-                        placeholderTextColor={theme.muted}
-                        style={s.input}
-                      />
-                      <View style={s.searchRow}>
-                        <TextInput
-                          value={customStayAddr}
-                          onChangeText={setCustomStayAddr}
-                          placeholder="Địa chỉ tại Đà Lạt để định vị bản đồ…"
-                          placeholderTextColor={theme.muted}
-                          style={[s.input, { flex: 1 }]}
-                          onSubmitEditing={() => void handleSearchCustomStay()}
-                        />
-                        <Pressable
-                          disabled={stayGeoBusy}
-                          onPress={() => void handleSearchCustomStay()}
-                          style={s.searchBtn}
-                        >
-                          <Text style={s.searchBtnText}>{stayGeoBusy ? '…' : 'Định vị'}</Text>
-                        </Pressable>
-                      </View>
-                      {stayGeoResults.length > 0 && (
-                        <View style={s.geoList}>
-                          {stayGeoResults.map((r, i) => (
-                            <Pressable
-                              key={i}
-                              onPress={() => {
-                                if (!customStayName.trim()) setCustomStayName(r.name);
-                                setCustomStayAddr(r.address);
-                                setCustomStayCoords({ lat: r.lat, lng: r.lng });
-                                setStayGeoResults([]);
-                              }}
-                              style={s.geoItem}
-                            >
-                              <Text style={s.geoTitle}>{r.name}</Text>
-                              <Text style={s.geoAddr} numberOfLines={1}>
-                                {r.address}
-                              </Text>
-                            </Pressable>
-                          ))}
-                        </View>
-                      )}
-                      <TextInput
-                        value={customStayPrice}
-                        onChangeText={v => setCustomStayPrice(v.replace(/[^0-9]/g, ''))}
-                        keyboardType="numeric"
-                        placeholder="Giá phòng mỗi đêm (VNĐ, VD: 550000)"
-                        placeholderTextColor={theme.muted}
-                        style={s.input}
-                      />
-                      <Text style={[s.subLabel, { fontFamily: fonts.mono }]}>
-                        Tọa độ neo bản đồ: {customStayCoords.lat.toFixed(4)},{' '}
-                        {customStayCoords.lng.toFixed(4)}
-                      </Text>
-                    </View>
-                  )}
-
-                  {stayMode === 'CATALOG' && (
-                    <View style={{ gap: 8, marginTop: 4 }}>
-                      <TextInput
-                        value={staySearch}
-                        onChangeText={setStaySearch}
-                        placeholder="Tìm theo tên hoặc khu vực (VD: Hồ Xuân Hương, Hostel, Colline…)"
-                        placeholderTextColor={theme.muted}
-                        style={s.input}
-                      />
-                      <Text style={s.countHint}>
-                        Hiển thị {shownStays.length}/{filteredStays.length} nơi lưu trú · Bấm
-                        &quot;Làm mới&quot; để xáo trộn gợi ý khác
-                      </Text>
-                      {shownStays.map(st => {
-                        const selected = chosenStayId === st.place_id;
-                        const fitsBudget = st.price_min_vnd <= suggestedNightlyCap;
-                        const diff = diffMap[st.road_difficulty] ?? diffMap.EASY;
-                        return (
-                          <View
-                            key={st.place_id}
-                            style={[s.stayCard, selected && s.stayCardSelected]}
-                          >
-                            <View style={s.rowBetween}>
-                              <Text style={s.stayName} numberOfLines={1}>
-                                {st.name}
-                              </Text>
-                              <View style={s.ratingRow}>
-                                <AppIcon
-                                  name="star"
-                                  size={12}
-                                  color={theme.accentDark}
-                                  weight="fill"
-                                />
-                                <Text style={s.stayRating}>{st.rating.toFixed(1)}</Text>
-                              </View>
-                            </View>
-                            <Text style={s.stayAddr} numberOfLines={2}>
-                              {st.address}
-                              {st.dist_to_center_km != null
-                                ? ` · Cách Chợ ĐL ~${st.dist_to_center_km}km`
-                                : ''}
-                            </Text>
-                            <View style={s.row}>
-                              <BadgePill
-                                label={`${formatPriceRange(st.price_min_vnd, st.price_max_vnd)}/đêm ${
-                                  fitsBudget ? '· Vừa ngân sách' : '· Hơi cao'
-                                }`}
-                                color={fitsBudget ? theme.success : theme.warning}
-                                bg={fitsBudget ? theme.successSoft : theme.warningSoft}
-                              />
-                              <BadgePill label={diff.label} color={diff.color} bg={diff.bg} />
-                            </View>
-                            <View style={s.linkActions}>
-                              {!!st.google_maps_url && (
-                                <Pressable
-                                  onPress={() => void Linking.openURL(st.google_maps_url!)}
-                                  style={s.linkChip}
-                                >
-                                  <AppIcon name="map" size={13} color={theme.ink} weight="duotone" />
-                                  <Text style={s.linkChipText}>Maps</Text>
-                                </Pressable>
-                              )}
-                              {!!st.website_url && (
-                                <Pressable
-                                  onPress={() => void Linking.openURL(st.website_url!)}
-                                  style={s.linkChip}
-                                >
-                                  <AppIcon name="globe" size={13} color={theme.ink} weight="duotone" />
-                                  <Text style={s.linkChipText}>Web</Text>
-                                </Pressable>
-                              )}
-                              {!!st.fanpage_url && (
-                                <Pressable
-                                  onPress={() => void Linking.openURL(st.fanpage_url!)}
-                                  style={s.linkChip}
-                                >
-                                  <AppIcon
-                                    name="facebook"
-                                    size={13}
-                                    color={theme.ink}
-                                    weight="duotone"
-                                  />
-                                  <Text style={s.linkChipText}>Page</Text>
-                                </Pressable>
-                              )}
-                              <Pressable
-                                onPress={() => handleToggleCatalogStay(st)}
-                                style={[s.selectStayBtn, selected && s.selectStayBtnActive]}
-                              >
-                                <Text
-                                  style={[s.selectStayText, selected && { color: theme.onPine }]}
-                                >
-                                  {selected ? 'Đã chọn' : 'Chọn nơi này'}
-                                </Text>
-                              </Pressable>
-                            </View>
-                          </View>
-                        );
-                      })}
-                    </View>
-                  )}
+                  <Pressable
+                    onPress={() => setStep2Tab('SPOTS')}
+                    style={[s.segTab, step2Tab === 'SPOTS' && s.segTabActive]}
+                  >
+                    <AppIcon
+                      name="pushPin"
+                      size={15}
+                      color={step2Tab === 'SPOTS' ? theme.pine : theme.muted}
+                      weight={step2Tab === 'SPOTS' ? 'duotone' : 'regular'}
+                    />
+                    <Text
+                      style={[s.segTabText, step2Tab === 'SPOTS' && s.segTabTextActive]}
+                      numberOfLines={1}
+                    >
+                      Điểm ghé ({mustVisitIds.length})
+                    </Text>
+                  </Pressable>
                 </View>
 
-                {/* Must-Visit Picker */}
-                <View style={s.card}>
-                  <View style={s.rowBetween}>
-                    <View style={s.inlineTitleRow}>
-                      <AppIcon name="pushPin" size={16} color={theme.pine} weight="duotone" />
-                      <Text style={s.label}>Điểm MUỐN ghé ({mustVisitIds.length}/10)</Text>
-                    </View>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                      {mustVisitIds.length > 0 && (
-                        <Pressable onPress={() => setMustVisitIds([])} hitSlop={8}>
-                          <Text
-                            style={{
-                              fontSize: 12,
-                              color: theme.danger,
-                              fontFamily: fonts.sansBold,
-                            }}
-                          >
-                            Bỏ hết
+                {/* TAB A: STAY */}
+                {step2Tab === 'STAY' && (
+                  <View style={s.section}>
+                    <View style={s.chipRow}>
+                      {(
+                        [
+                          { id: 'AUTO', label: 'AI chọn giúp' },
+                          { id: 'CATALOG', label: `Danh sách (${staysCatalog.length})` },
+                          { id: 'CUSTOM', label: 'Tự nhập' },
+                        ] as const
+                      ).map(m => (
+                        <Pressable
+                          key={m.id}
+                          onPress={() => handleSelectStayMode(m.id)}
+                          style={[s.pill, stayMode === m.id && s.pillActive]}
+                        >
+                          <Text style={[s.pillText, stayMode === m.id && s.pillTextActive]}>
+                            {m.label}
                           </Text>
                         </Pressable>
-                      )}
+                      ))}
+                    </View>
+
+                    {stayMode === 'AUTO' && (
+                      <View style={s.summarySurface}>
+                        <View style={s.rowBetween}>
+                          <View style={s.inlineRow}>
+                            <AppIcon name="sparkle" size={16} color={theme.pine} weight="duotone" />
+                            <Text style={s.valueText}>AI tự chọn theo ngân sách</Text>
+                          </View>
+                          <Text style={s.monoSmall}>≤ {formatVnd(suggestedNightlyCap)}/đêm</Text>
+                        </View>
+                        <Text style={s.mutedText}>
+                          Tự lọc chỗ ở thực tế vừa ví ({nights} đêm), dễ chạy xe máy và không lặp
+                          lại chuyến gần nhất.
+                        </Text>
+                      </View>
+                    )}
+
+                    {stayMode === 'CUSTOM' && (
+                      <View style={{ gap: 10 }}>
+                        {activeChosenStayObj?.name && (
+                          <View style={s.inlineNoticeRow}>
+                            <AppIcon name="checkCircle" size={14} color={theme.pine} weight="fill" />
+                            <Text style={s.inlineNoticeText} numberOfLines={1}>
+                              {customStayName.trim() === activeChosenStayObj.name
+                                ? `Đã điền từ "${activeChosenStayObj.name}"`
+                                : `Lấy thông tin "${activeChosenStayObj.name}"?`}
+                            </Text>
+                            {customStayName.trim() !== activeChosenStayObj.name && (
+                              <Pressable
+                                onPress={() => populateCustomStayFromPlace(activeChosenStayObj)}
+                              >
+                                <Text style={s.inlineLink}>Điền lại</Text>
+                              </Pressable>
+                            )}
+                          </View>
+                        )}
+                        <TextInput
+                          value={customStayName}
+                          onChangeText={setCustomStayName}
+                          placeholder="Tên homestay / khách sạn đã đặt"
+                          placeholderTextColor={theme.muted}
+                          style={s.input}
+                        />
+                        <View style={s.searchRow}>
+                          <TextInput
+                            value={customStayAddr}
+                            onChangeText={setCustomStayAddr}
+                            placeholder="Địa chỉ tại Đà Lạt"
+                            placeholderTextColor={theme.muted}
+                            style={[s.input, { flex: 1 }]}
+                            onSubmitEditing={() => void handleSearchCustomStay()}
+                          />
+                          <Pressable
+                            disabled={stayGeoBusy}
+                            onPress={() => void handleSearchCustomStay()}
+                            style={s.inlineActionBtn}
+                          >
+                            <Text style={s.inlineActionBtnText}>
+                              {stayGeoBusy ? '…' : 'Định vị'}
+                            </Text>
+                          </Pressable>
+                        </View>
+                        {stayGeoResults.length > 0 && (
+                          <View style={s.flatList}>
+                            {stayGeoResults.map((r, i) => (
+                              <Pressable
+                                key={i}
+                                onPress={() => {
+                                  if (!customStayName.trim()) setCustomStayName(r.name);
+                                  setCustomStayAddr(r.address);
+                                  setCustomStayCoords({ lat: r.lat, lng: r.lng });
+                                  setStayGeoResults([]);
+                                }}
+                                style={s.geoRow}
+                              >
+                                <Text style={s.rowTitle} numberOfLines={1}>
+                                  {r.name}
+                                </Text>
+                                <Text style={s.mutedText} numberOfLines={1}>
+                                  {r.address}
+                                </Text>
+                              </Pressable>
+                            ))}
+                          </View>
+                        )}
+                        <TextInput
+                          value={customStayPrice}
+                          onChangeText={v => setCustomStayPrice(v.replace(/[^0-9]/g, ''))}
+                          keyboardType="numeric"
+                          placeholder="Giá phòng mỗi đêm (VNĐ)"
+                          placeholderTextColor={theme.muted}
+                          style={s.input}
+                        />
+                      </View>
+                    )}
+
+                    {stayMode === 'CATALOG' && (
+                      <View style={{ gap: 10 }}>
+                        <View style={s.searchRow}>
+                          <View style={[s.searchInputWrap, { flex: 1 }]}>
+                            <AppIcon name="search" size={16} color={theme.muted} weight="duotone" />
+                            <TextInput
+                              value={staySearch}
+                              onChangeText={setStaySearch}
+                              placeholder="Tìm homestay, khu vực…"
+                              placeholderTextColor={theme.muted}
+                              style={s.searchBareInput}
+                            />
+                          </View>
+                          {staysCatalog.length > 1 && (
+                            <RefreshPillButton
+                              compact
+                              label="Đổi gợi ý"
+                              onPress={() => setStayShuffleSeed(v => v + 1)}
+                            />
+                          )}
+                        </View>
+
+                        {/* Flat Hairline Stay List (NO nested card borders!) */}
+                        <View style={s.flatList}>
+                          {shownStays.map((st, idx) => {
+                            const selected = chosenStayId === st.place_id;
+                            const avg = avgPlacePrice(st);
+                            const fitsBudget = avg <= suggestedNightlyCap;
+                            const diff = diffMap[st.road_difficulty] ?? diffMap.EASY;
+                            return (
+                              <View
+                                key={st.place_id}
+                                style={[
+                                  s.flatRow,
+                                  idx > 0 && s.flatRowBorder,
+                                  selected && s.flatRowSelected,
+                                ]}
+                              >
+                                <Pressable
+                                  onPress={() => setStayPreview(st)}
+                                  style={{ flex: 1, minWidth: 0, gap: 3 }}
+                                >
+                                  <View style={s.inlineRow}>
+                                    <Text style={s.rowTitle} numberOfLines={1}>
+                                      {st.name}
+                                    </Text>
+                                    <AppIcon
+                                      name="star"
+                                      size={11}
+                                      color={theme.accentDark}
+                                      weight="fill"
+                                    />
+                                    <Text style={s.monoRating}>{st.rating.toFixed(1)}</Text>
+                                  </View>
+                                  <View style={s.inlineRow}>
+                                    <View
+                                      style={[
+                                        s.statusDot,
+                                        {
+                                          backgroundColor: fitsBudget
+                                            ? theme.success
+                                            : theme.warning,
+                                        },
+                                      ]}
+                                    />
+                                    <Text style={s.rowMeta} numberOfLines={1}>
+                                      ~{formatVnd(avg)}/đêm · {diff.label}
+                                      {st.dist_to_center_km != null
+                                        ? ` · ${st.dist_to_center_km}km`
+                                        : ''}
+                                    </Text>
+                                  </View>
+                                </Pressable>
+
+                                <Pressable
+                                  onPress={() => setStayPreview(st)}
+                                  accessibilityLabel={`Chi tiết ${st.name}`}
+                                  style={s.moreBtn}
+                                >
+                                  <AppIcon name="info" size={16} color={theme.muted} weight="duotone" />
+                                </Pressable>
+
+                                <Pressable
+                                  onPress={() => handleToggleCatalogStay(st)}
+                                  style={[s.selectPill, selected && s.selectPillActive]}
+                                >
+                                  <Text
+                                    style={[
+                                      s.selectPillText,
+                                      selected && { color: theme.onPine },
+                                    ]}
+                                  >
+                                    {selected ? 'Đã chọn' : 'Chọn'}
+                                  </Text>
+                                </Pressable>
+                              </View>
+                            );
+                          })}
+                        </View>
+                      </View>
+                    )}
+                  </View>
+                )}
+
+                {/* TAB B: MUST-VISIT SPOTS */}
+                {step2Tab === 'SPOTS' && (
+                  <View style={s.section}>
+                    {mustVisitIds.length > 0 && (
+                      <View style={s.chipRow}>
+                        {mustVisitIds.map(pid => {
+                          const found = spotsCatalog.find(p => p.place_id === pid);
+                          if (!found) return null;
+                          return (
+                            <Pressable
+                              key={pid}
+                              onPress={() => toggleMustVisit(pid)}
+                              style={s.selectedTag}
+                            >
+                              <Text style={s.selectedTagText}>{found.name}</Text>
+                              <AppIcon name="close" size={11} color={theme.onPine} weight="bold" />
+                            </Pressable>
+                          );
+                        })}
+                        <Pressable onPress={() => setMustVisitIds([])} style={s.clearTagBtn}>
+                          <Text style={[s.inlineLink, { color: theme.danger }]}>Xóa hết</Text>
+                        </Pressable>
+                      </View>
+                    )}
+
+                    <View style={s.searchRow}>
+                      <View style={[s.searchInputWrap, { flex: 1 }]}>
+                        <AppIcon name="search" size={16} color={theme.muted} weight="duotone" />
+                        <TextInput
+                          value={spotSearch}
+                          onChangeText={setSpotSearch}
+                          placeholder="Tìm cafe, quán ăn, điểm ghé…"
+                          placeholderTextColor={theme.muted}
+                          style={s.searchBareInput}
+                        />
+                      </View>
                       {filteredSpots.length > 1 && (
                         <RefreshPillButton
                           compact
-                          label="Làm mới"
+                          label="Đổi gợi ý"
                           onPress={() => setSpotShuffleSeed(v => v + 1)}
                         />
                       )}
                     </View>
-                  </View>
-                  <Text style={s.subLabel}>
-                    Chọn trước quán cafe, món ngon, điểm tham quan yêu thích (hoặc bỏ trống để AI tự
-                    gợi ý theo cẩm nang).
-                  </Text>
 
-                  {mustVisitIds.length > 0 && (
-                    <View style={s.row}>
-                      {mustVisitIds.map(pid => {
-                        const found = spotsCatalog.find(p => p.place_id === pid);
-                        if (!found) return null;
+                    <View style={s.chipRow}>
+                      {(
+                        [
+                          { id: 'ALL', label: 'Tất cả' },
+                          { id: 'COFFEE', label: 'Cafe' },
+                          { id: 'FOOD', label: 'Ẩm thực' },
+                          { id: 'SIGHTSEEING', label: 'Tham quan' },
+                        ] as const
+                      ).map(c => (
+                        <Pressable
+                          key={c.id}
+                          onPress={() => setSpotCategory(c.id)}
+                          style={[s.pill, spotCategory === c.id && s.pillActive]}
+                        >
+                          <Text style={[s.pillText, spotCategory === c.id && s.pillTextActive]}>
+                            {c.label}
+                          </Text>
+                        </Pressable>
+                      ))}
+                    </View>
+
+                    <View style={s.flatList}>
+                      {shownSpots.map((sp, idx) => {
+                        const picked = mustVisitIds.includes(sp.place_id);
+                        const avg = avgPlacePrice(sp);
+                        const diff = diffMap[sp.road_difficulty] ?? diffMap.EASY;
                         return (
-                          <Pressable
-                            key={pid}
-                            onPress={() => toggleMustVisit(pid)}
-                            style={s.selectedTag}
+                          <View
+                            key={sp.place_id}
+                            style={[
+                              s.flatRow,
+                              idx > 0 && s.flatRowBorder,
+                              picked && s.flatRowSelected,
+                            ]}
                           >
-                            <Text style={s.selectedTagText}>{found.name}</Text>
-                            <AppIcon name="close" size={12} color={theme.onPine} weight="bold" />
-                          </Pressable>
+                            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                              <Text style={s.rowTitle} numberOfLines={1}>
+                                {sp.name}
+                              </Text>
+                              <Text style={s.rowMeta} numberOfLines={1}>
+                                {avg > 0 ? `~${formatVnd(avg)}` : 'Miễn phí'} · {diff.label}
+                              </Text>
+                            </View>
+                            {!!sp.google_maps_url && (
+                              <Pressable
+                                onPress={() => void Linking.openURL(sp.google_maps_url!)}
+                                accessibilityLabel={`Mở bản đồ ${sp.name}`}
+                                style={s.moreBtn}
+                              >
+                                <AppIcon name="map" size={16} color={theme.muted} weight="duotone" />
+                              </Pressable>
+                            )}
+                            <Pressable
+                              onPress={() => toggleMustVisit(sp.place_id)}
+                              style={[s.selectPill, picked && s.selectPillActive]}
+                            >
+                              <Text style={[s.selectPillText, picked && { color: theme.onPine }]}>
+                                {picked ? 'Đã thêm' : '+ Thêm'}
+                              </Text>
+                            </Pressable>
+                          </View>
                         );
                       })}
                     </View>
-                  )}
+                  </View>
+                )}
+              </>
+            )}
 
-                  <View style={s.row}>
-                    {(
-                      [
-                        { id: 'ALL', label: 'Tất cả' },
-                        { id: 'COFFEE', label: 'Cafe' },
-                        { id: 'FOOD', label: 'Ẩm thực' },
-                        { id: 'SIGHTSEEING', label: 'Tham quan' },
-                      ] as const
-                    ).map(c => (
+            {/* ==================== STEP 3: TOP SUMMARY + DAY TABS TIMELINE ==================== */}
+            {step === 3 && draft && (
+              <>
+                {/* Single Clean Top Summary Surface (Hero + Budget + Weather + Inline Warning) */}
+                <View style={s.summarySurface}>
+                  <View style={s.rowBetween}>
+                    <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                      <Text style={s.summaryTitle} numberOfLines={1}>
+                        {draft.metadata?.title || `Đà Lạt ${daysCount}N${nights}Đ`}
+                      </Text>
+                      <Text style={s.rowMeta} numberOfLines={1}>
+                        {draft.metadata?.stay_place_name} · ~{budgetInfo?.total_distance_km ?? 620} km
+                      </Text>
+                    </View>
+                    {draft.weather?.summary ? (
                       <Pressable
-                        key={c.id}
-                        onPress={() => setSpotCategory(c.id)}
-                        style={[s.chip, spotCategory === c.id && s.chipActive]}
+                        onPress={() => setShowWeatherTip(v => !v)}
+                        style={s.weatherPill}
                       >
-                        <Text style={[s.chipText, spotCategory === c.id && s.chipTextActive]}>
-                          {c.label}
+                        <AppIcon name="cloudSun" size={14} color={theme.info} weight="duotone" />
+                        <Text style={s.weatherPillText}>
+                          {draft.weather.dalat_temp_min_c ?? 14}° · {draft.weather.dalat_rain_prob_pct ?? 40}%
                         </Text>
                       </Pressable>
-                    ))}
+                    ) : null}
                   </View>
 
-                  <TextInput
-                    value={spotSearch}
-                    onChangeText={setSpotSearch}
-                    placeholder="Tìm quán cafe, quán ăn, điểm check-in Đà Lạt…"
-                    placeholderTextColor={theme.muted}
-                    style={s.input}
-                  />
+                  {showWeatherTip && draft.weather?.summary && (
+                    <Text style={s.tooltipText}>{draft.weather.summary}</Text>
+                  )}
 
-                  <Text style={s.countHint}>
-                    Hiển thị {shownSpots.length}/{filteredSpots.length} địa điểm · Bấm &quot;Làm
-                    mới&quot; để xem bộ gợi ý khác
+                  {/* Integrated Live Budget Bar */}
+                  <Pressable
+                    onPress={() => setShowBudgetDetail(v => !v)}
+                    style={{ gap: 6, marginTop: 4 }}
+                  >
+                    <View style={s.rowBetween}>
+                      <View style={s.inlineRow}>
+                        <Text style={s.sectionLabel}>NGÂN SÁCH</Text>
+                        <AppIcon
+                          name={showBudgetDetail ? 'caretUp' : 'caretDown'}
+                          size={12}
+                          color={theme.muted}
+                          weight="bold"
+                        />
+                      </View>
+                      <Text style={[s.monoMetric, { color: budgetColor }]}>
+                        {formatVnd(budgetInfo?.total_vnd)} /{' '}
+                        {formatVnd(budgetInfo?.budget_vnd || budgetVnd)}
+                      </Text>
+                    </View>
+                    <View style={s.meterTrack}>
+                      <View
+                        style={[
+                          s.meterFill,
+                          { width: `${budgetPct}%`, backgroundColor: budgetColor },
+                        ]}
+                      />
+                    </View>
+                  </Pressable>
+
+                  {showBudgetDetail && (
+                    <View style={s.budgetBreakdownRow}>
+                      <Text style={s.breakdownItem}>Phòng {formatVnd(budgetInfo?.stay_vnd)}</Text>
+                      <Text style={s.breakdownItem}>Xăng {formatVnd(budgetInfo?.fuel_vnd)}</Text>
+                      <Text style={s.breakdownItem}>Ăn {formatVnd(budgetInfo?.food_vnd)}</Text>
+                      <Text style={s.breakdownItem}>
+                        Cafe/Vé {formatVnd(budgetInfo?.tickets_coffee_vnd)}
+                      </Text>
+                    </View>
+                  )}
+
+                  {/* Compact 1-Line Warning Strip (never competes with bottom Primary CTA!) */}
+                  {warnings.length > 0 && (
+                    <View style={s.warningStrip}>
+                      <Pressable
+                        onPress={() => setShowWarningsDetail(v => !v)}
+                        style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 }}
+                      >
+                        <AppIcon name="warning" size={15} color={theme.warning} weight="fill" />
+                        <Text style={s.warningStripText} numberOfLines={1}>
+                          {warnings[0].title}
+                          {warnings.length > 1 ? ` (+${warnings.length - 1})` : ''}
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        disabled={editBusy}
+                        onPress={() => void handleEditMutation({ action: 'AUTO_OPTIMIZE' })}
+                        style={s.optimizeInlineBtn}
+                      >
+                        <Text style={s.optimizeInlineText}>
+                          {editBusy ? 'Đang tối ưu…' : 'Tối ưu ngay ›'}
+                        </Text>
+                      </Pressable>
+                    </View>
+                  )}
+
+                  {showWarningsDetail && warnings.length > 0 && (
+                    <View style={{ gap: 4, paddingTop: 2 }}>
+                      {warnings.map((w, idx) => (
+                        <Text key={idx} style={s.mutedText}>
+                          • {w.title}: {w.detail}
+                        </Text>
+                      ))}
+                    </View>
+                  )}
+                </View>
+
+                {!!changeNotice && (
+                  <View style={s.inlineNoticeRow}>
+                    <AppIcon name="checkCircle" size={15} color={theme.success} weight="fill" />
+                    <Text style={[s.inlineNoticeText, { color: theme.success }]}>
+                      {changeNotice}
+                    </Text>
+                  </View>
+                )}
+
+                {/* Day Tabs (Only 1 Day Displayed at a Time!) */}
+                <View style={s.dayTabsRow}>
+                  {draftDays.map(day => {
+                    const active = day.day_number === selectedDraftDay?.day_number;
+                    return (
+                      <Pressable
+                        key={day.day_id}
+                        onPress={() => setActiveDayNum(day.day_number)}
+                        style={[s.dayTab, active && s.dayTabActive]}
+                      >
+                        <Text style={[s.dayTabText, active && s.dayTabTextActive]}>
+                          Ngày {day.day_number}
+                        </Text>
+                        <Text style={[s.dayTabDate, active && { color: theme.pine }]}>
+                          {formatShortDate(day.date)}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                {/* Active Day Workspace — Flat Hairline Timeline */}
+                {selectedDraftDay && (
+                  <View style={{ gap: 10 }}>
+                    <View style={s.rowBetween}>
+                      <Text style={s.monoSmall}>
+                        {selectedDraftDay.distance_km ?? 0} km · ~
+                        {selectedDraftDay.travel_minutes ?? 0}p chạy xe
+                      </Text>
+                      <View style={s.inlineActions}>
+                        {!!selectedDraftDay.google_maps_dir_url && (
+                          <Pressable
+                            onPress={() =>
+                              void Linking.openURL(selectedDraftDay.google_maps_dir_url!)
+                            }
+                            style={s.ghostChip}
+                          >
+                            <AppIcon name="navigate" size={13} color={theme.pine} weight="duotone" />
+                            <Text style={s.ghostChipText}>Maps</Text>
+                          </Pressable>
+                        )}
+                        {!isSelectedReturnDay && (
+                          <Pressable
+                            disabled={editBusy}
+                            onPress={() => {
+                              setAddDayNumber(selectedDraftDay.day_number);
+                              setAddSearch('');
+                              setAddShuffleSeed(0);
+                              setAddGeoResults([]);
+                            }}
+                            style={s.ghostChip}
+                          >
+                            <AppIcon name="plus" size={13} color={theme.pine} weight="bold" />
+                            <Text style={s.ghostChipText}>Thêm điểm</Text>
+                          </Pressable>
+                        )}
+                      </View>
+                    </View>
+
+                    <View style={s.timelineList}>
+                      {selectedDraftDay.activities
+                        .filter(a => a.type !== 'TRAVEL')
+                        .map((a, idx, arr) => {
+                          const isVisit = a.type === 'VISIT';
+                          const isLast = idx === arr.length - 1;
+                          const avg = avgPlacePrice(a.place);
+                          return (
+                            <View key={a.activity_id} style={s.tlRow}>
+                              <Text style={s.tlTime}>{a.start_time}</Text>
+
+                              <View style={s.tlRailCol}>
+                                <View
+                                  style={[
+                                    s.tlDot,
+                                    {
+                                      backgroundColor: isVisit ? theme.pine : theme.warning,
+                                    },
+                                  ]}
+                                />
+                                {!isLast && <View style={s.tlLine} />}
+                              </View>
+
+                              <Pressable
+                                disabled={!isVisit || editBusy}
+                                onPress={() =>
+                                  isVisit &&
+                                  setActionMenuAct({
+                                    dayNumber: selectedDraftDay.day_number,
+                                    activityId: a.activity_id,
+                                    name: a.name,
+                                    mapsUrl: a.place?.google_maps_url,
+                                  })
+                                }
+                                style={[s.tlContent, !isLast && s.tlContentDivider]}
+                              >
+                                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                                  <Text style={s.rowTitle} numberOfLines={2}>
+                                    {a.name}
+                                  </Text>
+                                  <Text style={s.rowMeta} numberOfLines={1}>
+                                    {a.type === 'REST' ? 'Nghỉ chân' : 'Tham quan'}
+                                    {a.place
+                                      ? avg > 0
+                                        ? ` · ~${formatVnd(avg)}`
+                                        : ' · Miễn phí'
+                                      : ''}
+                                    {a.place?.road_difficulty === 'STEEP_PASS' ? ' · Dốc gắt' : ''}
+                                  </Text>
+                                </View>
+
+                                {isVisit && (
+                                  <View style={s.moreBtn}>
+                                    <Text style={s.moreDots}>⋯</Text>
+                                  </View>
+                                )}
+                              </Pressable>
+                            </View>
+                          );
+                        })}
+                    </View>
+                  </View>
+                )}
+              </>
+            )}
+
+            {!!error && (
+              <View accessibilityRole="alert" style={s.errorRow}>
+                <AppIcon name="warning" size={16} color={theme.danger} weight="fill" />
+                <Text style={s.errorText}>{error}</Text>
+              </View>
+            )}
+          </ScrollView>
+
+          {/* ==================== STICKY SINGLE PRIMARY CTA FOOTER ==================== */}
+          <View style={s.footer}>
+            {step === 1 && (
+              <ActionButton
+                label="Tiếp tục: Chỗ ở"
+                icon="arrowRight"
+                variant="primary"
+                onPress={() => {
+                  setError('');
+                  setStep(2);
+                }}
+              />
+            )}
+            {step === 2 && (
+              <ActionButton
+                label={busy ? 'Đang tạo lịch trình…' : 'Tạo lịch trình AI'}
+                icon="sparkle"
+                variant="primary"
+                loading={busy}
+                onPress={() => void handleGenerateDraft()}
+              />
+            )}
+            {step === 3 && draft && (
+              <ActionButton
+                label={confirming ? 'Đang kích hoạt…' : 'Xác nhận & Bắt đầu đi'}
+                icon="checkCircle"
+                variant="primary"
+                loading={confirming}
+                disabled={editBusy}
+                onPress={() => void handleConfirm()}
+              />
+            )}
+          </View>
+        </View>
+      </View>
+
+      {/* ==================== DRAWER 1: ORIGIN PICKER ==================== */}
+      <Modal
+        visible={originSheetOpen}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setOriginSheetOpen(false)}
+      >
+        <View style={s.subBackdrop}>
+          <View style={s.subSheet}>
+            <View style={s.rowBetween}>
+              <Text style={s.subSheetTitle}>Chọn điểm xuất phát</Text>
+              <Pressable onPress={() => setOriginSheetOpen(false)} style={s.iconBtn}>
+                <AppIcon name="close" size={17} color={theme.ink} weight="bold" />
+              </Pressable>
+            </View>
+            <View style={s.searchRow}>
+              <TextInput
+                value={originQuery}
+                onChangeText={setOriginQuery}
+                placeholder="Tìm địa chỉ (VD: ĐH Bách Khoa, Hàng Xanh…)"
+                placeholderTextColor={theme.muted}
+                style={[s.input, { flex: 1 }]}
+                onSubmitEditing={() => void handleSearchOrigin()}
+              />
+              <Pressable
+                disabled={originSearching}
+                onPress={() => void handleSearchOrigin()}
+                style={s.inlineActionBtn}
+              >
+                <Text style={s.inlineActionBtnText}>{originSearching ? '…' : 'Tìm'}</Text>
+              </Pressable>
+            </View>
+            {originResults.length > 0 && (
+              <View style={s.flatList}>
+                {originResults.map((r, idx) => (
+                  <Pressable
+                    key={`${r.lat}-${r.lng}-${idx}`}
+                    onPress={() => {
+                      setOrigin({
+                        name: r.name,
+                        lat: r.lat,
+                        lng: r.lng,
+                        exit_tip: r.exit_tip || 'Lộ trình xe máy ra QL1A → Dầu Giây → QL20.',
+                      });
+                      setOriginResults([]);
+                      setOriginQuery('');
+                      setOriginSheetOpen(false);
+                    }}
+                    style={s.geoRow}
+                  >
+                    <Text style={s.rowTitle} numberOfLines={1}>
+                      {r.name}
+                    </Text>
+                    <Text style={s.mutedText} numberOfLines={1}>
+                      {r.address}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            )}
+            <ScrollView style={{ maxHeight: 260 }} showsVerticalScrollIndicator={false}>
+              <View style={s.chipRow}>
+                {origins.map(hub => {
+                  const active = origin.name === hub.name;
+                  return (
+                    <Pressable
+                      key={hub.id || hub.name}
+                      onPress={() => {
+                        setOrigin(hub);
+                        setOriginSheetOpen(false);
+                      }}
+                      style={[s.pill, active && s.pillActive]}
+                    >
+                      <Text style={[s.pillText, active && s.pillTextActive]}>
+                        {hub.name.split('·')[0].trim()}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      {/* ==================== DRAWER 2: DATE & TIME PICKER ==================== */}
+      <Modal
+        visible={scheduleSheetOpen}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setScheduleSheetOpen(false)}
+      >
+        <View style={s.subBackdrop}>
+          <View style={s.subSheet}>
+            <View style={s.rowBetween}>
+              <Text style={s.subSheetTitle}>Ngày & Giờ xuất phát</Text>
+              <Pressable onPress={() => setScheduleSheetOpen(false)} style={s.iconBtn}>
+                <AppIcon name="close" size={17} color={theme.ink} weight="bold" />
+              </Pressable>
+            </View>
+            <Text style={s.sectionLabel}>NGÀY KHỞI HÀNH</Text>
+            <View style={s.chipRow}>
+              {[
+                { offset: 1, label: 'Ngày mai' },
+                { offset: 2, label: '2 ngày nữa' },
+                { offset: 5, label: 'Cuối tuần' },
+              ].map(opt => {
+                const iso = addDaysIso(opt.offset);
+                const active = departureDate === iso;
+                return (
+                  <Pressable
+                    key={opt.offset}
+                    onPress={() => setDepartureDate(iso)}
+                    style={[s.pill, active && s.pillActive]}
+                  >
+                    <Text style={[s.pillText, active && s.pillTextActive]}>
+                      {opt.label} ({formatShortDate(iso)})
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <TextInput
+              value={departureDate}
+              onChangeText={setDepartureDate}
+              placeholder="YYYY-MM-DD"
+              placeholderTextColor={theme.muted}
+              style={s.input}
+            />
+
+            <Text style={[s.sectionLabel, { marginTop: 6 }]}>GIỜ XUẤT PHÁT</Text>
+            <View style={s.chipRow}>
+              {['04:30', '05:00', '05:30', '06:00', '07:00', '08:00'].map(t => (
+                <Pressable
+                  key={t}
+                  onPress={() => setDepartureTime(t)}
+                  style={[s.pill, departureTime === t && s.pillActive]}
+                >
+                  <Text
+                    style={[
+                      s.pillText,
+                      { fontFamily: fonts.monoBold },
+                      departureTime === t && s.pillTextActive,
+                    ]}
+                  >
+                    {t}
                   </Text>
+                </Pressable>
+              ))}
+            </View>
 
-                  <View style={{ gap: 6 }}>
-                    {shownSpots.map(sp => {
-                      const picked = mustVisitIds.includes(sp.place_id);
-                      const diff = diffMap[sp.road_difficulty] ?? diffMap.EASY;
+            <ActionButton
+              label="Xong"
+              variant="primary"
+              onPress={() => setScheduleSheetOpen(false)}
+            />
+          </View>
+        </View>
+      </Modal>
+
+      {/* ==================== DRAWER 3: ADVANCED OPTIONS & PRESETS ==================== */}
+      <Modal
+        visible={advancedSheetOpen}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setAdvancedSheetOpen(false)}
+      >
+        <View style={s.subBackdrop}>
+          <View style={[s.subSheet, { maxHeight: '84%' }]}>
+            <View style={s.rowBetween}>
+              <Text style={s.subSheetTitle}>Tùy chỉnh nâng cao</Text>
+              <Pressable onPress={() => setAdvancedSheetOpen(false)} style={s.iconBtn}>
+                <AppIcon name="close" size={17} color={theme.ink} weight="bold" />
+              </Pressable>
+            </View>
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 18 }}>
+              <View style={s.section}>
+                <Text style={s.sectionLabel}>NHỊP ĐỘ CHUYẾN ĐI</Text>
+                <View style={s.chipRow}>
+                  {PACE_OPTIONS.map(p => {
+                    const active = tripPace === p.id;
+                    return (
+                      <Pressable
+                        key={p.id}
+                        onPress={() => setTripPace(p.id)}
+                        style={[s.pill, active && s.pillActive]}
+                      >
+                        <Text style={[s.pillText, active && s.pillTextActive]}>
+                          {p.label} · {p.desc}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+
+              <View style={s.section}>
+                <Text style={s.sectionLabel}>NGHỈ TỐI THIỂU MỖI NGÀY</Text>
+                <View style={s.chipRow}>
+                  {[45, 60, 90, 120].map(m => (
+                    <Pressable
+                      key={m}
+                      onPress={() => setMinRest(m)}
+                      style={[s.pill, minRest === m && s.pillActive]}
+                    >
+                      <Text style={[s.pillText, minRest === m && s.pillTextActive]}>≥ {m}p</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </View>
+
+              {guidePresets.length > 0 && (
+                <View style={s.section}>
+                  <Text style={s.sectionLabel}>CẨM NANG MẪU</Text>
+                  <View style={s.flatList}>
+                    <Pressable
+                      onPress={() => applyGuidePreset(null)}
+                      style={[s.flatRow, guidePresetId === null && s.flatRowSelected]}
+                    >
+                      <View style={{ flex: 1 }}>
+                        <Text style={s.rowTitle}>Tự thiết kế tự do</Text>
+                        <Text style={s.rowMeta}>AI tự gợi ý đa dạng theo gu & ngân sách</Text>
+                      </View>
+                      {guidePresetId === null && (
+                        <AppIcon name="checkCircle" size={18} color={theme.pine} weight="fill" />
+                      )}
+                    </Pressable>
+                    {guidePresets.map(pr => {
+                      const active = guidePresetId === pr.id;
                       return (
-                        <View key={sp.place_id} style={[s.spotRow, picked && s.spotRowPicked]}>
-                          <View style={{ flex: 1, gap: 2 }}>
-                            <Text style={s.spotName} numberOfLines={1}>
-                              {sp.name}
-                            </Text>
-                            <Text style={s.spotMeta} numberOfLines={1}>
-                              {formatPriceRange(sp.price_min_vnd, sp.price_max_vnd)} · {diff.label}
+                        <Pressable
+                          key={pr.id}
+                          onPress={() => applyGuidePreset(pr)}
+                          style={[s.flatRow, s.flatRowBorder, active && s.flatRowSelected]}
+                        >
+                          <View style={{ flex: 1 }}>
+                            <Text style={s.rowTitle}>{pr.title}</Text>
+                            <Text style={s.rowMeta} numberOfLines={1}>
+                              {pr.subtitle}
                             </Text>
                           </View>
-                          {!!sp.google_maps_url && (
-                            <Pressable
-                              onPress={() => void Linking.openURL(sp.google_maps_url!)}
-                              accessibilityLabel={`Xem ${sp.name} trên bản đồ`}
-                              style={s.miniMapBtn}
-                            >
-                              <AppIcon name="map" size={15} color={theme.ink} weight="duotone" />
-                            </Pressable>
+                          {active && (
+                            <AppIcon name="checkCircle" size={18} color={theme.pine} weight="fill" />
                           )}
-                          <Pressable
-                            onPress={() => toggleMustVisit(sp.place_id)}
-                            style={[s.miniAddBtn, picked && s.miniAddBtnActive]}
-                          >
-                            <Text style={[s.miniAddText, picked && { color: theme.onPine }]}>
-                              {picked ? 'Đã chọn' : '+ Chọn'}
-                            </Text>
-                          </Pressable>
-                        </View>
+                        </Pressable>
                       );
                     })}
                   </View>
                 </View>
+              )}
 
-                {!!error && (
-                  <View accessibilityRole="alert" style={s.errorBox}>
-                    <AppIcon name="warning" size={18} color={theme.danger} weight="duotone" />
-                    <Text style={s.errorText}>{error}</Text>
-                  </View>
-                )}
-
-                <ActionButton
-                  label={
-                    busy
-                      ? 'Đang tính tuyến đường & gom cụm địa điểm…'
-                      : 'Tạo bản nháp & Mở Studio chỉnh sửa'
-                  }
-                  icon="sparkle"
-                  variant="primary"
-                  loading={busy}
-                  onPress={() => void handleGenerateDraft()}
-                />
-                <ActionButton
-                  label="Quay lại Bước 1 (Xuất phát & Ngân sách)"
-                  icon="arrowLeft"
-                  variant="secondary"
-                  onPress={() => setStep(1)}
-                />
-              </>
-            )}
-
-            {/* ==================== STEP 3 ==================== */}
-            {step === 3 && draft && (
-              <>
-                <View style={s.draftHero}>
-                  <Text style={s.draftTitle}>{draft.metadata?.title}</Text>
-                  <Text style={s.draftSummary}>{draft.metadata?.ai_summary}</Text>
-                  <View style={s.statsRow}>
-                    <View style={s.statPill}>
-                      <AppIcon name="pin" size={12} color={theme.heroInk} weight="duotone" />
-                      <Text style={s.statVal}>
-                        {draft.metadata?.origin?.name?.split('·')[0].trim() || 'TP.HCM'}
-                      </Text>
+              {prepTips.length > 0 && (
+                <View style={s.section}>
+                  <Text style={s.sectionLabel}>LƯU Ý XE MÁY ĐÀ LẠT</Text>
+                  {prepTips.map((tip, idx) => (
+                    <View key={idx} style={{ gap: 2 }}>
+                      <Text style={s.rowTitle}>{tip.title}</Text>
+                      <Text style={s.mutedText}>{tip.detail}</Text>
                     </View>
-                    <View style={s.statPill}>
-                      <AppIcon name="home" size={12} color={theme.heroInk} weight="duotone" />
-                      <Text style={s.statVal}>{draft.metadata?.stay_place_name}</Text>
-                    </View>
-                    <View style={s.statPill}>
-                      <AppIcon name="gauge" size={12} color={theme.heroInk} weight="duotone" />
-                      <Text style={[s.statVal, { fontFamily: fonts.monoBold }]}>
-                        ~{budgetInfo?.total_distance_km ?? 620} km
-                      </Text>
-                    </View>
-                  </View>
+                  ))}
                 </View>
-
-                {/* Live Budget Meter */}
-                <View style={s.card}>
-                  <View style={s.rowBetween}>
-                    <View style={s.inlineTitleRow}>
-                      <AppIcon name="wallet" size={16} color={theme.pine} weight="duotone" />
-                      <Text style={s.label}>Kiểm soát ngân sách thực tế</Text>
-                    </View>
-                    <Text
-                      style={{
-                        fontSize: 13,
-                        fontFamily: fonts.monoBold,
-                        color: budgetColor,
-                        fontVariant: ['tabular-nums'],
-                      }}
-                    >
-                      {formatVnd(budgetInfo?.total_vnd)} /{' '}
-                      {formatVnd(budgetInfo?.budget_vnd || budgetVnd)}
-                    </Text>
-                  </View>
-                  <View style={s.meterTrack}>
-                    <View
-                      style={[
-                        s.meterFill,
-                        { width: `${budgetPct}%`, backgroundColor: budgetColor },
-                      ]}
-                    />
-                  </View>
-                  <View style={s.row}>
-                    <Text style={s.budgetChip}>Phòng: {formatVnd(budgetInfo?.stay_vnd)}</Text>
-                    <Text style={s.budgetChip}>Xăng: {formatVnd(budgetInfo?.fuel_vnd)}</Text>
-                    <Text style={s.budgetChip}>Ăn: {formatVnd(budgetInfo?.food_vnd)}</Text>
-                    <Text style={s.budgetChip}>
-                      Cafe/Vé: {formatVnd(budgetInfo?.tickets_coffee_vnd)}
-                    </Text>
-                  </View>
-                </View>
-
-                {/* Warnings + 1-Tap Auto-Optimize */}
-                {warnings.length > 0 && (
-                  <View style={s.warningCard}>
-                    <View style={s.inlineTitleRow}>
-                      <AppIcon name="warning" size={16} color={theme.warning} weight="duotone" />
-                      <Text style={s.warningHead}>
-                        Phát hiện {warnings.length} điểm cần lưu ý trong lịch trình
-                      </Text>
-                    </View>
-                    {warnings.map((w, idx) => (
-                      <View key={`${w.code}-${idx}`} style={s.warningItem}>
-                        <Text style={s.warningTitle}>• {w.title}</Text>
-                        <Text style={s.warningDetail}>{w.detail}</Text>
-                      </View>
-                    ))}
-                    <ActionButton
-                      label={
-                        editBusy
-                          ? 'Đang tối ưu lộ trình…'
-                          : 'Tự động tối ưu đường gần nhất'
-                      }
-                      icon="bolt"
-                      variant="accent"
-                      loading={editBusy}
-                      onPress={() => void handleEditMutation({ action: 'AUTO_OPTIMIZE' })}
-                    />
-                  </View>
-                )}
-
-                {!!changeNotice && (
-                  <View style={s.noticeBanner}>
-                    <AppIcon name="checkCircle" size={16} color={theme.success} weight="fill" />
-                    <Text style={s.noticeText}>{changeNotice}</Text>
-                  </View>
-                )}
-
-                {draft.weather?.summary && (
-                  <View style={s.weatherStrip}>
-                    <AppIcon name="cloudSun" size={16} color={theme.info} weight="duotone" />
-                    <Text style={s.weatherText}>{draft.weather.summary}</Text>
-                  </View>
-                )}
-
-                {/* Day-by-Day Cards */}
-                {draft.itinerary?.days.map(day => {
-                  const isReturnDay = day.day_number === (draft.itinerary?.days.length ?? 0);
-                  return (
-                    <View key={day.day_id} style={s.dayPreviewCard}>
-                      <View style={s.rowBetween}>
-                        <Text style={[s.dayHead, { flex: 1 }]}>
-                          Ngày {day.day_number} ({day.date})
-                        </Text>
-                        <Text style={s.dayMetric}>
-                          {day.distance_km ?? 0}km · ~{day.travel_minutes ?? 0}p
-                        </Text>
-                      </View>
-                      <Text style={s.dayTheme}>{day.theme}</Text>
-
-                      {!!day.google_maps_dir_url && (
-                        <Pressable
-                          onPress={() => void Linking.openURL(day.google_maps_dir_url!)}
-                          style={s.gmapsBtn}
-                        >
-                          <AppIcon name="navigate" size={14} color={theme.info} weight="duotone" />
-                          <Text style={s.gmapsBtnText}>
-                            Xem tuyến xe máy Ngày {day.day_number} trên Google Maps
-                          </Text>
-                        </Pressable>
-                      )}
-
-                      {day.activities
-                        .filter(a => a.type !== 'TRAVEL')
-                        .map(a => {
-                          const isVisit = a.type === 'VISIT';
-                          return (
-                            <View key={a.activity_id} style={s.studioActCard}>
-                              <View style={s.actRow}>
-                                <Text style={s.actTime}>{a.start_time}</Text>
-                                <View style={{ flex: 1, gap: 2 }}>
-                                  <View style={s.inlineTitleRow}>
-                                    <AppIcon
-                                      name={a.type === 'REST' ? 'coffee' : 'pin'}
-                                      size={14}
-                                      color={a.type === 'REST' ? theme.warning : theme.pine}
-                                      weight="duotone"
-                                    />
-                                    <Text style={s.actName} numberOfLines={2}>
-                                      {a.name}
-                                    </Text>
-                                  </View>
-                                  {a.place && (
-                                    <Text style={s.actSub}>
-                                      {formatPriceRange(a.place.price_min_vnd, a.place.price_max_vnd)}
-                                      {a.place.road_difficulty === 'STEEP_PASS'
-                                        ? ' · Đường dốc gắt'
-                                        : ''}
-                                    </Text>
-                                  )}
-                                </View>
-                              </View>
-
-                              {isVisit && (
-                                <View style={s.actEditRow}>
-                                  {!!a.place?.google_maps_url && (
-                                    <Pressable
-                                      onPress={() => void Linking.openURL(a.place!.google_maps_url!)}
-                                      style={s.actEditBtn}
-                                    >
-                                      <AppIcon name="map" size={13} color={theme.ink} weight="duotone" />
-                                      <Text style={s.actEditText}>Maps</Text>
-                                    </Pressable>
-                                  )}
-                                  <Pressable
-                                    disabled={editBusy}
-                                    onPress={() =>
-                                      void handleOpenSwap(day.day_number, a.activity_id, a.name)
-                                    }
-                                    style={s.actEditBtn}
-                                  >
-                                    <AppIcon name="swap" size={13} color={theme.ink} weight="duotone" />
-                                    <Text style={s.actEditText}>Đổi điểm</Text>
-                                  </Pressable>
-                                  <Pressable
-                                    disabled={editBusy}
-                                    onPress={() =>
-                                      void handleEditMutation({
-                                        action: 'REMOVE',
-                                        day_number: day.day_number,
-                                        activity_id: a.activity_id,
-                                      })
-                                    }
-                                    style={[
-                                      s.actEditBtn,
-                                      {
-                                        borderColor: theme.dangerBorder,
-                                        backgroundColor: theme.dangerSoft,
-                                      },
-                                    ]}
-                                  >
-                                    <AppIcon name="trash" size={13} color={theme.danger} weight="duotone" />
-                                    <Text style={[s.actEditText, { color: theme.danger }]}>Bỏ</Text>
-                                  </Pressable>
-                                </View>
-                              )}
-                            </View>
-                          );
-                        })}
-
-                      {!isReturnDay && (
-                        <Pressable
-                          disabled={editBusy}
-                          onPress={() => {
-                            setAddDayNumber(addDayNumber === day.day_number ? null : day.day_number);
-                            setAddSearch('');
-                            setAddShuffleSeed(0);
-                            setAddGeoResults([]);
-                          }}
-                          style={s.addDayBtn}
-                        >
-                          <AppIcon
-                            name={addDayNumber === day.day_number ? 'caretUp' : 'plusCircle'}
-                            size={15}
-                            color={theme.pine}
-                            weight="duotone"
-                          />
-                          <Text style={s.addDayBtnText}>
-                            {addDayNumber === day.day_number
-                              ? 'Đóng bảng thêm điểm'
-                              : `Thêm điểm vào Ngày ${day.day_number}`}
-                          </Text>
-                        </Pressable>
-                      )}
-
-                      {addDayNumber === day.day_number && (
-                        <View style={s.inlineDrawer}>
-                          <View style={s.rowBetween}>
-                            <View style={s.row}>
-                              <Pressable
-                                onPress={() => setAddTab('CATALOG')}
-                                style={[s.chip, addTab === 'CATALOG' && s.chipActive]}
-                              >
-                                <Text style={[s.chipText, addTab === 'CATALOG' && s.chipTextActive]}>
-                                  Danh mục Đà Lạt
-                                </Text>
-                              </Pressable>
-                              <Pressable
-                                onPress={() => setAddTab('SEARCH_REAL')}
-                                style={[s.chip, addTab === 'SEARCH_REAL' && s.chipActive]}
-                              >
-                                <Text
-                                  style={[s.chipText, addTab === 'SEARCH_REAL' && s.chipTextActive]}
-                                >
-                                  Tìm địa chỉ thật (OSM)
-                                </Text>
-                              </Pressable>
-                            </View>
-                            {addTab === 'CATALOG' && addableCatalogPool.length > 1 && (
-                              <RefreshPillButton
-                                compact
-                                label="Làm mới"
-                                onPress={() => setAddShuffleSeed(v => v + 1)}
-                              />
-                            )}
-                          </View>
-
-                          <View style={s.searchRow}>
-                            <TextInput
-                              value={addSearch}
-                              onChangeText={setAddSearch}
-                              placeholder={
-                                addTab === 'CATALOG'
-                                  ? 'Lọc quán cafe, món ăn, điểm check-in…'
-                                  : 'Nhập tên địa điểm thật ở Đà Lạt (VD: Đồi Đa Phú)…'
-                              }
-                              placeholderTextColor={theme.muted}
-                              style={[s.input, { flex: 1 }]}
-                              onSubmitEditing={() =>
-                                addTab === 'SEARCH_REAL' && void handleSearchAddRealPlace()
-                              }
-                            />
-                            {addTab === 'SEARCH_REAL' && (
-                              <Pressable
-                                disabled={addGeoBusy}
-                                onPress={() => void handleSearchAddRealPlace()}
-                                style={s.searchBtn}
-                              >
-                                <Text style={s.searchBtnText}>{addGeoBusy ? '…' : 'Tìm'}</Text>
-                              </Pressable>
-                            )}
-                          </View>
-
-                          {addTab === 'CATALOG' ? (
-                            <View style={{ gap: 6 }}>
-                              {addableCatalogSpots.map(sp => (
-                                <Pressable
-                                  key={sp.place_id}
-                                  disabled={editBusy}
-                                  onPress={() =>
-                                    void handleEditMutation({
-                                      action: 'ADD',
-                                      day_number: day.day_number,
-                                      new_place_id: sp.place_id,
-                                    })
-                                  }
-                                  style={s.altRow}
-                                >
-                                  <View style={{ flex: 1 }}>
-                                    <Text style={s.spotName}>{sp.name}</Text>
-                                    <Text style={s.spotMeta}>
-                                      {formatPriceRange(sp.price_min_vnd, sp.price_max_vnd)} ·{' '}
-                                      {sp.address}
-                                    </Text>
-                                  </View>
-                                  <Text style={s.altChoose}>+ Thêm</Text>
-                                </Pressable>
-                              ))}
-                            </View>
-                          ) : (
-                            <View style={{ gap: 6 }}>
-                              <View style={s.row}>
-                                {(
-                                  [
-                                    { id: 'COFFEE', label: 'Cafe' },
-                                    { id: 'FOOD', label: 'Ăn uống' },
-                                    { id: 'SIGHTSEEING', label: 'Tham quan' },
-                                  ] as const
-                                ).map(c => (
-                                  <Pressable
-                                    key={c.id}
-                                    onPress={() => setAddCustomCat(c.id)}
-                                    style={[s.chip, addCustomCat === c.id && s.chipActive]}
-                                  >
-                                    <Text
-                                      style={[
-                                        s.chipText,
-                                        addCustomCat === c.id && s.chipTextActive,
-                                      ]}
-                                    >
-                                      {c.label}
-                                    </Text>
-                                  </Pressable>
-                                ))}
-                              </View>
-                              <TextInput
-                                value={addCustomPrice}
-                                onChangeText={v => setAddCustomPrice(v.replace(/[^0-9]/g, ''))}
-                                keyboardType="numeric"
-                                placeholder="Chi phí dự kiến tại đây (VNĐ, VD: 65000)"
-                                placeholderTextColor={theme.muted}
-                                style={s.input}
-                              />
-                              {addGeoResults.map((r, i) => (
-                                <Pressable
-                                  key={i}
-                                  disabled={editBusy}
-                                  onPress={() =>
-                                    void handleEditMutation({
-                                      action: 'ADD',
-                                      day_number: day.day_number,
-                                      custom_place: {
-                                        name: r.name,
-                                        address: r.address,
-                                        lat: r.lat,
-                                        lng: r.lng,
-                                        category: addCustomCat,
-                                        price_vnd:
-                                          Number(addCustomPrice.replace(/[^0-9]/g, '')) || 60000,
-                                      },
-                                    })
-                                  }
-                                  style={s.altRow}
-                                >
-                                  <View style={{ flex: 1 }}>
-                                    <Text style={s.spotName}>{r.name}</Text>
-                                    <Text style={s.spotMeta} numberOfLines={1}>
-                                      {r.address}
-                                    </Text>
-                                  </View>
-                                  <Text style={s.altChoose}>+ Thêm</Text>
-                                </Pressable>
-                              ))}
-                            </View>
-                          )}
-                        </View>
-                      )}
-                    </View>
-                  );
-                })}
-
-                {/* Swap Alternatives */}
-                {swapTarget && (
-                  <View style={s.swapBox}>
-                    <View style={s.rowBetween}>
-                      <Text style={[s.label, { flex: 1 }]}>
-                        {`Đổi "${swapTarget.activityName}" (Ngày ${swapTarget.dayNumber})`}
-                      </Text>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                        {swapAlts.length > 1 && (
-                          <RefreshPillButton
-                            compact
-                            label="Làm mới"
-                            onPress={() => setSwapPage(v => v + 1)}
-                          />
-                        )}
-                        <Pressable onPress={() => setSwapTarget(null)} hitSlop={8}>
-                          <AppIcon name="close" size={18} color={theme.muted} weight="bold" />
-                        </Pressable>
-                      </View>
-                    </View>
-                    {swapLoading ? (
-                      <ActivityIndicator color={theme.pine} />
-                    ) : visibleSwapAlts.length === 0 ? (
-                      <Text style={s.subLabel}>Không còn điểm thay thế gần khu vực này.</Text>
-                    ) : (
-                      <>
-                        {swapAlts.length > SWAP_PAGE_SIZE && (
-                          <Text style={s.countHint}>
-                            Hiển thị {visibleSwapAlts.length}/{swapAlts.length} điểm thay thế phù hợp ·
-                            Bấm &quot;Làm mới&quot; để xem thêm
-                          </Text>
-                        )}
-                        {visibleSwapAlts.map(alt => (
-                          <Pressable
-                            key={alt.place_id}
-                            disabled={editBusy}
-                            onPress={() =>
-                              void handleEditMutation({
-                                action: 'SWAP',
-                                day_number: swapTarget.dayNumber,
-                                activity_id: swapTarget.activityId,
-                                new_place_id: alt.place_id,
-                              })
-                            }
-                            style={s.altRow}
-                          >
-                            <View style={{ flex: 1 }}>
-                              <Text style={s.spotName}>{alt.name}</Text>
-                              <Text style={s.spotMeta}>
-                                Cách {alt.distance_km ?? '?'}km (~{alt.eta_minutes ?? '?'}p) ·{' '}
-                                {formatPriceRange(alt.price_min_vnd, alt.price_max_vnd)}
-                              </Text>
-                            </View>
-                            <Text style={s.altChoose}>Chọn đổi</Text>
-                          </Pressable>
-                        ))}
-                      </>
-                    )}
-                  </View>
-                )}
-
-                {!!error && (
-                  <View accessibilityRole="alert" style={s.errorBox}>
-                    <AppIcon name="warning" size={18} color={theme.danger} weight="duotone" />
-                    <Text style={s.errorText}>{error}</Text>
-                  </View>
-                )}
-
-                <ActionButton
-                  label={
-                    confirming
-                      ? 'Đang kích hoạt hành trình…'
-                      : 'Xác nhận & Kích hoạt Live Tracking'
-                  }
-                  icon="checkCircle"
-                  variant="primary"
-                  loading={confirming}
-                  disabled={editBusy}
-                  onPress={() => void handleConfirm()}
-                />
-                <ActionButton
-                  label="Quay lại Bước 2 (Đổi chỗ ở / Điểm muốn đi)"
-                  icon="arrowLeft"
-                  variant="secondary"
-                  onPress={() => setStep(2)}
-                />
-              </>
-            )}
-          </ScrollView>
+              )}
+            </ScrollView>
+            <ActionButton
+              label="Áp dụng"
+              variant="primary"
+              onPress={() => setAdvancedSheetOpen(false)}
+            />
+          </View>
         </View>
-      </View>
+      </Modal>
+
+      {/* ==================== DRAWER 4: STAY QUICK PREVIEW ==================== */}
+      <Modal
+        visible={!!stayPreview}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setStayPreview(null)}
+      >
+        <View style={s.subBackdrop}>
+          {stayPreview && (
+            <View style={s.subSheet}>
+              <View style={s.rowBetween}>
+                <Text style={s.subSheetTitle} numberOfLines={1}>
+                  {stayPreview.name}
+                </Text>
+                <Pressable onPress={() => setStayPreview(null)} style={s.iconBtn}>
+                  <AppIcon name="close" size={17} color={theme.ink} weight="bold" />
+                </Pressable>
+              </View>
+              <Text style={s.mutedText}>{stayPreview.address}</Text>
+              <Text style={s.monoSmall}>
+                {formatPriceRange(stayPreview.price_min_vnd, stayPreview.price_max_vnd)}/đêm · ★{' '}
+                {stayPreview.rating.toFixed(1)}
+              </Text>
+              {!!stayPreview.solo_tips && <Text style={s.mutedText}>{stayPreview.solo_tips}</Text>}
+              <View style={s.chipRow}>
+                {!!stayPreview.google_maps_url && (
+                  <Pressable
+                    onPress={() => void Linking.openURL(stayPreview.google_maps_url!)}
+                    style={s.ghostChip}
+                  >
+                    <AppIcon name="map" size={14} color={theme.pine} weight="duotone" />
+                    <Text style={s.ghostChipText}>Google Maps</Text>
+                  </Pressable>
+                )}
+                {!!stayPreview.website_url && (
+                  <Pressable
+                    onPress={() => void Linking.openURL(stayPreview.website_url!)}
+                    style={s.ghostChip}
+                  >
+                    <AppIcon name="globe" size={14} color={theme.pine} weight="duotone" />
+                    <Text style={s.ghostChipText}>Website</Text>
+                  </Pressable>
+                )}
+                {!!stayPreview.fanpage_url && (
+                  <Pressable
+                    onPress={() => void Linking.openURL(stayPreview.fanpage_url!)}
+                    style={s.ghostChip}
+                  >
+                    <AppIcon name="facebook" size={14} color={theme.pine} weight="duotone" />
+                    <Text style={s.ghostChipText}>Fanpage</Text>
+                  </Pressable>
+                )}
+              </View>
+              <ActionButton
+                label={chosenStayId === stayPreview.place_id ? 'Bỏ chọn nơi này' : 'Chọn nơi lưu trú này'}
+                variant="primary"
+                onPress={() => {
+                  handleToggleCatalogStay(stayPreview);
+                  setStayPreview(null);
+                }}
+              />
+            </View>
+          )}
+        </View>
+      </Modal>
+
+      {/* ==================== DRAWER 5: ACTIVITY ⋯ ACTION MENU ==================== */}
+      <Modal
+        visible={!!actionMenuAct}
+        animationType="fade"
+        transparent
+        onRequestClose={() => setActionMenuAct(null)}
+      >
+        <Pressable style={s.subBackdrop} onPress={() => setActionMenuAct(null)}>
+          {actionMenuAct && (
+            <View style={s.subSheet}>
+              <Text style={s.subSheetTitle} numberOfLines={2}>
+                {actionMenuAct.name}
+              </Text>
+              <View style={s.flatList}>
+                {!!actionMenuAct.mapsUrl && (
+                  <Pressable
+                    onPress={() => {
+                      const url = actionMenuAct.mapsUrl!;
+                      setActionMenuAct(null);
+                      void Linking.openURL(url);
+                    }}
+                    style={s.actionSheetRow}
+                  >
+                    <AppIcon name="map" size={18} color={theme.pine} weight="duotone" />
+                    <Text style={s.actionSheetText}>Mở trên Google Maps</Text>
+                  </Pressable>
+                )}
+                <Pressable
+                  onPress={() =>
+                    void handleOpenSwap(
+                      actionMenuAct.dayNumber,
+                      actionMenuAct.activityId,
+                      actionMenuAct.name
+                    )
+                  }
+                  style={[s.actionSheetRow, s.flatRowBorder]}
+                >
+                  <AppIcon name="swap" size={18} color={theme.pine} weight="duotone" />
+                  <Text style={s.actionSheetText}>Đổi sang điểm khác</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() =>
+                    void handleEditMutation({
+                      action: 'REMOVE',
+                      day_number: actionMenuAct.dayNumber,
+                      activity_id: actionMenuAct.activityId,
+                    })
+                  }
+                  style={[s.actionSheetRow, s.flatRowBorder]}
+                >
+                  <AppIcon name="trash" size={18} color={theme.danger} weight="duotone" />
+                  <Text style={[s.actionSheetText, { color: theme.danger }]}>
+                    Bỏ khỏi Ngày {actionMenuAct.dayNumber}
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+          )}
+        </Pressable>
+      </Modal>
+
+      {/* ==================== DRAWER 6: SWAP ALTERNATIVES ==================== */}
+      <Modal
+        visible={!!swapTarget}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setSwapTarget(null)}
+      >
+        <View style={s.subBackdrop}>
+          {swapTarget && (
+            <View style={[s.subSheet, { maxHeight: '78%' }]}>
+              <View style={s.rowBetween}>
+                <Text style={s.subSheetTitle} numberOfLines={1}>
+                  Đổi: {swapTarget.activityName}
+                </Text>
+                <View style={s.inlineActions}>
+                  {swapAlts.length > 1 && (
+                    <RefreshPillButton
+                      compact
+                      label="Đổi gợi ý"
+                      onPress={() => setSwapPage(v => v + 1)}
+                    />
+                  )}
+                  <Pressable onPress={() => setSwapTarget(null)} style={s.iconBtn}>
+                    <AppIcon name="close" size={17} color={theme.ink} weight="bold" />
+                  </Pressable>
+                </View>
+              </View>
+              {swapLoading ? (
+                <ActivityIndicator color={theme.pine} style={{ marginVertical: 24 }} />
+              ) : visibleSwapAlts.length === 0 ? (
+                <Text style={s.mutedText}>Không còn điểm thay thế gần khu vực này.</Text>
+              ) : (
+                <ScrollView showsVerticalScrollIndicator={false}>
+                  <View style={s.flatList}>
+                    {visibleSwapAlts.map((alt, idx) => (
+                      <Pressable
+                        key={alt.place_id}
+                        disabled={editBusy}
+                        onPress={() =>
+                          void handleEditMutation({
+                            action: 'SWAP',
+                            day_number: swapTarget.dayNumber,
+                            activity_id: swapTarget.activityId,
+                            new_place_id: alt.place_id,
+                          })
+                        }
+                        style={[s.flatRow, idx > 0 && s.flatRowBorder]}
+                      >
+                        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                          <Text style={s.rowTitle} numberOfLines={1}>
+                            {alt.name}
+                          </Text>
+                          <Text style={s.rowMeta} numberOfLines={1}>
+                            {alt.distance_km ?? '?'}km (~{alt.eta_minutes ?? '?'}p) ·{' '}
+                            {avgPlacePrice(alt) > 0 ? `~${formatVnd(avgPlacePrice(alt))}` : 'Miễn phí'}
+                          </Text>
+                        </View>
+                        <Text style={s.inlineLink}>Chọn đổi</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </ScrollView>
+              )}
+            </View>
+          )}
+        </View>
+      </Modal>
+
+      {/* ==================== DRAWER 7: ADD PLACE TO DAY ==================== */}
+      <Modal
+        visible={addDayNumber !== null}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setAddDayNumber(null)}
+      >
+        <View style={s.subBackdrop}>
+          {addDayNumber !== null && (
+            <View style={[s.subSheet, { maxHeight: '82%' }]}>
+              <View style={s.rowBetween}>
+                <Text style={s.subSheetTitle}>Thêm vào Ngày {addDayNumber}</Text>
+                <Pressable onPress={() => setAddDayNumber(null)} style={s.iconBtn}>
+                  <AppIcon name="close" size={17} color={theme.ink} weight="bold" />
+                </Pressable>
+              </View>
+
+              <View style={s.rowBetween}>
+                <View style={s.chipRow}>
+                  <Pressable
+                    onPress={() => setAddTab('CATALOG')}
+                    style={[s.pill, addTab === 'CATALOG' && s.pillActive]}
+                  >
+                    <Text style={[s.pillText, addTab === 'CATALOG' && s.pillTextActive]}>
+                      Danh mục
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => setAddTab('SEARCH_REAL')}
+                    style={[s.pill, addTab === 'SEARCH_REAL' && s.pillActive]}
+                  >
+                    <Text style={[s.pillText, addTab === 'SEARCH_REAL' && s.pillTextActive]}>
+                      Tìm OSM
+                    </Text>
+                  </Pressable>
+                </View>
+                {addTab === 'CATALOG' && addableCatalogPool.length > 1 && (
+                  <RefreshPillButton
+                    compact
+                    label="Đổi gợi ý"
+                    onPress={() => setAddShuffleSeed(v => v + 1)}
+                  />
+                )}
+              </View>
+
+              <View style={s.searchRow}>
+                <TextInput
+                  value={addSearch}
+                  onChangeText={setAddSearch}
+                  placeholder={
+                    addTab === 'CATALOG'
+                      ? 'Tìm quán cafe, quán ăn…'
+                      : 'Nhập địa điểm thật ở Đà Lạt…'
+                  }
+                  placeholderTextColor={theme.muted}
+                  style={[s.input, { flex: 1 }]}
+                  onSubmitEditing={() =>
+                    addTab === 'SEARCH_REAL' && void handleSearchAddRealPlace()
+                  }
+                />
+                {addTab === 'SEARCH_REAL' && (
+                  <Pressable
+                    disabled={addGeoBusy}
+                    onPress={() => void handleSearchAddRealPlace()}
+                    style={s.inlineActionBtn}
+                  >
+                    <Text style={s.inlineActionBtnText}>{addGeoBusy ? '…' : 'Tìm'}</Text>
+                  </Pressable>
+                )}
+              </View>
+
+              <ScrollView showsVerticalScrollIndicator={false}>
+                {addTab === 'CATALOG' ? (
+                  <View style={s.flatList}>
+                    {addableCatalogSpots.map((sp, idx) => (
+                      <Pressable
+                        key={sp.place_id}
+                        disabled={editBusy}
+                        onPress={() =>
+                          void handleEditMutation({
+                            action: 'ADD',
+                            day_number: addDayNumber,
+                            new_place_id: sp.place_id,
+                          })
+                        }
+                        style={[s.flatRow, idx > 0 && s.flatRowBorder]}
+                      >
+                        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                          <Text style={s.rowTitle} numberOfLines={1}>
+                            {sp.name}
+                          </Text>
+                          <Text style={s.rowMeta} numberOfLines={1}>
+                            {avgPlacePrice(sp) > 0 ? `~${formatVnd(avgPlacePrice(sp))}` : 'Miễn phí'} ·{' '}
+                            {sp.address}
+                          </Text>
+                        </View>
+                        <Text style={s.inlineLink}>+ Thêm</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                ) : (
+                  <View style={{ gap: 10 }}>
+                    <View style={s.chipRow}>
+                      {(
+                        [
+                          { id: 'COFFEE', label: 'Cafe' },
+                          { id: 'FOOD', label: 'Ăn uống' },
+                          { id: 'SIGHTSEEING', label: 'Tham quan' },
+                        ] as const
+                      ).map(c => (
+                        <Pressable
+                          key={c.id}
+                          onPress={() => setAddCustomCat(c.id)}
+                          style={[s.pill, addCustomCat === c.id && s.pillActive]}
+                        >
+                          <Text style={[s.pillText, addCustomCat === c.id && s.pillTextActive]}>
+                            {c.label}
+                          </Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                    <TextInput
+                      value={addCustomPrice}
+                      onChangeText={v => setAddCustomPrice(v.replace(/[^0-9]/g, ''))}
+                      keyboardType="numeric"
+                      placeholder="Chi phí dự kiến (VNĐ)"
+                      placeholderTextColor={theme.muted}
+                      style={s.input}
+                    />
+                    <View style={s.flatList}>
+                      {addGeoResults.map((r, i) => (
+                        <Pressable
+                          key={i}
+                          disabled={editBusy}
+                          onPress={() =>
+                            void handleEditMutation({
+                              action: 'ADD',
+                              day_number: addDayNumber,
+                              custom_place: {
+                                name: r.name,
+                                address: r.address,
+                                lat: r.lat,
+                                lng: r.lng,
+                                category: addCustomCat,
+                                price_vnd:
+                                  Number(addCustomPrice.replace(/[^0-9]/g, '')) || 60000,
+                              },
+                            })
+                          }
+                          style={[s.flatRow, i > 0 && s.flatRowBorder]}
+                        >
+                          <View style={{ flex: 1, minWidth: 0 }}>
+                            <Text style={s.rowTitle} numberOfLines={1}>
+                              {r.name}
+                            </Text>
+                            <Text style={s.rowMeta} numberOfLines={1}>
+                              {r.address}
+                            </Text>
+                          </View>
+                          <Text style={s.inlineLink}>+ Thêm</Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                  </View>
+                )}
+              </ScrollView>
+            </View>
+          )}
+        </View>
+      </Modal>
     </Modal>
   );
 }
 
-const createStyles = (t: AppPalette) =>
-  StyleSheet.create({
+const createStyles = (t: AppPalette) => {
+  const hairline = t.isDark ? 'rgba(182, 224, 216, 0.12)' : 'rgba(10, 77, 70, 0.10)';
+  const surfaceBg = t.isDark ? '#0F2120' : '#FFFFFF';
+  const canvasBg = t.isDark ? '#071313' : '#F4FAF8';
+
+  return StyleSheet.create({
     backdrop: { flex: 1, backgroundColor: t.scrim, justifyContent: 'flex-end' },
     sheet: {
-      backgroundColor: t.bg,
+      backgroundColor: canvasBg,
       borderTopLeftRadius: radius.xxl,
       borderTopRightRadius: radius.xxl,
       borderTopWidth: 1,
-      borderColor: t.glassRimTop,
+      borderColor: hairline,
+      height: '92%',
       maxHeight: '94%',
-      paddingHorizontal: 16,
-      paddingTop: 10,
-      paddingBottom: 22,
       width: '100%',
-      maxWidth: 720,
+      maxWidth: 680,
       alignSelf: 'center',
+      overflow: 'hidden',
     },
     handle: {
-      width: 44,
-      height: 5,
-      borderRadius: 3,
+      width: 40,
+      height: 4,
+      borderRadius: 2,
       backgroundColor: t.borderStrong,
       alignSelf: 'center',
-      marginBottom: 8,
+      marginTop: 10,
+      marginBottom: 4,
     },
-    header: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10 },
-    eyebrowRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-    eyebrow: {
-      fontSize: 10,
-      fontFamily: fonts.monoBold,
-      color: t.accentDark,
-      letterSpacing: 0.9,
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      paddingHorizontal: 16,
+      paddingVertical: 8,
+      gap: 8,
     },
     title: {
       fontSize: 20,
@@ -2006,256 +2294,475 @@ const createStyles = (t: AppPalette) =>
       color: t.ink,
       letterSpacing: -0.3,
     },
-    closeBtn: {
-      width: 42,
-      height: 42,
+    iconBtn: {
+      width: 40,
+      height: 40,
       borderRadius: radius.pill,
-      backgroundColor: t.glassSurface,
+      backgroundColor: surfaceBg,
       borderWidth: 1,
-      borderColor: t.border,
-      borderTopColor: t.glassRimTop,
+      borderColor: hairline,
       alignItems: 'center',
       justifyContent: 'center',
     },
-    stepper: { flexDirection: 'row', gap: 6, marginBottom: 12 },
-    stepPill: {
-      flex: 1,
-      minHeight: 38,
-      borderRadius: radius.md,
-      backgroundColor: t.glassInset,
-      borderWidth: 1,
-      borderColor: t.border,
+    iconBtnSpacer: { width: 40, height: 40 },
+    progressRow: {
       flexDirection: 'row',
       alignItems: 'center',
-      justifyContent: 'center',
-      gap: 4,
+      paddingHorizontal: 16,
+      paddingBottom: 12,
+      gap: 6,
     },
-    stepPillActive: { backgroundColor: t.pine, borderColor: t.pine },
-    stepPillDone: { backgroundColor: t.pineSoft, borderWidth: 1, borderColor: t.pineBorder },
-    stepText: { fontSize: 12, fontFamily: fonts.sansSemiBold, color: t.muted },
-    stepTextActive: { color: t.onPine, fontFamily: fonts.sansBold },
-    stepTextDone: { color: t.pine, fontFamily: fonts.sansBold },
-    body: { gap: 12, paddingBottom: 28 },
-    inlineTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
-    memoryBox: {
-      backgroundColor: t.pineSoft,
-      borderRadius: radius.md,
-      borderWidth: 1,
-      borderColor: t.pineBorder,
-      borderLeftWidth: 4,
-      borderLeftColor: t.pine,
-      padding: 12,
-      gap: 3,
+    progressBarSeg: {
+      flex: 1,
+      height: 3.5,
+      borderRadius: 2,
+      backgroundColor: hairline,
     },
-    memoryTitle: { fontSize: 12, fontFamily: fonts.sansBold, color: t.pine },
-    memorySub: { fontSize: 13, fontFamily: fonts.sans, color: t.ink, lineHeight: 19 },
-    card: {
-      backgroundColor: t.glassSurface,
-      borderRadius: radius.xl,
-      padding: 15,
-      borderWidth: 1,
-      borderColor: t.border,
-      borderTopColor: t.glassRimTop,
-      gap: 9,
-    },
-    label: { fontSize: 14, fontFamily: fonts.sansBold, color: t.ink, flexShrink: 1 },
-    subLabel: { fontSize: 12, fontFamily: fonts.sans, color: t.muted, lineHeight: 18 },
-    countHint: {
+    stepCounter: {
       fontSize: 11,
-      fontFamily: fonts.mono,
+      fontFamily: fonts.monoBold,
       color: t.muted,
+      marginLeft: 6,
+      fontVariant: ['tabular-nums'],
     },
-    row: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
+    body: {
+      paddingHorizontal: 16,
+      paddingTop: 8,
+      paddingBottom: 24,
+      gap: 20,
+    },
+    section: { gap: 12 },
+    sectionLabel: {
+      fontSize: 11,
+      fontFamily: fonts.sansBold,
+      color: t.muted,
+      letterSpacing: 0.8,
+    },
+    divider: {
+      height: 1,
+      backgroundColor: hairline,
+    },
     rowBetween: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      gap: 8,
+      gap: 10,
     },
-    chip: {
-      minHeight: 38,
-      paddingHorizontal: 11,
-      paddingVertical: 7,
-      borderRadius: radius.sm,
-      backgroundColor: t.glassInset,
-      borderWidth: 1,
-      borderColor: t.border,
+    inlineRow: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 5,
+      gap: 6,
+      flexShrink: 1,
     },
-    chipActive: { backgroundColor: t.pine, borderColor: t.pine },
-    chipText: { fontSize: 12, fontFamily: fonts.sansSemiBold, color: t.ink },
-    chipTextActive: { color: t.onPine, fontFamily: fonts.sansBold },
-    input: {
-      backgroundColor: t.glassInset,
-      borderWidth: 1,
-      borderColor: t.border,
-      borderRadius: radius.md,
-      paddingHorizontal: 12,
-      paddingVertical: 10,
-      fontSize: 13,
-      fontFamily: fonts.sans,
+    inlineActions: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      flexShrink: 0,
+    },
+    originSummaryPress: {
+      flex: 1,
+      minWidth: 0,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      paddingVertical: 4,
+    },
+    valueText: {
+      fontSize: 15,
+      fontFamily: fonts.sansSemiBold,
       color: t.ink,
-      minHeight: 44,
+      flexShrink: 1,
     },
-    searchRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
-    searchBtn: {
-      minHeight: 44,
-      backgroundColor: t.pine,
-      paddingHorizontal: 15,
-      borderRadius: radius.md,
-      justifyContent: 'center',
+    mutedText: {
+      fontSize: 12.5,
+      fontFamily: fonts.sans,
+      color: t.muted,
+      lineHeight: 18,
     },
-    searchBtnText: { color: t.onPine, fontFamily: fonts.sansBold, fontSize: 13 },
-    gpsBtn: {
-      minHeight: 36,
-      backgroundColor: t.infoSoft,
-      borderWidth: 1,
-      borderColor: t.infoBorder,
-      paddingHorizontal: 10,
-      borderRadius: radius.sm,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 4,
-    },
-    gpsBtnText: { color: t.info, fontFamily: fonts.sansBold, fontSize: 12 },
-    originBanner: {
-      backgroundColor: t.pineSoft,
-      borderWidth: 1,
-      borderColor: t.pineBorder,
-      borderRadius: radius.md,
-      padding: 11,
-      gap: 4,
-    },
-    originChosenName: { fontSize: 13, fontFamily: fonts.sansBold, color: t.pine, flexShrink: 1 },
-    originTip: { fontSize: 12, fontFamily: fonts.sans, color: t.inkSecondary, lineHeight: 17 },
-    prefillBanner: {
-      backgroundColor: t.pineSoft,
-      borderWidth: 1,
-      borderColor: t.pineBorder,
-      borderRadius: radius.md,
-      padding: 10,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-    },
-    prefillText: { flex: 1, fontSize: 12, fontFamily: fonts.sansSemiBold, color: t.pine, lineHeight: 17 },
-    prefillBtn: {
-      paddingHorizontal: 10,
-      paddingVertical: 6,
-      borderRadius: radius.sm,
-      backgroundColor: t.pine,
-    },
-    prefillBtnText: { fontSize: 11, fontFamily: fonts.sansBold, color: t.onPine },
-    geoList: {
-      backgroundColor: t.surfaceSubtle,
-      borderRadius: radius.md,
-      borderWidth: 1,
-      borderColor: t.border,
-      overflow: 'hidden',
-    },
-    geoItem: { padding: 11, borderBottomWidth: 1, borderBottomColor: t.border, gap: 2 },
-    geoTitle: { fontSize: 13, fontFamily: fonts.sansBold, color: t.ink },
-    geoAddr: { fontSize: 11, fontFamily: fonts.sans, color: t.muted },
-    budgetHighlight: {
+    metricAccent: {
       fontSize: 16,
       fontFamily: fonts.monoBold,
       color: t.pine,
       fontVariant: ['tabular-nums'],
     },
-    budgetHint: {
+    monoMetric: {
+      fontSize: 13.5,
+      fontFamily: fonts.monoBold,
+      fontVariant: ['tabular-nums'],
+    },
+    monoSmall: {
       fontSize: 12,
-      fontFamily: fonts.sans,
-      color: t.inkSecondary,
-      lineHeight: 18,
-      backgroundColor: t.glassInset,
-      padding: 10,
-      borderRadius: radius.sm,
+      fontFamily: fonts.mono,
+      color: t.muted,
+      fontVariant: ['tabular-nums'],
     },
-    toggleRow: {
-      minHeight: 44,
-      padding: 11,
-      borderRadius: radius.md,
-      backgroundColor: t.glassInset,
-      borderWidth: 1,
-      borderColor: t.border,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-    },
-    toggleRowActive: { backgroundColor: t.pineSoft, borderColor: t.pineBorder },
-    toggleText: { flex: 1, fontSize: 13, fontFamily: fonts.sansBold, color: t.ink },
-    presetCard: {
-      padding: 12,
-      borderRadius: radius.md,
-      backgroundColor: t.glassInset,
-      borderWidth: 1,
-      borderColor: t.border,
-      gap: 3,
-    },
-    presetCardActive: { backgroundColor: t.pineSoft, borderColor: t.pine, borderWidth: 1.5 },
-    presetTitle: { fontSize: 13, fontFamily: fonts.sansBold, color: t.ink },
-    presetDesc: { fontSize: 12, fontFamily: fonts.sans, color: t.muted, lineHeight: 17 },
-    tipItem: {
-      backgroundColor: t.glassInset,
-      borderRadius: radius.md,
-      padding: 11,
-      gap: 3,
-    },
-    tipTitle: { fontSize: 13, fontFamily: fonts.sansBold, color: t.ink },
-    tipDetail: { fontSize: 12, fontFamily: fonts.sans, color: t.muted, lineHeight: 18 },
-    infoBox: {
-      backgroundColor: t.pineSoft,
-      borderWidth: 1,
-      borderColor: t.pineBorder,
-      borderRadius: radius.md,
-      padding: 12,
-    },
-    infoBoxText: { fontSize: 12, color: t.pine, lineHeight: 18, fontFamily: fonts.sansSemiBold },
-    stayCard: {
-      backgroundColor: t.glassInset,
-      borderRadius: radius.md,
-      padding: 12,
-      borderWidth: 1,
-      borderColor: t.border,
-      gap: 7,
-    },
-    stayCardSelected: { borderColor: t.pine, borderWidth: 2, backgroundColor: t.pineSoft },
-    stayName: { fontSize: 14, fontFamily: fonts.sansBold, color: t.ink, flex: 1 },
-    ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-    stayRating: {
-      fontSize: 12,
+    monoRating: {
+      fontSize: 11.5,
       fontFamily: fonts.monoBold,
       color: t.accentDark,
       fontVariant: ['tabular-nums'],
     },
-    stayAddr: { fontSize: 12, fontFamily: fonts.sans, color: t.muted, lineHeight: 17 },
-    linkActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center', marginTop: 2 },
-    linkChip: {
-      minHeight: 36,
-      paddingHorizontal: 10,
-      borderRadius: radius.sm,
-      backgroundColor: t.surface,
+    chipRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 8,
+    },
+    pill: {
+      minHeight: 38,
+      paddingHorizontal: 13,
+      paddingVertical: 8,
+      borderRadius: radius.pill,
+      backgroundColor: surfaceBg,
       borderWidth: 1,
-      borderColor: t.border,
+      borderColor: hairline,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+    },
+    pillActive: {
+      backgroundColor: t.pine,
+      borderColor: t.pine,
+    },
+    pillText: {
+      fontSize: 13,
+      fontFamily: fonts.sansSemiBold,
+      color: t.ink,
+    },
+    pillTextActive: {
+      color: t.onPine,
+      fontFamily: fonts.sansBold,
+    },
+    ghostChip: {
+      minHeight: 34,
+      paddingHorizontal: 10,
+      borderRadius: radius.pill,
+      backgroundColor: surfaceBg,
+      borderWidth: 1,
+      borderColor: hairline,
       flexDirection: 'row',
       alignItems: 'center',
       gap: 4,
     },
-    linkChipText: { fontSize: 11, fontFamily: fonts.sansSemiBold, color: t.ink },
-    selectStayBtn: {
+    ghostChipText: {
+      fontSize: 12,
+      fontFamily: fonts.sansSemiBold,
+      color: t.ink,
+    },
+    metaTriggerRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    metaSelectBtn: {
+      flex: 1,
+      minHeight: 44,
+      paddingHorizontal: 12,
+      borderRadius: radius.md,
+      backgroundColor: surfaceBg,
+      borderWidth: 1,
+      borderColor: hairline,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    metaSelectLabel: {
+      fontSize: 12,
+      fontFamily: fonts.sans,
+      color: t.muted,
+    },
+    metaSelectVal: {
+      fontSize: 13,
+      fontFamily: fonts.monoBold,
+      color: t.ink,
       marginLeft: 'auto',
-      minHeight: 36,
-      paddingHorizontal: 13,
+      fontVariant: ['tabular-nums'],
+    },
+    infoIconBtn: {
+      width: 44,
+      height: 44,
+      borderRadius: radius.md,
+      backgroundColor: surfaceBg,
+      borderWidth: 1,
+      borderColor: hairline,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    tooltipText: {
+      fontSize: 12,
+      fontFamily: fonts.sans,
+      color: t.info,
+      backgroundColor: t.infoSoft,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
       borderRadius: radius.sm,
-      backgroundColor: t.surface,
+      lineHeight: 17,
+    },
+    drawerTriggerRow: {
+      minHeight: 52,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      paddingVertical: 4,
+    },
+    drawerTriggerTitle: {
+      fontSize: 14,
+      fontFamily: fonts.sansSemiBold,
+      color: t.ink,
+    },
+    drawerTriggerSub: {
+      fontSize: 12,
+      fontFamily: fonts.sans,
+      color: t.muted,
+      marginTop: 1,
+    },
+    segmentedBar: {
+      flexDirection: 'row',
+      backgroundColor: surfaceBg,
+      borderRadius: radius.md,
+      borderWidth: 1,
+      borderColor: hairline,
+      padding: 4,
+      gap: 4,
+    },
+    segTab: {
+      flex: 1,
+      minHeight: 40,
+      borderRadius: radius.sm,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      paddingHorizontal: 8,
+    },
+    segTabActive: {
+      backgroundColor: t.pineSoft,
+    },
+    segTabText: {
+      fontSize: 13,
+      fontFamily: fonts.sansSemiBold,
+      color: t.muted,
+    },
+    segTabTextActive: {
+      color: t.pine,
+      fontFamily: fonts.sansBold,
+    },
+    summarySurface: {
+      backgroundColor: surfaceBg,
+      borderRadius: radius.lg,
+      padding: 16,
+      borderWidth: 1,
+      borderColor: hairline,
+      gap: 10,
+    },
+    summaryTitle: {
+      fontSize: 17,
+      fontFamily: fonts.serifBold,
+      color: t.ink,
+    },
+    weatherPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 9,
+      paddingVertical: 5,
+      borderRadius: radius.pill,
+      backgroundColor: t.infoSoft,
+    },
+    weatherPillText: {
+      fontSize: 11.5,
+      fontFamily: fonts.monoBold,
+      color: t.info,
+      fontVariant: ['tabular-nums'],
+    },
+    meterTrack: {
+      height: 6,
+      borderRadius: 4,
+      backgroundColor: hairline,
+      overflow: 'hidden',
+    },
+    meterFill: {
+      height: '100%',
+      borderRadius: 4,
+    },
+    budgetBreakdownRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 10,
+      paddingTop: 2,
+    },
+    breakdownItem: {
+      fontSize: 11.5,
+      fontFamily: fonts.mono,
+      color: t.muted,
+      fontVariant: ['tabular-nums'],
+    },
+    warningStrip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+      paddingTop: 8,
+      borderTopWidth: 1,
+      borderTopColor: hairline,
+    },
+    warningStripText: {
+      flex: 1,
+      fontSize: 12.5,
+      fontFamily: fonts.sansSemiBold,
+      color: t.warning,
+    },
+    optimizeInlineBtn: {
+      paddingVertical: 4,
+      paddingHorizontal: 8,
+    },
+    optimizeInlineText: {
+      fontSize: 12.5,
+      fontFamily: fonts.sansBold,
+      color: t.pine,
+    },
+    dayTabsRow: {
+      flexDirection: 'row',
+      gap: 8,
+    },
+    dayTab: {
+      flex: 1,
+      minHeight: 46,
+      borderRadius: radius.md,
+      backgroundColor: surfaceBg,
+      borderWidth: 1,
+      borderColor: hairline,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingVertical: 6,
+    },
+    dayTabActive: {
+      borderColor: t.pine,
+      backgroundColor: t.pineSoft,
+    },
+    dayTabText: {
+      fontSize: 13,
+      fontFamily: fonts.sansBold,
+      color: t.muted,
+    },
+    dayTabTextActive: {
+      color: t.pine,
+    },
+    dayTabDate: {
+      fontSize: 11,
+      fontFamily: fonts.mono,
+      color: t.muted,
+      fontVariant: ['tabular-nums'],
+    },
+    timelineList: {
+      paddingTop: 4,
+    },
+    tlRow: {
+      flexDirection: 'row',
+      alignItems: 'stretch',
+      gap: 10,
+    },
+    tlTime: {
+      width: 44,
+      paddingTop: 12,
+      fontSize: 12,
+      fontFamily: fonts.monoBold,
+      color: t.muted,
+      fontVariant: ['tabular-nums'],
+    },
+    tlRailCol: {
+      width: 14,
+      alignItems: 'center',
+    },
+    tlDot: {
+      width: 9,
+      height: 9,
+      borderRadius: 5,
+      marginTop: 16,
+    },
+    tlLine: {
+      width: 1.5,
+      flex: 1,
+      backgroundColor: hairline,
+      marginTop: 4,
+    },
+    tlContent: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      paddingVertical: 11,
+      minHeight: 54,
+    },
+    tlContentDivider: {
+      borderBottomWidth: 1,
+      borderBottomColor: hairline,
+    },
+    flatList: {
+      gap: 0,
+    },
+    flatRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      paddingVertical: 12,
+      paddingHorizontal: 4,
+      minHeight: 56,
+    },
+    flatRowBorder: {
+      borderTopWidth: 1,
+      borderTopColor: hairline,
+    },
+    flatRowSelected: {
+      backgroundColor: t.pineSoft,
+      borderRadius: radius.md,
+      paddingHorizontal: 10,
+    },
+    rowTitle: {
+      fontSize: 14.5,
+      fontFamily: fonts.sansSemiBold,
+      color: t.ink,
+      flexShrink: 1,
+    },
+    rowMeta: {
+      fontSize: 12,
+      fontFamily: fonts.sans,
+      color: t.muted,
+      flexShrink: 1,
+    },
+    statusDot: {
+      width: 7,
+      height: 7,
+      borderRadius: 4,
+    },
+    moreBtn: {
+      width: 34,
+      height: 34,
+      borderRadius: radius.pill,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    moreDots: {
+      fontSize: 18,
+      color: t.muted,
+      fontWeight: '700',
+    },
+    selectPill: {
+      minHeight: 34,
+      paddingHorizontal: 12,
+      borderRadius: radius.pill,
       borderWidth: 1,
       borderColor: t.pine,
       justifyContent: 'center',
     },
-    selectStayBtnActive: { backgroundColor: t.pine },
-    selectStayText: { fontSize: 12, fontFamily: fonts.sansBold, color: t.pine },
+    selectPillActive: {
+      backgroundColor: t.pine,
+    },
+    selectPillText: {
+      fontSize: 12,
+      fontFamily: fonts.sansBold,
+      color: t.pine,
+    },
     selectedTag: {
       backgroundColor: t.pine,
       paddingHorizontal: 10,
@@ -2265,216 +2772,140 @@ const createStyles = (t: AppPalette) =>
       alignItems: 'center',
       gap: 5,
     },
-    selectedTagText: { color: t.onPine, fontSize: 11, fontFamily: fonts.sansBold },
-    spotRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-      backgroundColor: t.glassInset,
-      padding: 10,
-      borderRadius: radius.md,
-      borderWidth: 1,
-      borderColor: t.border,
-    },
-    spotRowPicked: { backgroundColor: t.pineSoft, borderColor: t.pine },
-    spotName: { fontSize: 13, fontFamily: fonts.sansBold, color: t.ink },
-    spotMeta: { fontSize: 11, fontFamily: fonts.sans, color: t.muted },
-    miniMapBtn: {
-      width: 36,
-      height: 36,
-      borderRadius: radius.sm,
-      backgroundColor: t.surface,
-      borderWidth: 1,
-      borderColor: t.border,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    miniAddBtn: {
-      minHeight: 36,
-      paddingHorizontal: 11,
-      borderRadius: radius.sm,
-      backgroundColor: t.surface,
-      borderWidth: 1,
-      borderColor: t.pine,
-      justifyContent: 'center',
-    },
-    miniAddBtnActive: { backgroundColor: t.pine },
-    miniAddText: { fontSize: 11, fontFamily: fonts.sansBold, color: t.pine },
-    errorBox: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-      backgroundColor: t.dangerSoft,
-      borderColor: t.dangerBorder,
-      borderWidth: 1,
-      padding: 11,
-      borderRadius: radius.md,
-    },
-    errorText: { flex: 1, color: t.danger, fontSize: 13, fontFamily: fonts.sansSemiBold },
-    draftHero: {
-      backgroundColor: t.heroBg,
-      borderColor: t.heroBorder,
-      borderWidth: 1,
-      borderRadius: radius.xl,
-      padding: 16,
-      gap: 6,
-    },
-    draftTitle: { color: t.heroInk, fontSize: 20, fontFamily: fonts.serifBold },
-    draftSummary: { color: t.heroSub, fontSize: 12, fontFamily: fonts.sans, lineHeight: 18 },
-    statsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 },
-    statPill: {
-      backgroundColor: t.heroSurface,
-      paddingHorizontal: 9,
-      paddingVertical: 5,
-      borderRadius: radius.sm,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 4,
-    },
-    statVal: { color: t.heroInk, fontSize: 11, fontFamily: fonts.sansBold },
-    meterTrack: {
-      height: 9,
-      borderRadius: 6,
-      backgroundColor: t.surfaceMuted,
-      overflow: 'hidden',
-    },
-    meterFill: { height: '100%', borderRadius: 6 },
-    budgetChip: {
-      fontSize: 11,
-      fontFamily: fonts.monoBold,
-      color: t.inkSecondary,
-      backgroundColor: t.glassInset,
-      paddingHorizontal: 9,
-      paddingVertical: 5,
-      borderRadius: radius.sm,
-      fontVariant: ['tabular-nums'],
-    },
-    warningCard: {
-      backgroundColor: t.warningSoft,
-      borderRadius: radius.lg,
-      padding: 14,
-      borderWidth: 1,
-      borderColor: t.warningBorder,
-      gap: 8,
-    },
-    warningHead: { fontSize: 13, fontFamily: fonts.sansBold, color: t.warning, flexShrink: 1 },
-    warningItem: { gap: 2 },
-    warningTitle: { fontSize: 12, fontFamily: fonts.sansBold, color: t.ink },
-    warningDetail: { fontSize: 12, fontFamily: fonts.sans, color: t.inkSecondary, lineHeight: 17 },
-    noticeBanner: {
-      backgroundColor: t.successSoft,
-      borderColor: t.successBorder,
-      borderWidth: 1,
-      padding: 11,
-      borderRadius: radius.md,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-    },
-    noticeText: { flex: 1, color: t.success, fontSize: 12, fontFamily: fonts.sansBold },
-    weatherStrip: {
-      backgroundColor: t.infoSoft,
-      borderColor: t.infoBorder,
-      borderWidth: 1,
-      borderRadius: radius.md,
-      padding: 11,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-    },
-    weatherText: { flex: 1, color: t.info, fontSize: 12, fontFamily: fonts.sansSemiBold, lineHeight: 17 },
-    dayPreviewCard: {
-      backgroundColor: t.glassSurface,
-      borderRadius: radius.lg,
-      padding: 14,
-      borderWidth: 1,
-      borderColor: t.border,
-      borderTopColor: t.glassRimTop,
-      gap: 8,
-    },
-    dayHead: { fontSize: 14, fontFamily: fonts.sansBold, color: t.pine },
-    dayMetric: {
-      fontSize: 11,
-      fontFamily: fonts.monoBold,
-      color: t.accentDark,
-      fontVariant: ['tabular-nums'],
-    },
-    dayTheme: { fontSize: 12, fontFamily: fonts.sans, color: t.muted },
-    gmapsBtn: {
-      minHeight: 38,
-      backgroundColor: t.infoSoft,
-      borderColor: t.infoBorder,
-      borderWidth: 1,
-      paddingHorizontal: 10,
-      borderRadius: radius.sm,
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 6,
-    },
-    gmapsBtnText: { color: t.info, fontSize: 12, fontFamily: fonts.sansBold },
-    studioActCard: { backgroundColor: t.glassInset, borderRadius: radius.md, padding: 11, gap: 7 },
-    actRow: { flexDirection: 'row', gap: 8, alignItems: 'flex-start' },
-    actTime: {
-      width: 48,
+    selectedTagText: {
+      color: t.onPine,
       fontSize: 12,
-      fontFamily: fonts.monoBold,
-      color: t.accentDark,
-      fontVariant: ['tabular-nums'],
+      fontFamily: fonts.sansBold,
     },
-    actName: { fontSize: 13, fontFamily: fonts.sansBold, color: t.ink, flexShrink: 1 },
-    actSub: { fontSize: 11, fontFamily: fonts.sans, color: t.muted },
-    actEditRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginLeft: 56 },
-    actEditBtn: {
-      minHeight: 34,
-      paddingHorizontal: 10,
-      borderRadius: radius.sm,
-      backgroundColor: t.surface,
-      borderWidth: 1,
-      borderColor: t.border,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 4,
-    },
-    actEditText: { fontSize: 11, fontFamily: fonts.sansBold, color: t.ink },
-    addDayBtn: {
-      minHeight: 40,
-      borderRadius: radius.md,
-      borderWidth: 1,
-      borderStyle: 'dashed',
-      borderColor: t.pine,
-      backgroundColor: t.pineSoft,
-      flexDirection: 'row',
-      alignItems: 'center',
+    clearTagBtn: {
       justifyContent: 'center',
-      gap: 6,
+      paddingHorizontal: 6,
     },
-    addDayBtnText: { fontSize: 12, fontFamily: fonts.sansBold, color: t.pine },
-    inlineDrawer: {
-      backgroundColor: t.glassInset,
-      borderRadius: radius.md,
-      padding: 10,
-      borderWidth: 1,
-      borderColor: t.pineBorder,
-      gap: 8,
+    inlineLink: {
+      fontSize: 12.5,
+      fontFamily: fonts.sansBold,
+      color: t.pine,
     },
-    swapBox: {
-      backgroundColor: t.glassSurface,
-      borderRadius: radius.lg,
-      padding: 14,
-      borderWidth: 1.5,
-      borderColor: t.accent,
-      gap: 8,
-    },
-    altRow: {
+    searchRow: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 8,
-      backgroundColor: t.glassInset,
-      padding: 11,
-      borderRadius: radius.md,
-      borderWidth: 1,
-      borderColor: t.border,
     },
-    altChoose: { fontSize: 12, fontFamily: fonts.sansBold, color: t.pine },
+    searchInputWrap: {
+      minHeight: 42,
+      paddingHorizontal: 12,
+      borderRadius: radius.md,
+      backgroundColor: surfaceBg,
+      borderWidth: 1,
+      borderColor: hairline,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    searchBareInput: {
+      flex: 1,
+      fontSize: 13.5,
+      fontFamily: fonts.sans,
+      color: t.ink,
+      paddingVertical: 8,
+    },
+    input: {
+      minHeight: 44,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      borderRadius: radius.md,
+      backgroundColor: surfaceBg,
+      borderWidth: 1,
+      borderColor: hairline,
+      fontSize: 13.5,
+      fontFamily: fonts.sans,
+      color: t.ink,
+    },
+    inlineActionBtn: {
+      minHeight: 44,
+      paddingHorizontal: 14,
+      borderRadius: radius.md,
+      backgroundColor: t.pine,
+      justifyContent: 'center',
+    },
+    inlineActionBtnText: {
+      fontSize: 13,
+      fontFamily: fonts.sansBold,
+      color: t.onPine,
+    },
+    geoRow: {
+      paddingVertical: 10,
+      borderBottomWidth: 1,
+      borderBottomColor: hairline,
+      gap: 2,
+    },
+    inlineNoticeRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingVertical: 4,
+    },
+    inlineNoticeText: {
+      flex: 1,
+      fontSize: 12.5,
+      fontFamily: fonts.sansSemiBold,
+      color: t.pine,
+    },
+    errorRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      paddingVertical: 8,
+    },
+    errorText: {
+      flex: 1,
+      fontSize: 13,
+      fontFamily: fonts.sansSemiBold,
+      color: t.danger,
+    },
+    footer: {
+      paddingHorizontal: 16,
+      paddingTop: 10,
+      paddingBottom: 18,
+      borderTopWidth: 1,
+      borderTopColor: hairline,
+      backgroundColor: canvasBg,
+    },
+    subBackdrop: {
+      flex: 1,
+      backgroundColor: t.scrim,
+      justifyContent: 'flex-end',
+    },
+    subSheet: {
+      backgroundColor: surfaceBg,
+      borderTopLeftRadius: radius.xxl,
+      borderTopRightRadius: radius.xxl,
+      borderTopWidth: 1,
+      borderColor: hairline,
+      paddingHorizontal: 18,
+      paddingTop: 16,
+      paddingBottom: 24,
+      gap: 14,
+      width: '100%',
+      maxWidth: 680,
+      alignSelf: 'center',
+    },
+    subSheetTitle: {
+      flex: 1,
+      fontSize: 17,
+      fontFamily: fonts.serifBold,
+      color: t.ink,
+    },
+    actionSheetRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      paddingVertical: 14,
+    },
+    actionSheetText: {
+      fontSize: 15,
+      fontFamily: fonts.sansSemiBold,
+      color: t.ink,
+    },
   });
+};

@@ -366,6 +366,17 @@ def quick_propose(
                 and p["place_id"] not in used_ids
                 and p["place_id"] != old_act.get("place_id")
             ]
+            if not indoor_pool:
+                # Outlying highland zones (e.g. Cau Dat / Ta Nung) >12km from downtown: expand radius cleanly
+                indoor_pool = [
+                    p for p in ustore.query_rich_places(
+                        user_id=user_id, environment="INDOOR", lat=cur_lat, lng=cur_lng, radius_km=35.0, limit=25
+                    )
+                    if p["category"] in ("COFFEE", "SIGHTSEEING", "FOOD")
+                    and p.get("area") != "EN_ROUTE"
+                    and p["place_id"] not in used_ids
+                    and p["place_id"] != old_act.get("place_id")
+                ]
             for idx_opt, replacement in enumerate(indoor_pool[:2]):
                 days_copy = copy.deepcopy(itinerary["days"])
                 d_copy = next(d for d in days_copy if d["day_number"] == payload.day_number)
