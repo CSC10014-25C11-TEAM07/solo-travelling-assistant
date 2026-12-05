@@ -9,11 +9,13 @@ import { radius } from '@/theme/highland';
 export type LiveJourneyMapProps = LeafletMapInput & {
   height?: number;
   onSelectMarker?: (id: string, name: string) => void;
+  onInteractChange?: (interacting: boolean) => void;
 };
 
 export function LiveJourneyMap({
   height = 340,
   onSelectMarker,
+  onInteractChange,
   darkMode,
   ...mapInput
 }: LiveJourneyMapProps) {
@@ -24,6 +26,9 @@ export function LiveJourneyMap({
 
   return (
     <View
+      onTouchStart={() => onInteractChange?.(true)}
+      onTouchEnd={() => onInteractChange?.(false)}
+      onTouchCancel={() => onInteractChange?.(false)}
       style={[
         styles.wrap,
         {
@@ -39,11 +44,19 @@ export function LiveJourneyMap({
         style={styles.webview}
         javaScriptEnabled
         domStorageEnabled
+        nestedScrollEnabled
+        scrollEnabled={false}
+        scalesPageToFit={false}
+        setBuiltInZoomControls={false}
+        setDisplayZoomControls={false}
+        overScrollMode="never"
         onMessage={event => {
           try {
             const payload = JSON.parse(event.nativeEvent.data);
             if (payload?.type === 'SELECT_MARKER' && onSelectMarker) {
               onSelectMarker(payload.id, payload.name);
+            } else if (payload?.type === 'MAP_INTERACT' && onInteractChange) {
+              onInteractChange(Boolean(payload.active));
             }
           } catch {
             // ignore non-JSON messages

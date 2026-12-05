@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Linking,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -12,6 +13,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -78,11 +80,20 @@ export default function TripAndLiveMapScreen() {
   const { enriched, setEnriched, refreshTrip, demoSimEnabled, setDemoSimEnabled } = useAssistant();
   const { theme } = useAppTheme();
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
   const [segment, setSegment] = useState<'MAP' | 'TIMELINE' | 'RECAP'>('MAP');
   const [selectedDay, setSelectedDay] = useState(1);
   const [mapData, setMapData] = useState<MapData | null>(null);
   const [mapLoading, setMapLoading] = useState(false);
+  const [mapInteracting, setMapInteracting] = useState(false);
+  const [focusRider, setFocusRider] = useState(false);
+  const [mapFullscreen, setMapFullscreen] = useState(false);
   const [simProgress, setSimProgress] = useState(0.0);
+  const [simBusyKey, setSimBusyKey] = useState<string | null>(null);
+  const [activeSimEvent, setActiveSimEvent] = useState<
+    'NONE' | 'RAIN_BAOLOC' | 'TRAFFIC_PRENN' | 'FATIGUE' | 'RAIN_DALAT'
+  >('NONE');
+  const [simError, setSimError] = useState('');
   const [proactiveAlert, setProactiveAlert] = useState<{
     scenario: QuickAdaptScenario;
     title: string;
@@ -175,6 +186,7 @@ export default function TripAndLiveMapScreen() {
               effectiveDay
             );
             setDemoSimEnabled(false);
+            setFocusRider(true);
             await loadMap(effectiveDay);
           },
           () =>
@@ -197,6 +209,7 @@ export default function TripAndLiveMapScreen() {
         effectiveDay
       );
       setDemoSimEnabled(false);
+      setFocusRider(true);
       await loadMap(effectiveDay);
     } catch {
       setSafetyMsg('Không đọc được GPS hiện tại. Hãy bật chế độ Mô phỏng để trình diễn!');
@@ -207,9 +220,25 @@ export default function TripAndLiveMapScreen() {
     progress: number,
     injectEvent: 'NONE' | 'RAIN_BAOLOC' | 'TRAFFIC_PRENN' | 'FATIGUE' | 'RAIN_DALAT' = 'NONE'
   ) {
-    if (!itinerary) return;
+    if (!itinerary || simBusyKey) return;
+    const key = injectEvent === 'NONE' ? `prog-${progress}` : injectEvent;
+    const fallbackScenarioMap: Record<
+      Exclude<typeof injectEvent, 'NONE'>,
+      QuickAdaptScenario
+    > = {
+      RAIN_BAOLOC: 'RAIN',
+      TRAFFIC_PRENN: 'TRAFFIC_INCIDENT',
+      RAIN_DALAT: 'RAIN',
+      FATIGUE: 'FATIGUE',
+    };
+
+    setSimBusyKey(key);
+    setSimError('');
     setSimProgress(progress);
+    setActiveSimEvent(injectEvent);
     setDemoSimEnabled(true);
+    setFocusRider(true);
+
     try {
       const res = await simulateRide(itinerary.itinerary_id, {
         enabled: true,
@@ -220,8 +249,23 @@ export default function TripAndLiveMapScreen() {
       setProactiveAlert(res.proactive_alert);
       await loadMap(effectiveDay);
       await refreshTrip();
-    } catch {
-      // ignore transient error
+      if (injectEvent !== 'NONE') {
+        const nextScenario = res.proactive_alert?.scenario ?? fallbackScenarioMap[injectEvent];
+        setAdaptScenario(nextScenario);
+        setAdaptOpen(true);
+      }
+    } catch (e) {
+      setSimError(
+        e instanceof Error
+          ? e.message
+          : 'Không kết nối được máy chủ mô phỏng — vẫn mở 1-Tap ADAPT ngay.'
+      );
+      if (injectEvent !== 'NONE') {
+        setAdaptScenario(fallbackScenarioMap[injectEvent]);
+        setAdaptOpen(true);
+      }
+    } finally {
+      setSimBusyKey(null);
     }
   }
 
@@ -430,6 +474,8 @@ export default function TripAndLiveMapScreen() {
                           onPress={() => {
                             setSelectedDay(d.day_number);
                             setProactiveAlert(null);
+                            setActiveSimEvent('NONE');
+                            setFocusRider(false);
                           }}
                           accessibilityRole="button"
                           accessibilityState={{ selected: active }}
@@ -459,6 +505,7 @@ export default function TripAndLiveMapScreen() {
           </View>
 
           <ScrollView
+            scrollEnabled={!mapInteracting}
             contentContainerStyle={[
               styles.scrollBody,
               { paddingBottom: Math.max(insets.bottom, 16) + 104 },
@@ -536,6 +583,7 @@ export default function TripAndLiveMapScreen() {
                         routeCoords={mapData?.route.coordinates}
                         alternateCoords={previewOpt?.alternate_polyline ?? null}
                         riderPosition={mapData?.rider_position ?? null}
+                        focusRider={focusRider}
                         highlightPosition={
                           previewOpt?.highlight_place
                             ? {
@@ -545,6 +593,7 @@ export default function TripAndLiveMapScreen() {
                               }
                             : null
                         }
+                        onInteractChange={setMapInteracting}
                         onSelectMarker={id => {
                           if (!id.startsWith('start') && !id.startsWith('end') && !id.startsWith('stay-')) {
                             router.push(`/place/${id}`);
@@ -595,6 +644,21 @@ export default function TripAndLiveMapScreen() {
                           <Text style={[styles.mapPillText, { color: theme.ink }]}>GPS thật</Text>
                         </Pressable>
                       )}
+                      <Pressable
+                        onPress={() => {
+                          setMapInteracting(false);
+                          setMapFullscreen(true);
+                        }}
+                        accessibilityRole="button"
+                        accessibilityLabel="Mở bản đồ toàn màn hình"
+                        style={[
+                          styles.mapPillBtn,
+                          { backgroundColor: theme.floatingBg, borderColor: theme.border },
+                        ]}
+                      >
+                        <AppIcon name="map" size={14} color={theme.pine} weight="duotone" />
+                        <Text style={[styles.mapPillText, { color: theme.ink }]}>Mở rộng</Text>
+                      </Pressable>
                     </View>
                   </View>
                 </LiquidGlassCard>
@@ -621,19 +685,29 @@ export default function TripAndLiveMapScreen() {
                         { p: 0.85, label: '85% Đèo Prenn' },
                         { p: 1.0, label: '100% Đích' },
                       ].map(step => {
-                        const active = Math.abs(simProgress - step.p) < 0.05;
+                        const busyThis = simBusyKey === `prog-${step.p}`;
+                        const active =
+                          activeSimEvent === 'NONE' && Math.abs(simProgress - step.p) < 0.05;
                         return (
                           <Pressable
                             key={step.p}
+                            disabled={!!simBusyKey}
                             onPress={() => void runSimulator(step.p, 'NONE')}
                             style={[
                               styles.simChip,
                               {
                                 backgroundColor: active ? theme.pine : theme.glassInset,
                                 borderColor: active ? theme.pine : theme.border,
+                                opacity: simBusyKey && !busyThis ? 0.6 : 1,
                               },
                             ]}
                           >
+                            {busyThis && (
+                              <ActivityIndicator
+                                size="small"
+                                color={active ? theme.onPine : theme.pine}
+                              />
+                            )}
                             <Text
                               style={[
                                 styles.simChipText,
@@ -648,7 +722,7 @@ export default function TripAndLiveMapScreen() {
                     </View>
 
                     <Text style={[styles.simSubTitle, { color: theme.ink }]}>
-                      Kích hoạt tình huống khẩn cấp 1 chạm:
+                      Kích hoạt tình huống khẩn cấp 1 chạm (mở thẳng 1-Tap ADAPT):
                     </Text>
                     <View style={styles.simRow}>
                       {[
@@ -656,22 +730,82 @@ export default function TripAndLiveMapScreen() {
                         { p: 0.85, ev: 'TRAFFIC_PRENN' as const, label: 'Kẹt Đèo Prenn', icon: 'warning' as AppIconName },
                         { p: 0.45, ev: 'RAIN_DALAT' as const, label: 'Mưa Đà Lạt', icon: 'rain' as AppIconName },
                         { p: simProgress, ev: 'FATIGUE' as const, label: 'Mệt cần nghỉ', icon: 'coffee' as AppIconName },
-                      ].map(ev => (
-                        <Pressable
-                          key={ev.ev}
-                          onPress={() => void runSimulator(ev.p, ev.ev)}
-                          style={[
-                            styles.eventChip,
-                            { backgroundColor: theme.dangerSoft, borderColor: theme.dangerBorder },
-                          ]}
-                        >
-                          <AppIcon name={ev.icon} size={14} color={theme.danger} weight="duotone" />
-                          <Text style={[styles.eventChipText, { color: theme.danger }]}>
-                            {ev.label}
-                          </Text>
-                        </Pressable>
-                      ))}
+                      ].map(ev => {
+                        const busyThis = simBusyKey === ev.ev;
+                        const active = activeSimEvent === ev.ev;
+                        return (
+                          <Pressable
+                            key={ev.ev}
+                            disabled={!!simBusyKey}
+                            onPress={() => void runSimulator(ev.p, ev.ev)}
+                            style={[
+                              styles.eventChip,
+                              {
+                                backgroundColor: active ? theme.dangerSolid : theme.dangerSoft,
+                                borderColor: active ? theme.dangerSolid : theme.dangerBorder,
+                                opacity: simBusyKey && !busyThis ? 0.6 : 1,
+                              },
+                            ]}
+                          >
+                            {busyThis ? (
+                              <ActivityIndicator
+                                size="small"
+                                color={active ? theme.onDangerSolid : theme.danger}
+                              />
+                            ) : (
+                              <AppIcon
+                                name={ev.icon}
+                                size={14}
+                                color={active ? theme.onDangerSolid : theme.danger}
+                                weight="duotone"
+                              />
+                            )}
+                            <Text
+                              style={[
+                                styles.eventChipText,
+                                { color: active ? theme.onDangerSolid : theme.danger },
+                              ]}
+                            >
+                              {ev.label}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
                     </View>
+
+                    {!!simError && (
+                      <Text style={[styles.muted, { color: theme.danger }]}>{simError}</Text>
+                    )}
+
+                    {/* Inline active emergency alert right inside Demo Ride card so it's always visible! */}
+                    {proactiveAlert && (
+                      <Pressable
+                        onPress={() => {
+                          setAdaptScenario(proactiveAlert.scenario);
+                          setAdaptOpen(true);
+                        }}
+                        accessibilityRole="alert"
+                        style={[
+                          styles.inlineSimAlert,
+                          { backgroundColor: theme.dangerSoft, borderColor: theme.danger },
+                        ]}
+                      >
+                        <View style={{ flex: 1, gap: 3 }}>
+                          <Text style={[styles.alertTitle, { color: theme.danger }]}>
+                            {proactiveAlert.title}
+                          </Text>
+                          <Text style={[styles.alertMsg, { color: theme.ink }]}>
+                            {proactiveAlert.message}
+                          </Text>
+                        </View>
+                        <View style={[styles.alertActionPill, { backgroundColor: theme.dangerSolid }]}>
+                          <AppIcon name="bolt" size={13} color={theme.onDangerSolid} weight="fill" />
+                          <Text style={[styles.alertActionText, { color: theme.onDangerSolid }]}>
+                            Đổi ngay
+                          </Text>
+                        </View>
+                      </Pressable>
+                    )}
                   </LiquidGlassCard>
                 )}
 
@@ -1224,6 +1358,85 @@ export default function TripAndLiveMapScreen() {
           </ScrollView>
         </View>
 
+        <Modal
+          visible={mapFullscreen}
+          animationType="slide"
+          onRequestClose={() => setMapFullscreen(false)}
+        >
+          <SafeAreaView style={[styles.fullMapScreen, { backgroundColor: theme.bg }]} edges={['top', 'bottom']}>
+            <View style={[styles.fullMapHeader, { borderBottomColor: theme.border }]}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={[styles.eyebrow, { color: theme.pine }]}>
+                  BẢN ĐỒ TOÀN MÀN HÌNH · NGÀY {effectiveDay}
+                </Text>
+                <Text style={[styles.fullMapTitle, { color: theme.ink }]} numberOfLines={1}>
+                  {enriched?.metadata?.title || 'Tuyến đường Đà Lạt'}
+                </Text>
+              </View>
+              <Pressable
+                onPress={() => void handleRealGps()}
+                accessibilityRole="button"
+                style={[styles.mapPillBtn, { backgroundColor: theme.pineSoft, borderColor: theme.pineBorder }]}
+              >
+                <AppIcon name="gps" size={14} color={theme.pine} weight="duotone" />
+                <Text style={[styles.mapPillText, { color: theme.pine }]}>GPS</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => setMapFullscreen(false)}
+                accessibilityRole="button"
+                accessibilityLabel="Thu gọn bản đồ"
+                style={[styles.mapPillBtn, { backgroundColor: theme.surface, borderColor: theme.border }]}
+              >
+                <AppIcon name="close" size={15} color={theme.ink} weight="bold" />
+                <Text style={[styles.mapPillText, { color: theme.ink }]}>Đóng</Text>
+              </Pressable>
+            </View>
+            <View style={{ flex: 1, padding: 10 }}>
+              <LiveJourneyMap
+                height={Math.max(460, windowHeight - insets.top - insets.bottom - 94)}
+                markers={[
+                  ...(mapData?.markers ?? []).map(m => ({
+                    id: m.place_id || m.marker_id,
+                    name: m.name,
+                    lat: m.lat,
+                    lng: m.lng,
+                    category: m.category,
+                    status: m.status,
+                    subtitle: `${m.time}${m.solo_tips ? ` · ${m.solo_tips}` : ''}`,
+                  })),
+                  ...(mapData?.nearby_utilities ?? []).slice(0, 2).map(u => ({
+                    id: u.place_id,
+                    name: u.name,
+                    lat: u.lat,
+                    lng: u.lng,
+                    category: 'UTILITY',
+                    subtitle: `Trạm kỹ thuật gần bạn (${u.distance_km ?? '?'}km)`,
+                  })),
+                ]}
+                routeCoords={mapData?.route.coordinates}
+                alternateCoords={previewOpt?.alternate_polyline ?? null}
+                riderPosition={mapData?.rider_position ?? null}
+                focusRider={focusRider}
+                highlightPosition={
+                  previewOpt?.highlight_place
+                    ? {
+                        lat: previewOpt.highlight_place.lat,
+                        lng: previewOpt.highlight_place.lng,
+                        name: previewOpt.highlight_place.name,
+                      }
+                    : null
+                }
+                onSelectMarker={id => {
+                  if (!id.startsWith('start') && !id.startsWith('end') && !id.startsWith('stay-')) {
+                    setMapFullscreen(false);
+                    router.push(`/place/${id}`);
+                  }
+                }}
+              />
+            </View>
+          </SafeAreaView>
+        </Modal>
+
         <QuickAdaptSheet
           visible={adaptOpen}
           onClose={() => {
@@ -1240,6 +1453,7 @@ export default function TripAndLiveMapScreen() {
           onApplied={updated => {
             setEnriched(updated);
             setProactiveAlert(null);
+            setActiveSimEvent('NONE');
             void loadMap(effectiveDay);
           }}
         />
@@ -1348,21 +1562,24 @@ const styles = StyleSheet.create({
   },
   mapOverlayControls: {
     position: 'absolute',
-    top: 12,
-    right: 12,
+    top: 10,
+    left: 54,
+    right: 10,
     flexDirection: 'row',
-    gap: 6,
+    flexWrap: 'wrap',
+    justifyContent: 'flex-end',
+    gap: 5,
   },
   mapPillBtn: {
-    minHeight: 38,
-    paddingHorizontal: 12,
+    minHeight: 34,
+    paddingHorizontal: 10,
     borderRadius: radius.pill,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 4,
   },
-  mapPillText: { fontSize: 12, fontFamily: fonts.sansBold },
+  mapPillText: { fontSize: 11.5, fontFamily: fonts.sansBold },
   simSubTitle: { fontSize: 12, fontFamily: fonts.sansBold, marginTop: 2 },
   simRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   simChip: {
@@ -1387,6 +1604,24 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   eventChipText: { fontSize: 12, fontFamily: fonts.sansBold },
+  inlineSimAlert: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 12,
+    borderRadius: radius.md,
+    borderWidth: 1.5,
+  },
+  fullMapScreen: { flex: 1 },
+  fullMapHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+  },
+  fullMapTitle: { fontSize: 16, fontFamily: fonts.serifBold },
   card: {
     padding: spacing.md,
     gap: 10,

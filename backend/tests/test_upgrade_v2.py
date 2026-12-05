@@ -533,6 +533,19 @@ class UpgradeV2Tests(unittest.TestCase):
             self.assertEqual(m_detour["google_maps_dir_url"], dec_detour["itinerary"]["days"][0]["google_maps_dir_url"])
             self.assertIn("11.90800,108.47200", m_detour["google_maps_dir_url"])
 
+        # Public production hosts (e.g. PythonAnywhere behind TLS proxy without X-Forwarded-Proto)
+        # MUST always emit https:// photo URLs so Android usesCleartextTraffic=false never blocks images.
+        prod_res = self.client.get(
+            "/api/v1/places?limit=3",
+            headers={**headers, "Host": "dangdao2007.pythonanywhere.com"},
+        )
+        self.assertEqual(prod_res.status_code, 200)
+        for item in prod_res.json()["places"]:
+            self.assertTrue(
+                item["image_url"].startswith("https://dangdao2007.pythonanywhere.com/api/v1/places/photos/"),
+                f"Expected HTTPS production photo URL, got {item['image_url']}",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

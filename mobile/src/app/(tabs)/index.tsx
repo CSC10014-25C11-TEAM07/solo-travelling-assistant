@@ -363,20 +363,21 @@ export default function HomeHubScreen() {
             )}
           </StaggerView>
 
-          {/* Asymmetric Bento Discovery Grid (Variance 8/10: 2:1 + 1:2) */}
+          {/* Asymmetric Bento Discovery Grid (Variance 8/10: ~1.38:1 + 1:1.38, zero horizontal overflow) */}
           <StaggerView index={3}>
             <View style={styles.bentoStack}>
-              {/* Row 1: Wide Homestay (2/3) + Tall Cafe (1/3) */}
+              {/* Row 1: Wide Homestay + Compact Cafe */}
               <View style={styles.bentoRow}>
                 <LiquidGlassPressable
                   onPress={() => router.push('/(tabs)/explore?cat=STAY')}
                   accessibilityRole="button"
                   accessibilityLabel="Khám phá Homestay view rừng thông"
-                  style={{ flex: 1.65 }}
+                  style={{ flex: 1.38, minWidth: 0 }}
                 >
                   <LiquidGlassCard
                     variant="surface"
                     borderRadius={radius.xl}
+                    style={{ flex: 1 }}
                     contentStyle={styles.bentoWide}
                   >
                     <View style={styles.bentoHeader}>
@@ -384,13 +385,13 @@ export default function HomeHubScreen() {
                       <AppIcon name="arrowRight" size={16} color={theme.muted} weight="bold" />
                     </View>
                     <View style={{ gap: 3 }}>
-                      <Text style={[styles.bentoTitle, { color: theme.ink }]}>
+                      <Text style={[styles.bentoTitle, { color: theme.ink }]} numberOfLines={2}>
                         Homestay rừng thông
                       </Text>
                       <Text style={[styles.bentoSub, { color: theme.muted }]} numberOfLines={2}>
                         {selectedStayName
                           ? `Đang chọn: ${selectedStayName}`
-                          : '16 chỗ ở thật có đường dẫn & giá chuẩn'}
+                          : '16 chỗ ở thật có giá chuẩn'}
                       </Text>
                     </View>
                   </LiquidGlassCard>
@@ -400,38 +401,44 @@ export default function HomeHubScreen() {
                   onPress={() => router.push('/(tabs)/explore?cat=COFFEE')}
                   accessibilityRole="button"
                   accessibilityLabel="Khám phá Cafe săn mây"
-                  style={{ flex: 1 }}
+                  style={{ flex: 1, minWidth: 0 }}
                 >
                   <LiquidGlassCard
                     variant="surface"
                     borderRadius={radius.xl}
+                    style={{ flex: 1 }}
                     contentStyle={styles.bentoCompact}
                   >
                     <IconBadge name="coffee" color={theme.catCoffee} bg={theme.catCoffeeSoft} size="md" />
                     <View style={{ gap: 2 }}>
-                      <Text style={[styles.bentoTitle, { color: theme.ink }]}>Cafe săn mây</Text>
+                      <Text style={[styles.bentoTitle, { color: theme.ink }]} numberOfLines={2}>
+                        Cafe săn mây
+                      </Text>
                       <Text style={[styles.bentoMono, { color: theme.pine }]}>20 QUÁN</Text>
                     </View>
                   </LiquidGlassCard>
                 </LiquidGlassPressable>
               </View>
 
-              {/* Row 2: Compact Food (1/3) + Wide Social Review AI (2/3) */}
+              {/* Row 2: Compact Food + Wide Social Review AI */}
               <View style={styles.bentoRow}>
                 <LiquidGlassPressable
                   onPress={() => router.push('/(tabs)/explore?cat=FOOD')}
                   accessibilityRole="button"
                   accessibilityLabel="Khám phá Ẩm thực nóng Đà Lạt"
-                  style={{ flex: 1 }}
+                  style={{ flex: 1, minWidth: 0 }}
                 >
                   <LiquidGlassCard
                     variant="surface"
                     borderRadius={radius.xl}
+                    style={{ flex: 1 }}
                     contentStyle={styles.bentoCompact}
                   >
                     <IconBadge name="food" color={theme.catFood} bg={theme.catFoodSoft} size="md" />
                     <View style={{ gap: 2 }}>
-                      <Text style={[styles.bentoTitle, { color: theme.ink }]}>Ẩm thực nóng</Text>
+                      <Text style={[styles.bentoTitle, { color: theme.ink }]} numberOfLines={2}>
+                        Ẩm thực nóng
+                      </Text>
                       <Text style={[styles.bentoMono, { color: theme.catFood }]}>18 ĐẶC SẢN</Text>
                     </View>
                   </LiquidGlassCard>
@@ -441,13 +448,14 @@ export default function HomeHubScreen() {
                   onPress={() => setSocialOpen(true)}
                   accessibilityRole="button"
                   accessibilityLabel="Dán bài review mạng xã hội để AI trích xuất"
-                  style={{ flex: 1.65 }}
+                  style={{ flex: 1.38, minWidth: 0 }}
                 >
                   <LiquidGlassCard
                     variant="tinted"
                     tintBg={theme.isDark ? 'rgba(53, 31, 20, 0.72)' : 'rgba(253, 236, 227, 0.80)'}
                     tintBorder={theme.accentBorder}
                     borderRadius={radius.xl}
+                    style={{ flex: 1 }}
                     contentStyle={styles.bentoWide}
                   >
                     <View style={styles.bentoHeader}>
@@ -459,17 +467,17 @@ export default function HomeHubScreen() {
                       />
                       <BadgePill
                         icon="sparkle"
-                        label="AI TRÍCH XUẤT"
+                        label="AI TÁCH"
                         color={theme.accentDark}
                         bg={theme.isDark ? 'rgba(242,140,82,0.18)' : 'rgba(255,255,255,0.78)'}
                       />
                     </View>
                     <View style={{ gap: 3 }}>
-                      <Text style={[styles.bentoTitle, { color: theme.ink }]}>
+                      <Text style={[styles.bentoTitle, { color: theme.ink }]} numberOfLines={2}>
                         Dán Review Threads / TikTok
                       </Text>
                       <Text style={[styles.bentoSub, { color: theme.inkSecondary }]} numberOfLines={2}>
-                        Tự tách giá, độ dốc & thêm ngay vào lịch trình
+                        Tự tách giá, độ dốc & thêm vào lịch
                       </Text>
                     </View>
                   </LiquidGlassCard>
@@ -908,19 +916,22 @@ const styles = StyleSheet.create({
   },
   bentoRow: {
     flexDirection: 'row',
+    alignItems: 'stretch',
     gap: 10,
   },
   bentoWide: {
-    padding: 15,
-    minHeight: 126,
+    flex: 1,
+    padding: 14,
+    minHeight: 124,
     justifyContent: 'space-between',
-    gap: 10,
+    gap: 8,
   },
   bentoCompact: {
-    padding: 14,
-    minHeight: 126,
+    flex: 1,
+    padding: 13,
+    minHeight: 124,
     justifyContent: 'space-between',
-    gap: 10,
+    gap: 8,
   },
   bentoHeader: {
     flexDirection: 'row',

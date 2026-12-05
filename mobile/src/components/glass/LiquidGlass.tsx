@@ -312,8 +312,11 @@ export function LiquidGlassCard({
   );
 }
 
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+
 /**
  * Tactile spring-animated wrapper (UI-thread Reanimated, scale 0.975 on press, zero layout shift).
+ * Uses a single AnimatedPressable node so flex/width/minWidth styles apply directly to the flex item.
  */
 export function LiquidGlassPressable({
   children,
@@ -324,7 +327,7 @@ export function LiquidGlassPressable({
   style,
   scaleTo = motion.pressScale,
   ...rest
-}: PressableProps & {
+}: Omit<PressableProps, 'style'> & {
   children: ReactNode;
   style?: StyleProp<ViewStyle>;
   scaleTo?: number;
@@ -337,28 +340,26 @@ export function LiquidGlassPressable({
   }));
 
   return (
-    <Animated.View style={animStyle}>
-      <Pressable
-        {...rest}
-        disabled={disabled}
-        onPress={onPress}
-        onPressIn={e => {
-          if (!reducedMotion && !disabled) {
-            scale.set(withSpring(scaleTo, { damping: 18, stiffness: 320, mass: 0.6 }));
-          }
-          onPressIn?.(e);
-        }}
-        onPressOut={e => {
-          if (!reducedMotion) {
-            scale.set(withSpring(1, { damping: 16, stiffness: 240, mass: 0.7 }));
-          }
-          onPressOut?.(e);
-        }}
-        style={style}
-      >
-        {children}
-      </Pressable>
-    </Animated.View>
+    <AnimatedPressable
+      {...rest}
+      disabled={disabled}
+      onPress={onPress}
+      onPressIn={e => {
+        if (!reducedMotion && !disabled) {
+          scale.set(withSpring(scaleTo, { damping: 18, stiffness: 320, mass: 0.6 }));
+        }
+        onPressIn?.(e);
+      }}
+      onPressOut={e => {
+        if (!reducedMotion) {
+          scale.set(withSpring(1, { damping: 16, stiffness: 240, mass: 0.7 }));
+        }
+        onPressOut?.(e);
+      }}
+      style={[style, animStyle]}
+    >
+      {children}
+    </AnimatedPressable>
   );
 }
 

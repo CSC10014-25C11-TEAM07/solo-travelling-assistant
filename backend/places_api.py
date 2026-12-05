@@ -20,11 +20,23 @@ bearer = HTTPBearer(auto_error=False)
 PLACES_PHOTOS_DIR = (Path(__file__).resolve().parent / "static" / "places").resolve()
 
 
+def _is_local_host(host: str) -> bool:
+    bare = host.split(":")[0].strip("[]").lower()
+    if bare in ("localhost", "127.0.0.1", "0.0.0.0", "testserver", "::1"):
+        return True
+    return bool(re.match(r"^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)", bare))
+
+
 def _request_origin(request: Request) -> str:
     base = str(request.base_url).rstrip("/")
-    proto = request.headers.get("x-forwarded-proto")
-    if proto and base.startswith("http://") and proto.split(",")[0].strip().lower() == "https":
-        base = "https://" + base[len("http://"):]
+    if not base.startswith("http://"):
+        return base
+    proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+    forwarded = (request.headers.get("forwarded") or "").lower()
+    ssl = (request.headers.get("x-forwarded-ssl") or "").strip().lower()
+    host = request.headers.get("host") or (request.url.netloc if request.url else "")
+    if proto == "https" or "proto=https" in forwarded or ssl == "on" or (host and not _is_local_host(host)):
+        return "https://" + base[len("http://"):]
     return base
 
 

@@ -48,7 +48,29 @@ export function buildLeafletHtml(input: LeafletMapInput): string {
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body, #map { width: 100%; height: 100%; background: ${mapBg}; font-family: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+    html, body, #map {
+      width: 100%; height: 100%; overflow: hidden;
+      background: ${mapBg};
+      touch-action: none;
+      -webkit-user-select: none; user-select: none;
+      font-family: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+    .map-fab-stack {
+      position: fixed; right: 10px; bottom: 26px; z-index: 1000;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .map-fab {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 8px 11px; border-radius: 999px;
+      background: ${ctrlBg}; color: ${ctrlText};
+      border: 1px solid ${popupBorder};
+      font-size: 11.5px; font-weight: 700; cursor: pointer;
+      backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+      box-shadow: 0 4px 14px rgba(5,25,24,0.22);
+    }
+    .map-fab:active { transform: scale(0.96); }
+    .map-fab svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+    .map-fab-rider { color: ${altColor}; border-color: ${altColor}; }
     .pin {
       width: 32px; height: 32px; border-radius: 50%;
       display: flex; align-items: center; justify-content: center;
@@ -132,7 +154,30 @@ export function buildLeafletHtml(input: LeafletMapInput): string {
       DESTINATION: { color: '#0A4D46', icon: ICONS.DESTINATION },
     };
 
-    const map = L.map('map', { zoomControl: true, attributionControl: true }).setView([11.9408, 108.4451], 13);
+    const map = L.map('map', {
+      zoomControl: true,
+      attributionControl: true,
+      dragging: true,
+      touchZoom: true,
+      scrollWheelZoom: true,
+      doubleClickZoom: true,
+      bounceAtZoomLimits: false,
+      tap: false
+    }).setView([11.9408, 108.4451], 13);
+
+    function notifyInteract(active) {
+      const msg = JSON.stringify({ type: 'MAP_INTERACT', active: !!active });
+      if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(msg);
+      else if (window.parent) window.parent.postMessage(msg, '*');
+    }
+    const mapEl = document.getElementById('map');
+    if (mapEl) {
+      mapEl.addEventListener('touchstart', () => notifyInteract(true), { passive: true });
+      mapEl.addEventListener('touchend', () => notifyInteract(false), { passive: true });
+      mapEl.addEventListener('touchcancel', () => notifyInteract(false), { passive: true });
+    }
+    map.on('dragstart zoomstart', () => notifyInteract(true));
+    map.on('dragend zoomend', () => notifyInteract(false));
     const osmLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
       attribution: '© OpenStreetMap'
@@ -200,6 +245,7 @@ export function buildLeafletHtml(input: LeafletMapInput): string {
       bounds.push([hp.lat, hp.lng]);
     }
 
+    let riderMarker = null;
     if (DATA.riderPosition) {
       const rp = DATA.riderPosition;
       const rIcon = L.divIcon({
@@ -208,13 +254,43 @@ export function buildLeafletHtml(input: LeafletMapInput): string {
         iconSize: [40, 40],
         iconAnchor: [20, 20],
       });
-      L.marker([rp.lat, rp.lng], { icon: rIcon, zIndexOffset: 1000 }).addTo(map)
+      riderMarker = L.marker([rp.lat, rp.lng], { icon: rIcon, zIndexOffset: 1000 }).addTo(map)
         .bindPopup('<div class="popup-title">Vị trí hiện tại của bạn</div>');
       bounds.push([rp.lat, rp.lng]);
     }
 
+    const fabStack = document.createElement('div');
+    fabStack.className = 'map-fab-stack';
+    if (DATA.riderPosition) {
+      const btnRider = document.createElement('button');
+      btnRider.type = 'button';
+      btnRider.className = 'map-fab map-fab-rider';
+      btnRider.innerHTML = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg><span>Vị trí tôi</span>';
+      btnRider.addEventListener('click', (e) => {
+        e.stopPropagation();
+        map.flyTo([DATA.riderPosition.lat, DATA.riderPosition.lng], 15, { duration: 0.55 });
+        if (riderMarker) riderMarker.openPopup();
+      });
+      fabStack.appendChild(btnRider);
+    }
+    if (bounds.length >= 2) {
+      const btnFit = document.createElement('button');
+      btnFit.type = 'button';
+      btnFit.className = 'map-fab';
+      btnFit.innerHTML = '<svg viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg><span>Toàn tuyến</span>';
+      btnFit.addEventListener('click', (e) => {
+        e.stopPropagation();
+        map.fitBounds(bounds, { padding: [36, 36], maxZoom: 14 });
+      });
+      fabStack.appendChild(btnFit);
+    }
+    if (fabStack.childElementCount > 0) {
+      document.body.appendChild(fabStack);
+    }
+
     if (DATA.focusRider && DATA.riderPosition) {
-      map.setView([DATA.riderPosition.lat, DATA.riderPosition.lng], 12);
+      map.setView([DATA.riderPosition.lat, DATA.riderPosition.lng], 14);
+      if (riderMarker) riderMarker.openPopup();
     } else if (bounds.length >= 2) {
       map.fitBounds(bounds, { padding: [36, 36], maxZoom: 14 });
     } else if (bounds.length === 1) {

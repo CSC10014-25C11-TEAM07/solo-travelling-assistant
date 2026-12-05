@@ -7,9 +7,24 @@ export const configured = !!BASE;
 export const sourcedDemo = process.env.EXPO_PUBLIC_SOURCED_DEMO === 'true';
 export function resolveAssetUrl(url?: string | null): string | null {
   if (!url) return null;
-  if (/^https?:\/\//i.test(url)) return url;
-  if (url.startsWith('/') && BASE) return `${BASE}${url}`;
-  return url;
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('/') && BASE) return `${BASE}${trimmed}`;
+  if (/^http:\/\//i.test(trimmed)) {
+    try {
+      const assetHost = new URL(trimmed).host.toLowerCase();
+      const baseHost = BASE ? new URL(BASE).host.toLowerCase() : '';
+      if (
+        (BASE.startsWith('https://') && assetHost === baseHost) ||
+        assetHost.endsWith('.pythonanywhere.com')
+      ) {
+        return `https://${trimmed.slice('http://'.length)}`;
+      }
+    } catch {
+      // keep original URL if parsing fails
+    }
+  }
+  return trimmed;
 }
 export type Place = {place_id:string;name:string;image_url:string|null;reason:string};
 export type Activity = {activity_id:string;type:'TRAVEL'|'REST'|'VISIT';name:string;start_time:string;end_time:string;status:'PENDING'|'DONE'|'DROPPED'|'REPLACED';place_id?:string|null};

@@ -118,10 +118,16 @@ export default function ExploreScreen() {
         <View style={styles.container}>
           {/* Editorial Header */}
           <View style={styles.topHeader}>
-            <View style={{ flex: 1, gap: 2 }}>
-              <Text style={[styles.eyebrow, { color: theme.pine }]}>KHO DỮ LIỆU ĐÀ LẠT & QL20</Text>
+            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+              <Text style={[styles.eyebrow, { color: theme.pine }]} numberOfLines={1}>
+                KHO DỮ LIỆU ĐÀ LẠT & QL20
+              </Text>
               <View style={styles.titleRow}>
-                <Text accessibilityRole="header" style={[styles.title, { color: theme.ink }]}>
+                <Text
+                  accessibilityRole="header"
+                  style={[styles.title, { color: theme.ink }]}
+                  numberOfLines={1}
+                >
                   Khám phá
                 </Text>
                 <View style={[styles.countPill, { backgroundColor: theme.pineSoft, borderColor: theme.pineBorder }]}>
@@ -131,6 +137,7 @@ export default function ExploreScreen() {
             </View>
             <View style={styles.headerActions}>
               <RefreshPillButton
+                compact
                 label="Làm mới"
                 onPress={() => setShuffleSeed(s => s + 1)}
               />
@@ -143,10 +150,10 @@ export default function ExploreScreen() {
                   variant="tinted"
                   tintBg={theme.accentSoft}
                   tintBorder={theme.accentBorder}
-                  borderRadius={radius.md}
+                  borderRadius={radius.pill}
                   contentStyle={styles.importBtn}
                 >
-                  <AppIcon name="article" size={16} color={theme.accentDark} weight="duotone" />
+                  <AppIcon name="article" size={14} color={theme.accentDark} weight="duotone" />
                   <Text style={[styles.importText, { color: theme.accentDark }]}>Review</Text>
                 </LiquidGlassCard>
               </LiquidGlassPressable>
@@ -454,32 +461,35 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   title: {
-    fontSize: 27,
+    fontSize: 23,
     fontFamily: fonts.serifBold,
     letterSpacing: -0.4,
+    flexShrink: 1,
   },
   countPill: {
-    paddingHorizontal: 9,
-    paddingVertical: 3,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
     borderRadius: radius.pill,
     borderWidth: 1,
   },
   countText: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontFamily: fonts.monoBold,
     fontVariant: ['tabular-nums'],
   },
   headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
+    gap: 6,
+    flexShrink: 0,
   },
   importBtn: {
-    minHeight: 38,
-    paddingHorizontal: 11,
+    minHeight: 32,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 4,
   },
   importText: {
     fontSize: 12,

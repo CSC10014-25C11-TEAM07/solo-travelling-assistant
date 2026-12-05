@@ -105,8 +105,12 @@ test('mapWeatherIconName maps weather conditions cleanly to Phosphor AppIconName
   assert.equal(mapWeatherIconName('☀️', 5), 'sun');
 });
 
-test('buildLeafletHtml includes ONLY OSM & Esri Satellite (no CartoDB) and adapts Sylvan theme colors', () => {
-  const darkHtml = buildLeafletHtml({ markers: [], darkMode: true });
+test('buildLeafletHtml includes ONLY OSM & Esri Satellite (no CartoDB), touch-safe controls, and Sylvan theme colors', () => {
+  const darkHtml = buildLeafletHtml({
+    markers: [],
+    riderPosition: { lat: 11.9408, lng: 108.4451 },
+    darkMode: true,
+  });
   const lightHtml = buildLeafletHtml({ markers: [], darkMode: false });
 
   for (const html of [darkHtml, lightHtml]) {
@@ -114,6 +118,10 @@ test('buildLeafletHtml includes ONLY OSM & Esri Satellite (no CartoDB) and adapt
     assert.match(html, /World_Imagery/);
     assert.match(html, /Đường phố \(OSM\)/);
     assert.match(html, /Vệ tinh/);
+    assert.match(html, /touch-action:\s*none/);
+    assert.match(html, /MAP_INTERACT/);
+    assert.match(html, /Vị trí tôi/);
+    assert.match(html, /Toàn tuyến/);
     assert.doesNotMatch(html, /cartocdn/i);
     assert.doesNotMatch(html, /dark_all/);
     assert.doesNotMatch(html, /rastertiles\/voyager/);

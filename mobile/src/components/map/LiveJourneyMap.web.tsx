@@ -8,11 +8,13 @@ import { radius } from '@/theme/highland';
 export type LiveJourneyMapProps = LeafletMapInput & {
   height?: number;
   onSelectMarker?: (id: string, name: string) => void;
+  onInteractChange?: (interacting: boolean) => void;
 };
 
 export function LiveJourneyMap({
   height = 340,
   onSelectMarker,
+  onInteractChange,
   darkMode,
   ...mapInput
 }: LiveJourneyMapProps) {
@@ -22,12 +24,14 @@ export function LiveJourneyMap({
   const html = useMemo(() => buildLeafletHtml(JSON.parse(serialized)), [serialized]);
 
   useEffect(() => {
-    if (!onSelectMarker || typeof window === 'undefined') return;
+    if ((!onSelectMarker && !onInteractChange) || typeof window === 'undefined') return;
     const handler = (event: MessageEvent) => {
       try {
         const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
-        if (data?.type === 'SELECT_MARKER') {
+        if (data?.type === 'SELECT_MARKER' && onSelectMarker) {
           onSelectMarker(data.id, data.name);
+        } else if (data?.type === 'MAP_INTERACT' && onInteractChange) {
+          onInteractChange(Boolean(data.active));
         }
       } catch {
         // ignore non-map messages
@@ -35,7 +39,7 @@ export function LiveJourneyMap({
     };
     window.addEventListener('message', handler);
     return () => window.removeEventListener('message', handler);
-  }, [onSelectMarker]);
+  }, [onSelectMarker, onInteractChange]);
 
   return (
     <View
