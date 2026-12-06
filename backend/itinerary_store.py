@@ -21,8 +21,13 @@ def connect():
 
 
 def initialize():
-    with connect() as db:
+    with connect() as db, db:
         db.executescript((ROOT / "itinerary_schema.sql").read_text(encoding="utf-8-sig"))
+        db.execute("BEGIN IMMEDIATE")
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(itinerary_days)")}
+        if "enforce_end_deadline" not in columns:
+            db.execute("ALTER TABLE itinerary_days ADD COLUMN enforce_end_deadline "
+                       "INTEGER NOT NULL DEFAULT 1 CHECK (enforce_end_deadline IN (0, 1))")
 
 
 def utc_now():
@@ -41,6 +46,8 @@ def load_itinerary(db, itinerary_id, user_id):
     if row is None:
         return None
     itinerary = dict(row)
+    if db.execute("SELECT 1 FROM demo_samples WHERE itinerary_id = ?", (itinerary_id,)).fetchone():
+        itinerary["is_demo_sample"] = True
     itinerary["interests"] = json.loads(itinerary["interests"])
     days = db.execute(
         "SELECT * FROM itinerary_days WHERE itinerary_id = ? ORDER BY day_number",
@@ -49,6 +56,8 @@ def load_itinerary(db, itinerary_id, user_id):
     itinerary["days"] = []
     for row in days:
         day = dict(row)
+        if day.pop("enforce_end_deadline") == 0:
+            day["enforce_end_deadline"] = False
         activities = db.execute(
             "SELECT * FROM activities WHERE day_id = ? ORDER BY start_time, activity_id",
             (day["day_id"],),
@@ -64,9 +73,10 @@ def load_itinerary(db, itinerary_id, user_id):
 
 def current_id(db, user_id):
     row = db.execute("""
-        SELECT itinerary_id FROM itineraries
-        WHERE user_id = ? AND status = 'CURRENT'
-        ORDER BY confirmed_at DESC LIMIT 1
+        SELECT i.itinerary_id FROM itineraries i
+        LEFT JOIN demo_samples s ON s.itinerary_id = i.itinerary_id
+        WHERE i.user_id = ? AND i.status = 'CURRENT' AND (s.active IS NULL OR s.active = 1)
+        ORDER BY COALESCE(s.active, 0) DESC, i.confirmed_at DESC LIMIT 1
     """, (user_id,)).fetchone()
     return row["itinerary_id"] if row else None
 
@@ -87,9 +97,10 @@ def save_draft(db, user_id, request, days):
         day_id = new_id()
         db.execute("""
             INSERT INTO itinerary_days
-                (day_id, itinerary_id, day_number, date, end_deadline)
-            VALUES (?, ?, ?, ?, ?)
-        """, (day_id, itinerary_id, number, planned_day["date"], planned_day["end_deadline"]))
+                (day_id, itinerary_id, day_number, date, end_deadline, enforce_end_deadline)
+            VALUES (?, ?, ?, ?, ?, ?)
+        """, (day_id, itinerary_id, number, planned_day["date"], planned_day["end_deadline"],
+              planned_day.get("enforce_end_deadline", True)))
         for activity in planned_day["activities"]:
             db.execute("""
                 INSERT INTO activities (
@@ -106,6 +117,8 @@ def save_draft(db, user_id, request, days):
 
 def confirm(db, itinerary):
     # Caller holds BEGIN IMMEDIATE, so confirmations serialize across connections.
+    db.execute("UPDATE demo_samples SET active = 0 WHERE user_id = ? AND active = 1",
+               (itinerary["user_id"],))
     latest = db.execute(
         "SELECT MAX(confirmed_at) FROM itineraries WHERE user_id = ?",
         (itinerary["user_id"],),

@@ -8,7 +8,7 @@ from uuid import UUID, uuid4, uuid5
 
 from pydantic import ValidationError
 
-from .catalog import Catalog, clock, fingerprint, minutes
+from .catalog import Catalog, checked_buffer, clock, fingerprint, minutes
 from .models import REQUEST, AdaptError, AdaptResult, Candidate, RainRequest, RestRequest
 from .ranking import RankingError, RuleRanker, checked_ranking
 
@@ -46,6 +46,9 @@ def validate_snapshot(itinerary):
                 raise ValueError("day metadata")
             day_ids.add(day["day_id"])
             deadline = minutes(day["end_deadline"])
+            enforce_deadline = day.get("enforce_end_deadline", True)
+            if type(enforce_deadline) is not bool:
+                raise ValueError("Invalid deadline policy")
             for a in day["activities"]:
                 if (set(a) != ACTIVITY_FIELDS or not isinstance(a["activity_id"], str)
                         or not a["activity_id"] or a["activity_id"] in ids or a["day_id"] != day["day_id"]
@@ -62,7 +65,7 @@ def validate_snapshot(itinerary):
             end, rest = -1, 0
             for a in active(day):
                 start, finish = minutes(a["start_time"]), minutes(a["end_time"])
-                if start < end or finish > deadline:
+                if start < end or (enforce_deadline and finish > deadline):
                     raise ValueError(f"Chồng giờ/vượt hạn ngày {day['day_id']}")
                 end = finish
                 if a["type"] == "REST":
@@ -188,10 +191,18 @@ class AdaptEngine:
             ranking = checked_ranking(RuleRanker().rank(context), context)
             audit = {"mode": "RULE_FALLBACK", "failure_code": error.code}
         by_id = {c.candidate_id: c for c in candidates}
+        if isinstance(request, RestRequest) and request.preferred_keep_activity_id:
+            # Preserve the model's order within each group, while honoring the
+            # user's explicit preference when a feasible candidate keeps it.
+            ranking.sort(key=lambda entry: request.preferred_keep_activity_id
+                         in by_id[entry["candidate_id"]].dropped_ids)
         selected = []
         for entry in ranking[:2]:
             c = by_id[entry["candidate_id"]]
-            c.reason = " ".join(c.facts[code] for code in entry["reason_codes"])
+            reasons = list(entry["reason_codes"])
+            if "KEEP" in c.facts and "KEEP" not in reasons:
+                reasons.insert(0, "KEEP")
+            c.reason = " ".join(c.facts[code] for code in reasons)
             c.tradeoff = c.facts[entry["tradeoff_code"]]
             if not validate_candidate(itinerary, c, self.catalog):
                 raise AdaptError("AI_INVALID_OUTPUT", "Phương án thay đổi sau kiểm tra; không trả kết quả.", status=502)
@@ -234,8 +245,11 @@ class AdaptEngine:
                 if matching:
                     row = deepcopy(matching.popleft())
                 else:
+                    origin_name = self.catalog.place(previous_place)["name"]
+                    destination_name = self.catalog.place(destination)["name"]
                     row = {"activity_id": str(uuid5(namespace, f"travel:{len(rebuilt)}:{previous_place}:{destination}")),
-                           "day_id": day["day_id"], "type": "TRAVEL", "name": "Di chuyển theo chặng đã kiểm tra",
+                           "day_id": day["day_id"], "type": "TRAVEL",
+                           "name": f"Di chuyển {origin_name} → {destination_name}",
                            "place_id": None, "status": "PENDING", "is_optional": False,
                            "replaces_activity_id": None, "completed_at": None}
                 row.update(start_time=clock(cursor), end_time=clock(cursor + duration))
@@ -265,13 +279,35 @@ class AdaptEngine:
                 start, finish = self.catalog.visit_slot(row["place_id"], day["date"], earliest)
             else:
                 duration = minutes(original["end_time"]) - minutes(original["start_time"])
-                start, finish = earliest, earliest + duration
+                start, finish = self.catalog.activity_slot(row["place_id"], day["date"], earliest, duration)
             row.update(start_time=clock(start), end_time=clock(finish))
             rebuilt.append(row)
             cursor = finish
+        arrives_at_end = previous_place != route.end_place_id
         travel_to(route.end_place_id)
-        if cursor > minutes(route.end_deadline):
-            raise AdaptError("NO_FEASIBLE_ITINERARY", f"Đến điểm kết thúc lúc {clock(cursor)}, vượt hạn {route.end_deadline}.")
+        if arrives_at_end:
+            self.catalog.access_time(route.end_place_id, day["date"], cursor)
+        buffer = checked_buffer(self.catalog.buffer_minutes_by_day[route.day_id])
+        enforce_deadline = self.catalog.enforce_end_deadline_by_day[route.day_id]
+        if enforce_deadline and cursor + buffer > minutes(route.end_deadline):
+            raise AdaptError("NO_FEASIBLE_ITINERARY", f"Đến điểm kết thúc lúc {clock(cursor)}, không còn {buffer} phút dự phòng trước {route.end_deadline}.")
+        # Recheck every future row, including the unchanged prefix and extended
+        # REST. DONE rows describe the past and must remain byte-for-byte intact.
+        if rebuilt and rebuilt[0]["status"] == "PENDING":
+            self.catalog.access_time(route.start_place_id, day["date"], minutes(rebuilt[0]["start_time"]))
+        pending_edges = self._travel_edges(rebuilt, route)
+        for row in rebuilt:
+            if row["status"] != "PENDING":
+                continue
+            begin, end = minutes(row["start_time"]), minutes(row["end_time"])
+            if row["type"] == "TRAVEL":
+                if end - begin != self.catalog.travel(*pending_edges[row["activity_id"]]):
+                    raise AdaptError("DATA_INCOMPLETE", "Chặng PENDING không khớp thời lượng trong catalog.")
+                continue
+            duration = (self.catalog.place(row["place_id"]).get("visit_duration_minutes")
+                        if row["type"] == "VISIT" else end - begin)
+            if self.catalog.activity_slot(row["place_id"], day["date"], begin, duration) != (begin, end):
+                raise AdaptError("NO_FEASIBLE_ITINERARY", f"Hoạt động {row['activity_id']} không nằm trọn trong giờ mở cửa.")
         # Retired legs retain their original ID, times and metadata in history.
         for aid, row in suffix_travel.items():
             if aid not in new_edges:
@@ -285,8 +321,9 @@ class AdaptEngine:
         tradeoff = ("Bỏ: " + ", ".join(dropped_names) + ".") if drops else "Không bỏ hoạt động tham quan nào."
         if replacement:
             tradeoff = "Thay trải nghiệm ngoài trời bằng địa điểm trong nhà; chặng đường vẫn có thể gặp mưa."
-        facts = {"VALID": "Đã kiểm tra giờ mở cửa, chặng đi, tổng nghỉ và hạn kết thúc.",
-                 "END": f"Đến điểm kết thúc dự kiến lúc {clock(cursor)}, hạn {route.end_deadline}.",
+        facts = {"VALID": "Đã kiểm tra giờ mở cửa, chặng đi và tổng nghỉ.",
+                 "END": (f"Đến điểm kết thúc dự kiến lúc {clock(cursor)}, hạn {route.end_deadline}."
+                         if enforce_deadline else f"Đến điểm kết thúc dự kiến lúc {clock(cursor)}."),
                  "TRADEOFF": tradeoff}
         if isinstance(request, RestRequest):
             facts["REST"] = f"Kéo dài đúng khoảng nghỉ đã chọn đến {request.rest_until}."
