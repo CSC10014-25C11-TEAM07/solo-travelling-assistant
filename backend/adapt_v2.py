@@ -38,13 +38,85 @@ router = APIRouter(prefix="/api/v2/adapt", tags=["1-Tap ADAPT v2"])
 
 class QuickAdaptInput(BaseModel):
     model_config = ConfigDict(extra="ignore")
-    scenario: Literal["RAIN", "FATIGUE", "TRAFFIC_INCIDENT", "VEHICLE_FUEL", "CUSTOM_AI"]
+    scenario: Literal["RAIN", "FATIGUE", "TRAFFIC_INCIDENT", "VEHICLE_FUEL", "MEDICAL_SOS", "CUSTOM_AI"]
     day_number: int = Field(default=1, ge=1, le=5)
     base_version: int = Field(ge=1)
     current_lat: float | None = None
     current_lng: float | None = None
     extra_rest_minutes: int = Field(default=60, ge=15, le=180)
     user_note: str = Field(default="", max_length=400)
+
+
+def _is_medical_place(place: dict[str, Any]) -> bool:
+    return place.get("place_id", "").startswith("UT-MED") or "medical" in (place.get("interests") or [])
+
+
+def _filter_corridor_ahead(
+    candidates: list[dict[str, Any]],
+    *,
+    cur_lat: float,
+    cur_lng: float,
+    dest_lat: float,
+    dest_lng: float,
+    is_corridor_day: bool,
+) -> list[dict[str, Any]]:
+    """On corridor riding days, prevent absurd backtracking behind the rider's current/checked-in position."""
+    if not candidates:
+        return []
+    enriched = []
+    for p in candidates:
+        item = dict(p)
+        d_cur = round(ustore.haversine_km(cur_lat, cur_lng, float(item["lat"]), float(item["lng"])), 2)
+        item["distance_km"] = d_cur
+        item["eta_minutes"] = ustore.estimate_motorbike_minutes(cur_lat, cur_lng, float(item["lat"]), float(item["lng"]))
+        enriched.append(item)
+    if not is_corridor_day:
+        enriched.sort(key=lambda x: x["distance_km"])
+        return enriched
+
+    dist_cur_to_dest = ustore.haversine_km(cur_lat, cur_lng, dest_lat, dest_lng)
+    ahead_or_near = []
+    for item in enriched:
+        if item.get("area") == "HCMC" and dist_cur_to_dest < 240.0:
+            continue
+        dist_p_to_dest = ustore.haversine_km(float(item["lat"]), float(item["lng"]), dest_lat, dest_lng)
+        # Accept if within 12km nearby OR strictly ahead toward destination (with 12km slack)
+        if item["distance_km"] <= 12.0 or dist_p_to_dest <= dist_cur_to_dest + 12.0:
+            ahead_or_near.append(item)
+    pool = ahead_or_near or enriched
+    pool.sort(key=lambda x: x["distance_km"])
+    return pool
+
+
+def _corridor_rest_candidates(
+    user_id: str,
+    *,
+    cur_lat: float,
+    cur_lng: float,
+    dest_lat: float,
+    dest_lng: float,
+    indoor_only: bool = False,
+) -> list[dict[str, Any]]:
+    """Query genuine QL20 en-route stops (EN_ROUTE_REST + corridor COFFEE/FOOD like Bao Loc, Di Linh, Duc Trong)."""
+    all_places = list(ustore.rich_catalog_by_id(user_id).values())
+    cands = [
+        p for p in all_places
+        if p.get("area") == "EN_ROUTE"
+        and p.get("category") in ("EN_ROUTE_REST", "COFFEE", "FOOD")
+        and (not indoor_only or p.get("environment") == "INDOOR")
+    ]
+    return _filter_corridor_ahead(
+        cands, cur_lat=cur_lat, cur_lng=cur_lng, dest_lat=dest_lat, dest_lng=dest_lng, is_corridor_day=True
+    )
+
+
+def _place_open_for_slot(place: dict[str, Any], start_clock: str, end_clock: str) -> bool:
+    hours = place.get("opening_hours") or {}
+    open_m = _to_min(hours.get("open", "00:00"))
+    close_m = _to_min(hours.get("close", "23:59"))
+    s_m = _to_min(start_clock)
+    e_m = _to_min(end_clock)
+    return open_m <= s_m and e_m <= close_m
 
 
 class QuickDecisionInput(BaseModel):
@@ -222,6 +294,7 @@ def quick_propose(
 
     profile = ustore.get_rider_profile(user_id)
     meta = ustore.get_itinerary_metadata(itinerary_id)
+    tracking = ustore.get_tracking_state(itinerary_id)
     catalog = ustore.rich_catalog_by_id(user_id)
     origin_point = meta.get("origin") or _resolve_origin(None, None, None)
     stay_place = catalog.get(meta.get("stay_place_id") or "") or catalog["DL-STAY-001"]
@@ -229,26 +302,46 @@ def quick_propose(
     weather = ext.fetch_corridor_weather(target_day["date"])
     used_ids = _used_place_ids(itinerary)
     is_corridor_day = payload.day_number == 1 or payload.day_number == len(itinerary["days"])
-    cur_lat, cur_lng = _find_anchor_coords(target_day, catalog, payload.current_lat, payload.current_lng)
+    dest_anchor = stay_place if payload.day_number == 1 else origin_point
+    dest_lat, dest_lng = float(dest_anchor["lat"]), float(dest_anchor["lng"])
+
+    cur_lat, cur_lng, rider_pos_source = ustore.infer_active_rider_position(
+        itinerary,
+        tracking,
+        catalog,
+        metadata=meta,
+        day_number=payload.day_number,
+        explicit_lat=payload.current_lat,
+        explicit_lng=payload.current_lng,
+    )
 
     day_activities = sorted(target_day["activities"], key=lambda a: (a["start_time"], a["activity_id"]))
     pending_indices = [i for i, a in enumerate(day_activities) if a["status"] == "PENDING"]
     if not pending_indices:
         raise APIError(409, "NO_PENDING_ACTIVITIES", "Ngày này đã hoàn thành toàn bộ hoạt động nên không cần điều chỉnh.")
 
+    # Route CUSTOM_AI intelligently before running scenario builders so "sửa xe" / "bị thương" / "mưa" work accurately!
+    effective_scenario = payload.scenario
+    custom_intent: dict[str, Any] = {}
+    if payload.scenario == "CUSTOM_AI" and payload.user_note.strip():
+        custom_intent = ai_service.interpret_custom_adapt_intent(payload.user_note)
+        routed = custom_intent.get("routed_scenario")
+        if routed in ("MEDICAL_SOS", "VEHICLE_FUEL", "RAIN", "FATIGUE", "TRAFFIC_INCIDENT"):
+            effective_scenario = routed
+
     options: list[dict[str, Any]] = []
     headline = "AI đã tính toán phương án thích ứng an toàn cho bạn"
     safety_tip = "Toàn bộ hoạt động đã hoàn thành (DONE) được giữ nguyên tuyệt đối."
 
     # ==================== SCENARIO 1: RAIN ====================
-    if payload.scenario == "RAIN":
+    if effective_scenario == "RAIN":
         if is_corridor_day:
             headline = "🌧️ Trời mưa dọc tuyến QL20 — Ưu tiên trú mưa an toàn"
             safety_tip = "Đường đèo trơn trượt khi mưa; không cố vượt xe tải và tránh leo đèo sau 18:00."
-            shelters = ustore.query_rich_places(
-                user_id=user_id, category="EN_ROUTE_REST", environment="INDOOR", lat=cur_lat, lng=cur_lng, limit=4
+            shelters = _corridor_rest_candidates(
+                user_id, cur_lat=cur_lat, cur_lng=cur_lng, dest_lat=dest_lat, dest_lng=dest_lng, indoor_only=True
             )
-            shelter = shelters[0] if shelters else catalog["BAOLOC-294A"]
+            shelter = shelters[0] if shelters else catalog["CALI-417"]
 
             # Option A: Stop 45 min at nearest covered shelter + shift remaining stops
             days_a = copy.deepcopy(itinerary["days"])
@@ -373,7 +466,7 @@ def quick_propose(
                         user_id=user_id, environment="INDOOR", lat=cur_lat, lng=cur_lng, radius_km=35.0, limit=25
                     )
                     if p["category"] in ("COFFEE", "SIGHTSEEING", "FOOD")
-                    and p.get("area") != "EN_ROUTE"
+                    and p.get("area") not in ("EN_ROUTE", "HCMC")
                     and p["place_id"] not in used_ids
                     and p["place_id"] != old_act.get("place_id")
                 ]
@@ -416,7 +509,7 @@ def quick_propose(
                 )
 
     # ==================== SCENARIO 2: FATIGUE ====================
-    elif payload.scenario == "FATIGUE":
+    elif effective_scenario == "FATIGUE":
         extra = payload.extra_rest_minutes
         headline = f"😴 Nghỉ thêm +{extra} phút — Hồi phục thể lực an toàn"
         safety_tip = "Chạy xe khi buồn ngủ hoặc mỏi tay rất nguy hiểm ở đường dốc Đà Lạt. Hệ thống ưu tiên bảo toàn giờ nghỉ của bạn."
@@ -511,7 +604,7 @@ def quick_propose(
             )
 
     # ==================== SCENARIO 3: TRAFFIC_INCIDENT ====================
-    elif payload.scenario == "TRAFFIC_INCIDENT":
+    elif effective_scenario == "TRAFFIC_INCIDENT":
         headline = "🚧 Kẹt xe / Sự cố tuyến đường — Đổi hướng tránh ùn tắc"
         safety_tip = "Không chen lấn vào làn ngược chiều trên đèo hay đường trung tâm; chuyển tuyến vòng an toàn giúp tiết kiệm sức."
         detour_min = 25
@@ -549,12 +642,18 @@ def quick_propose(
             )
         )
 
-        # Option B: Stop at nearby cafe/rest stop 40m to wait out peak jam
-        nearby_rest = ustore.query_rich_places(
-            user_id=user_id,
-            category="EN_ROUTE_REST" if is_corridor_day else "COFFEE",
-            lat=cur_lat, lng=cur_lng, limit=3,
-        )
+        # Option B: Stop at nearby cafe/rest stop ahead (NEVER backtracking to HCMC!)
+        if is_corridor_day:
+            nearby_rest = _corridor_rest_candidates(
+                user_id, cur_lat=cur_lat, cur_lng=cur_lng, dest_lat=dest_lat, dest_lng=dest_lng, indoor_only=False
+            )
+        else:
+            nearby_rest = [
+                p for p in ustore.query_rich_places(
+                    user_id=user_id, category="COFFEE", lat=cur_lat, lng=cur_lng, radius_km=12.0, limit=6
+                )
+                if p.get("area") not in ("EN_ROUTE", "HCMC")
+            ]
         wait_spot = nearby_rest[0] if nearby_rest else catalog["CALI-417"]
         days_b = copy.deepcopy(itinerary["days"])
         d_b = next(d for d in days_b if d["day_number"] == payload.day_number)
@@ -573,7 +672,7 @@ def quick_propose(
                 title=f"Tấp vào {wait_spot['name'].split('·')[0].strip()} chờ thông xe",
                 badge="THẢNH THƠI",
                 summary="Thay vì nhích từng mét trong khói bụi, nghỉ uống nước 40p chờ đường thông thoáng.",
-                reason=f"Cách vị trí hiện tại chỉ ~{wait_spot.get('distance_km', 2.5)}km, giữ tinh thần thoải mái.",
+                reason=f"Cách vị trí hiện tại chỉ khoảng {wait_spot.get('distance_km', 2.5)} km phía trước, giữ tinh thần thoải mái.",
                 tradeoff=f"Dời lịch sau 40 phút (kết thúc lúc {_estimate_day_end(d_b['activities'])}).",
                 proposed_days=days_b,
                 changed_day_number=payload.day_number,
@@ -585,11 +684,27 @@ def quick_propose(
         )
 
     # ==================== SCENARIO 4: VEHICLE_FUEL ====================
-    elif payload.scenario == "VEHICLE_FUEL":
-        headline = "⛽ Cây xăng & Tiệm sửa xe gần vị trí bạn nhất"
+    elif effective_scenario == "VEHICLE_FUEL":
+        sub_type = custom_intent.get("sub_type", "ANY")
+        headline = (
+            "🔧 Tiệm sửa xe & cứu hộ gần vị trí bạn nhất"
+            if sub_type == "FIX"
+            else "⛽ Cây xăng & Tiệm sửa xe gần vị trí bạn nhất"
+        )
         safety_tip = "Tuyệt đối không để kim xăng dưới vạch đỏ trước khi leo đèo; kiểm tra ngay nếu phanh có tiếng kêu lạ."
-        utilities = ustore.query_rich_places(
-            user_id=user_id, category="UTILITY", lat=cur_lat, lng=cur_lng, limit=3
+        raw_utilities = [
+            p for p in catalog.values()
+            if p.get("category") == "UTILITY" and not _is_medical_place(p)
+        ]
+        if sub_type == "FIX":
+            fix_only = [p for p in raw_utilities if p["place_id"].startswith("UT-FIX") or "sửa xe" in p["name"].lower()]
+            raw_utilities = fix_only or raw_utilities
+        elif sub_type == "FUEL":
+            fuel_only = [p for p in raw_utilities if p["place_id"].startswith("UT-FUEL") or "xăng" in p["name"].lower()]
+            raw_utilities = fuel_only or raw_utilities
+
+        utilities = _filter_corridor_ahead(
+            raw_utilities, cur_lat=cur_lat, cur_lng=cur_lng, dest_lat=dest_lat, dest_lng=dest_lng, is_corridor_day=is_corridor_day
         )
         for idx_u, station in enumerate(utilities[:2]):
             days_u = copy.deepcopy(itinerary["days"])
@@ -598,9 +713,10 @@ def quick_propose(
             first_p = pending_indices[0]
             s_m = _to_min(acts_u[first_p]["start_time"])
             dur = int(station.get("visit_duration_minutes") or 20)
+            icon_lbl = "🔧" if station["place_id"].startswith("UT-FIX") else "⛽"
             stop_row = {
                 "activity_id": str(uuid4()), "day_id": d_u["day_id"], "type": "REST",
-                "name": f"⛽ {station['name']}", "place_id": station["place_id"],
+                "name": f"{icon_lbl} {station['name']}", "place_id": station["place_id"],
                 "start_time": _to_clock(s_m), "end_time": _to_clock(s_m + dur),
                 "status": "PENDING", "is_optional": False, "replaces_activity_id": None, "completed_at": None,
             }
@@ -609,44 +725,130 @@ def quick_propose(
             options.append(
                 _build_option(
                     title=f"Ghé {station['name']}",
-                    badge="GẦN NHẤT" if idx_u == 0 else "DỰ PHÒNG",
-                    summary=f"Chèn điểm dừng kỹ thuật {dur}p cách bạn {station.get('distance_km', 3)}km ({station.get('eta_minutes', 8)}p chạy xe).",
-                    reason=station["solo_tips"] or "Trạm uy tín nằm ngay trục đường thuận tiện cho xe máy.",
+                    badge="GẦN NHẤT PHÍA TRƯỚC" if idx_u == 0 else "DỰ PHÒNG",
+                    summary=f"Chèn điểm dừng kỹ thuật {dur}p cách vị trí hiện tại {station.get('distance_km', 3)} km ({station.get('eta_minutes', 8)}p chạy xe).",
+                    reason=station["solo_tips"] or "Trạm uy tín nằm thuận đường cho xe máy.",
                     tradeoff=f"Dời các hoạt động sau {dur} phút để đảm bảo xe vận hành an toàn 100%.",
                     proposed_days=days_u,
                     changed_day_number=payload.day_number,
                     diff_items=[
                         {"label": "Chèn trạm kỹ thuật", "detail": f"{station['name']} ({stop_row['start_time']}–{stop_row['end_time']})"},
-                        {"label": "Khoảng cách", "detail": f"~{station.get('distance_km', 3)} km từ vị trí hiện tại"},
+                        {"label": "Khoảng cách", "detail": f"Khoảng {station.get('distance_km', 3)} km từ vị trí hiện tại"},
                     ],
                     highlight_place=station,
                 )
             )
 
-    # ==================== SCENARIO 5: CUSTOM_AI ====================
+    # ==================== SCENARIO 5: MEDICAL_SOS ====================
+    elif effective_scenario == "MEDICAL_SOS":
+        headline = "🚨 Khẩn cấp Y tế — Gọi ngay 115 & cơ sở y tế 24/7 gần bạn nhất"
+        safety_tip = (
+            "Nếu bị thương nặng hoặc không thể tự điều khiển xe, GỌI NGAY 115 (Cấp cứu) hoặc 113. "
+            "Trợ lý AI không thay thế bác sĩ hay chẩn đoán y khoa."
+        )
+        med_places = [p for p in catalog.values() if _is_medical_place(p)]
+        for mp in med_places:
+            mp_copy = dict(mp)
+            mp_copy["distance_km"] = round(ustore.haversine_km(cur_lat, cur_lng, float(mp["lat"]), float(mp["lng"])), 2)
+            mp_copy["eta_minutes"] = ustore.estimate_motorbike_minutes(cur_lat, cur_lng, float(mp["lat"]), float(mp["lng"]))
+        med_sorted = sorted(
+            [
+                {
+                    **mp,
+                    "distance_km": round(ustore.haversine_km(cur_lat, cur_lng, float(mp["lat"]), float(mp["lng"])), 2),
+                    "eta_minutes": ustore.estimate_motorbike_minutes(cur_lat, cur_lng, float(mp["lat"]), float(mp["lng"])),
+                }
+                for mp in med_places
+            ],
+            key=lambda x: x["distance_km"],
+        )
+        for idx_m, hospital in enumerate(med_sorted[:2]):
+            days_m = copy.deepcopy(itinerary["days"])
+            d_m = next(d for d in days_m if d["day_number"] == payload.day_number)
+            acts_m = sorted(d_m["activities"], key=lambda a: (a["start_time"], a["activity_id"]))
+            # Pause optional pending visits so rider prioritizes health & safety
+            for a in acts_m:
+                if a["status"] == "PENDING" and a["type"] == "VISIT" and a["is_optional"]:
+                    a["status"] = "DROPPED"
+            first_p = next((i for i, a in enumerate(acts_m) if a["status"] == "PENDING"), 0)
+            s_m = _to_min(acts_m[first_p]["start_time"]) if acts_m else _to_min("09:00")
+            med_row = {
+                "activity_id": str(uuid4()), "day_id": d_m["day_id"], "type": "REST",
+                "name": f"🏥 Hỗ trợ y tế · {hospital['name']}", "place_id": hospital["place_id"],
+                "start_time": _to_clock(s_m), "end_time": _to_clock(s_m + 60),
+                "status": "PENDING", "is_optional": False, "replaces_activity_id": None, "completed_at": None,
+            }
+            acts_m = _shift_pending_after(acts_m, first_p, 60) + [med_row]
+            d_m["activities"] = sorted(acts_m, key=lambda a: (a["start_time"], a["activity_id"]))
+            phone_txt = f" · ĐT: {hospital['phone']}" if hospital.get("phone") else ""
+            options.append(
+                _build_option(
+                    title=f"Đến {hospital['name']}",
+                    badge="CẤP CỨU GẦN NHẤT" if idx_m == 0 else "CƠ SỞ DỰ PHÒNG",
+                    summary=f"Cơ sở y tế trực 24/7 cách bạn {hospital['distance_km']} km (~{hospital['eta_minutes']}p){phone_txt}.",
+                    reason=f"Địa chỉ: {hospital['address']}. Gọi 115 nếu cần xe cấp cứu.",
+                    tradeoff="Tạm dừng các hoạt động tham quan tùy chọn còn lại trong ngày để ưu tiên an toàn sức khỏe.",
+                    proposed_days=days_m,
+                    changed_day_number=payload.day_number,
+                    diff_items=[
+                        {"label": "Đường dây nóng", "detail": "Cấp cứu 115 · Công an 113"},
+                        {"label": "Cơ sở y tế", "detail": f"{hospital['name']} ({hospital['distance_km']} km){phone_txt}"},
+                    ],
+                    highlight_place=hospital,
+                    safety_first=True,
+                )
+            )
+
+    # ==================== SCENARIO 6: CUSTOM_AI (GROUNDED SWAP WITH HOURS + RADIUS GUARD) ====================
     else:
-        note_lower = payload.user_note.lower()
         headline = "💬 AI đề xuất thay đổi theo yêu cầu riêng của bạn"
-        safety_tip = "Các địa điểm thay thế đều được đối chiếu tọa độ và giờ mở cửa thật từ kho Đà Lạt."
-        want_cat = None
-        if any(k in note_lower for k in ("cafe", "cà phê", "uống", "chill", "vắng")):
-            want_cat = "COFFEE"
-        elif any(k in note_lower for k in ("ăn", "lẩu", "đói", "nướng", "bánh")):
-            want_cat = "FOOD"
-        elif any(k in note_lower for k in ("chơi", "tham quan", "chụp", "thiên nhiên", "hồ")):
-            want_cat = "SIGHTSEEING"
+        safety_tip = "Mọi địa điểm thay thế đều được kiểm tra giờ mở cửa, khu vực và khoảng cách thực tế."
+        want_cat = custom_intent.get("want_category")
+        indoor_only = bool(custom_intent.get("indoor_only"))
+        keywords = set(custom_intent.get("keywords") or [])
 
         target_idx = next((i for i, a in enumerate(day_activities) if a["status"] == "PENDING" and a["type"] == "VISIT"), pending_indices[0])
         old_act = day_activities[target_idx]
-        pool = [
+        slot_start = old_act["start_time"] if old_act["type"] == "VISIT" else old_act["end_time"]
+        slot_end = old_act["end_time"] if old_act["type"] == "VISIT" else _to_clock(_to_min(old_act["end_time"]) + 60)
+
+        # Strict grounding: exclude EN_ROUTE (e.g. Pongour 182km away!) & HCMC & medical on Da Lat days
+        raw_pool = [
             p for p in ustore.query_rich_places(
-                user_id=user_id, category=want_cat, lat=cur_lat, lng=cur_lng, limit=25
+                user_id=user_id,
+                category=want_cat,
+                environment="INDOOR" if indoor_only else None,
+                lat=cur_lat,
+                lng=cur_lng,
+                radius_km=22.0 if not is_corridor_day else 35.0,
+                limit=40,
             )
             if p["category"] in ("COFFEE", "FOOD", "SIGHTSEEING")
+            and (is_corridor_day or p.get("area") not in ("EN_ROUTE", "HCMC"))
+            and not _is_medical_place(p)
             and p["place_id"] not in used_ids
             and p["place_id"] != old_act.get("place_id")
+            and _place_open_for_slot(p, slot_start, slot_end)
         ]
-        for idx_c, alt in enumerate(pool[:2]):
+
+        # Score by keyword relevance + proximity so requests like "trượt cỏ" or "quán cafe vắng" hit exact venues!
+        def _custom_rank(p: dict[str, Any]) -> tuple[int, float, float]:
+            blob = ai_service._norm(
+                f"{p.get('name', '')} {' '.join(p.get('interests') or [])} {' '.join(p.get('social_highlights') or [])} {p.get('solo_tips', '')}"
+            )
+            kw_hits = sum(1 for kw in keywords if len(kw) >= 3 and kw in blob)
+            return (kw_hits, -float(p.get("distance_km", 99.0)), float(p.get("rating", 4.5)))
+
+        raw_pool.sort(key=_custom_rank, reverse=True)
+        if not raw_pool:
+            raise APIError(
+                409,
+                "NO_MATCHING_CANDIDATE",
+                f"Không tìm thấy địa điểm mở cửa trong khung {slot_start}–{slot_end} quanh vị trí hiện tại khớp với '{payload.user_note}'. "
+                "Bạn hãy thử hỏi AI Co-Pilot hoặc chọn khung giờ/ngày khác nhé.",
+            )
+
+        for idx_c, alt in enumerate(raw_pool[:2]):
             days_c = copy.deepcopy(itinerary["days"])
             d_c = next(d for d in days_c if d["day_number"] == payload.day_number)
             acts_c = sorted(d_c["activities"], key=lambda a: (a["start_time"], a["activity_id"]))
@@ -660,7 +862,7 @@ def quick_propose(
                     "status": "PENDING", "is_optional": True,
                     "replaces_activity_id": old_act["activity_id"], "completed_at": None,
                 })
-                diff_c = [{"label": "Thay đổi điểm", "detail": f"{old_act['name']} → {alt['name']}"}]
+                diff_c = [{"label": "Thay đổi điểm", "detail": f"{old_act['name']} → {alt['name']} ({old_act['start_time']}–{old_act['end_time']})"}]
             else:
                 s_m = _to_min(old_act["end_time"])
                 acts_c.append({
@@ -676,7 +878,7 @@ def quick_propose(
                 _build_option(
                     title=f"Đổi sang {alt['name']}",
                     badge="AI CHỌN TỐT NHẤT" if idx_c == 0 else "GỢI Ý KHÁC",
-                    summary=f"Phù hợp yêu cầu '{payload.user_note or 'đổi trải nghiệm mới'}' · cách bạn {alt.get('distance_km', 2)}km.",
+                    summary=f"Phù hợp yêu cầu '{payload.user_note or 'đổi trải nghiệm mới'}' · mở cửa {alt['opening_hours']['open']}–{alt['opening_hours']['close']} · cách bạn {alt.get('distance_km', 2)} km.",
                     reason=alt["solo_tips"] or (alt["social_highlights"][0] if alt.get("social_highlights") else "Được cộng đồng đánh giá cao."),
                     tradeoff="Giữ nguyên nhịp lịch trình và toàn bộ phần đã hoàn thành.",
                     proposed_days=days_c,
@@ -701,14 +903,17 @@ def quick_propose(
                 )
                 opt["estimated_end_time"] = _estimate_day_end(d["activities"])
 
-    # Enrich options with Gemini rider-aware explanations (with safe fallback)
-    ai_advice, ai_mode = ai_service.enrich_adapt_options_with_ai(
-        scenario=payload.scenario,
-        profile=profile,
-        options=options,
-        weather_note=weather["summary"],
-        user_note=payload.user_note,
-    )
+    # Enrich options with Gemini rider-aware explanations (never overwrite deterministic MEDICAL_SOS safety copy)
+    if effective_scenario == "MEDICAL_SOS":
+        ai_advice, ai_mode = (None, "EMERGENCY_DETERMINISTIC")
+    else:
+        ai_advice, ai_mode = ai_service.enrich_adapt_options_with_ai(
+            scenario=effective_scenario,
+            profile=profile,
+            options=options,
+            weather_note=weather["summary"],
+            user_note=payload.user_note,
+        )
     if ai_advice:
         headline = ai_advice.get("headline") or headline
         safety_tip = ai_advice.get("rider_safety_tip") or safety_tip
@@ -722,9 +927,11 @@ def quick_propose(
     stored_payload = {
         "proposal_id": proposal_id,
         "itinerary_id": itinerary_id,
-        "scenario": payload.scenario,
+        "scenario": effective_scenario,
+        "requested_scenario": payload.scenario,
         "day_number": payload.day_number,
         "base_version": itinerary["version"],
+        "rider_position": {"lat": cur_lat, "lng": cur_lng, "source": rider_pos_source},
         "headline": headline,
         "rider_safety_tip": safety_tip,
         "ai_mode": ai_mode,
@@ -741,7 +948,7 @@ def quick_propose(
                 proposal_id,
                 itinerary_id,
                 user_id,
-                payload.scenario,
+                effective_scenario,
                 itinerary["version"],
                 json.dumps(stored_payload, ensure_ascii=False),
                 store.utc_now(),
@@ -753,7 +960,8 @@ def quick_propose(
     return {
         "proposal_id": proposal_id,
         "itinerary_id": itinerary_id,
-        "scenario": payload.scenario,
+        "scenario": effective_scenario,
+        "requested_scenario": payload.scenario,
         "day_number": payload.day_number,
         "base_version": itinerary["version"],
         "headline": headline,

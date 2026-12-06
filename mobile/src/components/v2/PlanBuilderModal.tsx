@@ -206,6 +206,7 @@ export function PlanBuilderModal({
   const [showBudgetDetail, setShowBudgetDetail] = useState(false);
   const [showWeatherTip, setShowWeatherTip] = useState(false);
   const [showWarningsDetail, setShowWarningsDetail] = useState(false);
+  const [showPrepTips, setShowPrepTips] = useState(false);
   const [busy, setBusy] = useState(false);
   const [editBusy, setEditBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -1542,7 +1543,15 @@ export function PlanBuilderModal({
                                     {a.name}
                                   </Text>
                                   <Text style={s.rowMeta} numberOfLines={1}>
-                                    {a.type === 'REST' ? 'Nghỉ chân' : 'Tham quan'}
+                                    {a.type === 'REST'
+                                      ? 'Nghỉ chân'
+                                      : a.place?.category === 'COFFEE'
+                                        ? 'Cà phê'
+                                        : a.place?.category === 'FOOD'
+                                          ? 'Ẩm thực'
+                                          : a.place?.category === 'STAY'
+                                            ? 'Lưu trú'
+                                            : 'Tham quan'}
                                     {a.place
                                       ? avg > 0
                                         ? ` · ~${formatVnd(avg)}`
@@ -1789,6 +1798,9 @@ export function PlanBuilderModal({
             <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 18 }}>
               <View style={s.section}>
                 <Text style={s.sectionLabel}>NHỊP ĐỘ CHUYẾN ĐI</Text>
+                <Text style={s.mutedText}>
+                  Điều chỉnh số điểm tham quan mỗi ngày tại Đà Lạt (Thảnh thơi: 3 điểm · Cân bằng: 5 điểm · Khám phá nhiều: 6 điểm).
+                </Text>
                 <View style={s.chipRow}>
                   {PACE_OPTIONS.map(p => {
                     const active = tripPace === p.id;
@@ -1809,6 +1821,9 @@ export function PlanBuilderModal({
 
               <View style={s.section}>
                 <Text style={s.sectionLabel}>NGHỈ TỐI THIỂU MỖI NGÀY</Text>
+                <Text style={s.mutedText}>
+                  Tổng thời gian nghỉ trưa/nghỉ dọc QL20 tối thiểu để tránh mỏi tay lái khi đi một mình.
+                </Text>
                 <View style={s.chipRow}>
                   {[45, 60, 90, 120].map(m => (
                     <Pressable
@@ -1824,7 +1839,7 @@ export function PlanBuilderModal({
 
               {guidePresets.length > 0 && (
                 <View style={s.section}>
-                  <Text style={s.sectionLabel}>CẨM NANG MẪU</Text>
+                  <Text style={s.sectionLabel}>CHỌN NHANH CHỦ ĐỀ MẪU</Text>
                   <View style={s.flatList}>
                     <Pressable
                       onPress={() => applyGuidePreset(null)}
@@ -1864,13 +1879,25 @@ export function PlanBuilderModal({
 
               {prepTips.length > 0 && (
                 <View style={s.section}>
-                  <Text style={s.sectionLabel}>LƯU Ý XE MÁY ĐÀ LẠT</Text>
-                  {prepTips.map((tip, idx) => (
-                    <View key={idx} style={{ gap: 2 }}>
-                      <Text style={s.rowTitle}>{tip.title}</Text>
-                      <Text style={s.mutedText}>{tip.detail}</Text>
-                    </View>
-                  ))}
+                  <Pressable
+                    onPress={() => setShowPrepTips(v => !v)}
+                    accessibilityRole="button"
+                    style={[s.rowBetween, { paddingVertical: 6 }]}
+                  >
+                    <Text style={s.sectionLabel}>
+                      LƯU Ý AN TOÀN XE MÁY ({prepTips.length} mục)
+                    </Text>
+                    <Text style={[s.rowMeta, { color: theme.pine }]}>
+                      {showPrepTips ? 'Thu gọn' : 'Xem nhanh'}
+                    </Text>
+                  </Pressable>
+                  {showPrepTips &&
+                    prepTips.map((tip, idx) => (
+                      <View key={idx} style={{ gap: 2, paddingLeft: 4 }}>
+                        <Text style={s.rowTitle}>{tip.title}</Text>
+                        <Text style={s.mutedText}>{tip.detail}</Text>
+                      </View>
+                    ))}
                 </View>
               )}
             </ScrollView>

@@ -37,7 +37,7 @@ const CATEGORIES: { id: string; label: string; icon: AppIconName }[] = [
   { id: 'FOOD', label: 'Ẩm thực', icon: 'food' },
   { id: 'SIGHTSEEING', label: 'Tham quan', icon: 'pine' },
   { id: 'EN_ROUTE_REST', label: 'Trạm QL20', icon: 'signpost' },
-  { id: 'UTILITY', label: 'Cứu hộ', icon: 'wrench' },
+  { id: 'UTILITY', label: 'Y tế & Cứu hộ', icon: 'wrench' },
 ];
 
 function deterministicShuffle<T>(items: T[], seed: number): T[] {
@@ -88,7 +88,7 @@ export default function ExploreScreen() {
         q: search.trim() || undefined,
         environment: indoorOnly ? 'INDOOR' : undefined,
         road_difficulty: easyOnly ? 'EASY' : undefined,
-        limit: 100,
+        limit: 200,
       });
       setPlaces(res.places);
     } catch {

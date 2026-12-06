@@ -19,6 +19,8 @@ class ChatInput(BaseModel):
     model_config = ConfigDict(extra="ignore")
     message: str = Field(min_length=1, max_length=2000)
     session_id: str = Field(default="default", max_length=64)
+    current_lat: float | None = Field(default=None, ge=-90, le=90)
+    current_lng: float | None = Field(default=None, ge=-180, le=180)
 
 
 class SocialImportInput(BaseModel):
@@ -57,6 +59,12 @@ def get_chat_history(
     return {"messages": messages, "profile": profile}
 
 
+@router.get("/status")
+def get_ai_status(user_id: Annotated[str, Depends(current_user)]):
+    _ = user_id
+    return ai_service.get_ai_runtime_status()
+
+
 @router.post("/chat")
 def send_chat(payload: ChatInput, user_id: Annotated[str, Depends(current_user)]):
     with store.connect() as db:
@@ -67,6 +75,8 @@ def send_chat(payload: ChatInput, user_id: Annotated[str, Depends(current_user)]
         payload.message.strip(),
         session_id=payload.session_id,
         current_itinerary=current_trip,
+        current_lat=payload.current_lat,
+        current_lng=payload.current_lng,
     )
     return result
 

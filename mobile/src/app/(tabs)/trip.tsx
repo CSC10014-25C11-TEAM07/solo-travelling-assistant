@@ -33,15 +33,18 @@ import {
 } from '@/components/ui/travel-primitives';
 import { PlanBuilderModal } from '@/components/v2/PlanBuilderModal';
 import { QuickAdaptSheet } from '@/components/v2/QuickAdaptSheet';
-import { markDone, resolveAssetUrl } from '@/features/plan/api';
+import { resolveAssetUrl } from '@/features/plan/api';
 import { useAssistant } from '@/features/v2/context';
 import {
   addJournalEntry,
+  checkinStop,
+  deleteJournalEntry,
   getMapData,
   getTripRecap,
   manageSafetyTimer,
   simulateRide,
   updateLiveLocation,
+  type ExpenseCategory,
   type MapData,
   type QuickAdaptOption,
   type QuickAdaptScenario,
@@ -62,8 +65,27 @@ const QUICK_ADAPT_BUTTONS: { id: QuickAdaptScenario; label: string; icon: AppIco
   { id: 'FATIGUE', label: 'Mệt / Nghỉ', icon: 'coffee' },
   { id: 'TRAFFIC_INCIDENT', label: 'Kẹt đèo', icon: 'warning' },
   { id: 'VEHICLE_FUEL', label: 'Xăng / Sửa xe', icon: 'wrench' },
+  { id: 'MEDICAL_SOS', label: 'Y tế / 115', icon: 'shield' },
   { id: 'CUSTOM_AI', label: 'Hỏi AI', icon: 'chat' },
 ];
+
+const EXPENSE_CATEGORIES: { id: ExpenseCategory; label: string }[] = [
+  { id: 'FUEL', label: 'Xăng xe' },
+  { id: 'FOOD', label: 'Ăn uống' },
+  { id: 'COFFEE_TICKET', label: 'Cafe / Vé' },
+  { id: 'STAY', label: 'Lưu trú' },
+  { id: 'REPAIR_OTHER', label: 'Sửa xe / Khác' },
+];
+
+function activityCategoryLabel(type: string, placeCategory?: string): string {
+  if (type === 'REST') return 'Nghỉ ngơi';
+  if (type === 'TRAVEL') return 'Di chuyển';
+  if (placeCategory === 'COFFEE') return 'Cà phê';
+  if (placeCategory === 'FOOD') return 'Ẩm thực';
+  if (placeCategory === 'STAY') return 'Lưu trú';
+  if (placeCategory === 'UTILITY') return 'Hỗ trợ / Tiện ích';
+  return 'Tham quan';
+}
 
 const MOOD_OPTIONS: {
   id: 'AMAZING' | 'GREAT' | 'RAINY' | 'TIRED';
@@ -113,6 +135,8 @@ export default function TripAndLiveMapScreen() {
   const [jPlace, setJPlace] = useState('');
   const [jNote, setJNote] = useState('');
   const [jCost, setJCost] = useState('');
+  const [jCategory, setJCategory] = useState<ExpenseCategory>('FOOD');
+  const [deletingEntryId, setDeletingEntryId] = useState<string | null>(null);
   const [jMood, setJMood] = useState<'AMAZING' | 'GREAT' | 'TIRED' | 'RAINY'>('AMAZING');
   const [savingJournal, setSavingJournal] = useState(false);
 
@@ -273,9 +297,11 @@ export default function TripAndLiveMapScreen() {
     if (!itinerary || busyActivityId) return;
     setBusyActivityId(activityId);
     try {
-      await markDone(itinerary.itinerary_id, activityId, itinerary.version);
-      await refreshTrip();
+      const updated = await checkinStop(itinerary.itinerary_id, activityId, itinerary.version);
+      setEnriched(updated);
       await loadMap(effectiveDay);
+      const updatedRecap = await getTripRecap(itinerary.itinerary_id);
+      setRecap(updatedRecap);
     } finally {
       setBusyActivityId(null);
     }
@@ -313,15 +339,19 @@ export default function TripAndLiveMapScreen() {
     }
   }
 
+  const parsedJCost = Number(jCost.replace(/[^0-9]/g, '')) || 0;
+  const canSaveJournal = jNote.trim().length > 0 || parsedJCost > 0;
+
   async function handleSaveJournal() {
-    if (!itinerary || !jNote.trim() || savingJournal) return;
+    if (!itinerary || !canSaveJournal || savingJournal) return;
     setSavingJournal(true);
     try {
       await addJournalEntry(itinerary.itinerary_id, {
         place_name: jPlace.trim() || `Ngày ${effectiveDay} · Đà Lạt`,
         note: jNote.trim(),
         mood: jMood,
-        actual_cost_vnd: Number(jCost.replace(/[^0-9]/g, '')) || 0,
+        actual_cost_vnd: parsedJCost,
+        expense_category: jCategory,
       });
       setJPlace('');
       setJNote('');
@@ -330,6 +360,18 @@ export default function TripAndLiveMapScreen() {
       setRecap(updatedRecap);
     } finally {
       setSavingJournal(false);
+    }
+  }
+
+  async function handleDeleteJournal(entryId: string) {
+    if (!itinerary || deletingEntryId) return;
+    setDeletingEntryId(entryId);
+    try {
+      await deleteJournalEntry(itinerary.itinerary_id, entryId);
+      const updatedRecap = await getTripRecap(itinerary.itinerary_id);
+      setRecap(updatedRecap);
+    } finally {
+      setDeletingEntryId(null);
     }
   }
 
@@ -880,15 +922,36 @@ export default function TripAndLiveMapScreen() {
                           onPress={() => void handleMarkDone(mapData.next_stop!.activity_id)}
                           style={{ flex: 1 }}
                         />
-                        {!!syncedMapsUrl && (
+                        {!!(mapData.next_stop.google_maps_nav_url || syncedMapsUrl) && (
                           <ActionButton
-                            label="Google Maps"
+                            label="Chỉ đường"
                             icon="navigate"
                             variant="secondary"
-                            onPress={() => void Linking.openURL(syncedMapsUrl)}
+                            onPress={() =>
+                              void Linking.openURL(
+                                mapData.next_stop?.google_maps_nav_url || syncedMapsUrl || ''
+                              )
+                            }
                           />
                         )}
                       </View>
+                      {!!syncedMapsUrl && (
+                        <Pressable
+                          onPress={() => void Linking.openURL(syncedMapsUrl)}
+                          accessibilityRole="button"
+                          style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingTop: 2 }}
+                        >
+                          <AppIcon name="map" size={14} color={theme.pine} weight="duotone" />
+                          <Text style={{ fontSize: 12.5, fontFamily: fonts.sansSemiBold, color: theme.pine }}>
+                            Mở toàn tuyến Ngày {effectiveDay} trên Google Maps
+                          </Text>
+                        </Pressable>
+                      )}
+                      {!!mapData.motorbike_route_notice && (
+                        <Text style={[styles.muted, { color: theme.muted, fontSize: 11.5 }]}>
+                          {mapData.motorbike_route_notice}
+                        </Text>
+                      )}
                     </View>
                   ) : (
                     <View style={{ gap: 10 }}>
@@ -1065,6 +1128,79 @@ export default function TripAndLiveMapScreen() {
                           ? 'navigate'
                           : 'pin';
 
+                    // Render TRAVEL legs as compact non-cluttering route connectors (auto-completed on stop check-in!)
+                    if (isTravel) {
+                      return (
+                        <View key={act.activity_id} style={[styles.tlRow, { marginBottom: 6 }]}>
+                          <View style={styles.tlRail}>
+                            <View
+                              style={[
+                                styles.tlNode,
+                                {
+                                  width: 22,
+                                  height: 22,
+                                  borderRadius: 11,
+                                  backgroundColor: isDone ? theme.successSoft : theme.surfaceMuted,
+                                  borderColor: isDone ? theme.success : theme.border,
+                                },
+                              ]}
+                            >
+                              <AppIcon
+                                name={isDone ? 'check' : 'navigate'}
+                                size={11}
+                                color={isDone ? theme.success : theme.muted}
+                                weight="bold"
+                              />
+                            </View>
+                            {!isLast && (
+                              <View style={[styles.tlStem, { backgroundColor: theme.pineBorder }]} />
+                            )}
+                          </View>
+                          <View
+                            style={{
+                              flex: 1,
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              paddingHorizontal: 12,
+                              paddingVertical: 8,
+                              borderRadius: radius.md,
+                              backgroundColor: isDone ? theme.successSoft : theme.glassInset,
+                              borderWidth: StyleSheet.hairlineWidth,
+                              borderColor: isDone ? theme.successBorder : theme.border,
+                              opacity: isDone ? 0.85 : 1,
+                              gap: 8,
+                            }}
+                          >
+                            <Text
+                              style={{
+                                flex: 1,
+                                fontSize: 12,
+                                fontFamily: fonts.sansMedium,
+                                color: isDone ? theme.success : theme.muted,
+                              }}
+                              numberOfLines={1}
+                            >
+                              {act.name}
+                            </Text>
+                            <Text
+                              style={{
+                                fontSize: 11,
+                                fontFamily: fonts.mono,
+                                color: isDone ? theme.success : theme.muted,
+                              }}
+                            >
+                              {act.start_time}–{act.end_time}
+                            </Text>
+                          </View>
+                        </View>
+                      );
+                    }
+
+                    const stopNavUrl =
+                      mapData?.markers.find(m => m.activity_id === act.activity_id || (act.place_id && m.place_id === act.place_id))
+                        ?.google_maps_nav_url || act.place?.google_maps_url;
+
                     return (
                       <View key={act.activity_id} style={styles.tlRow}>
                         <View style={styles.tlRail}>
@@ -1101,11 +1237,7 @@ export default function TripAndLiveMapScreen() {
                               label={
                                 isDone
                                   ? 'Đã xong'
-                                  : isRest
-                                    ? 'Nghỉ ngơi'
-                                    : isTravel
-                                      ? 'Di chuyển'
-                                      : 'Tham quan'
+                                  : activityCategoryLabel(act.type, act.place?.category)
                               }
                               color={nodeColor}
                               bg={nodeBg}
@@ -1156,9 +1288,28 @@ export default function TripAndLiveMapScreen() {
                                 <Text style={[styles.doneChipText, { color: theme.pine }]}>
                                   {busyActivityId === act.activity_id
                                     ? 'Đang lưu…'
-                                    : 'Đánh dấu xong'}
+                                    : 'Check-in xong'}
                                 </Text>
                               </Pressable>
+                              {!!stopNavUrl && (
+                                <Pressable
+                                  onPress={() => void Linking.openURL(stopNavUrl)}
+                                  accessibilityRole="button"
+                                  style={({ pressed }) => [
+                                    styles.detailChip,
+                                    {
+                                      backgroundColor: theme.glassInset,
+                                      borderColor: theme.border,
+                                      opacity: pressed ? 0.8 : 1,
+                                    },
+                                  ]}
+                                >
+                                  <AppIcon name="navigate" size={13} color={theme.pine} weight="duotone" />
+                                  <Text style={[styles.detailChipText, { color: theme.pine }]}>
+                                    Chỉ đường
+                                  </Text>
+                                </Pressable>
+                              )}
                               {act.place_id && (
                                 <Pressable
                                   onPress={() => router.push(`/place/${act.place_id}`)}
@@ -1232,19 +1383,124 @@ export default function TripAndLiveMapScreen() {
                   </View>
                 </LiquidGlassCard>
 
+                {/* Budget vs Actual Expense Dashboard */}
+                {recap && (
+                  <LiquidGlassCard variant="surface" contentStyle={styles.card}>
+                    <SectionHeader
+                      icon="tag"
+                      iconColor={theme.pine}
+                      iconBg={theme.pineSoft}
+                      title="Quản lý Chi tiêu & Ngân sách"
+                      subtitle={`Dự toán: ${formatVnd(recap.budget_cap_vnd || recap.estimated_budget_vnd || 0)} · Thực chi: ${formatVnd(recap.actual_spent_vnd || 0)}`}
+                      serif
+                    />
+                    <View
+                      style={{
+                        height: 8,
+                        borderRadius: 4,
+                        backgroundColor: theme.surfaceMuted,
+                        overflow: 'hidden',
+                      }}
+                    >
+                      <View
+                        style={{
+                          height: '100%',
+                          width: `${Math.min(100, recap.budget_usage_pct ?? 0)}%`,
+                          backgroundColor:
+                            (recap.budget_usage_pct ?? 0) > 100
+                              ? theme.dangerSolid
+                              : (recap.budget_usage_pct ?? 0) > 80
+                                ? theme.warning
+                                : theme.pine,
+                        }}
+                      />
+                    </View>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <Text style={{ fontSize: 12, fontFamily: fonts.sansSemiBold, color: theme.inkSecondary }}>
+                        {(recap.remaining_budget_vnd ?? 0) >= 0
+                          ? `Còn lại: ${formatVnd(recap.remaining_budget_vnd ?? 0)}`
+                          : `Vượt ngân sách: ${formatVnd(Math.abs(recap.remaining_budget_vnd ?? 0))}`}
+                      </Text>
+                      <Text style={{ fontSize: 12, fontFamily: fonts.monoBold, color: theme.pine }}>
+                        {recap.budget_usage_pct ?? 0}%
+                      </Text>
+                    </View>
+                    <View style={styles.simRow}>
+                      {EXPENSE_CATEGORIES.map(c => {
+                        const spent = recap.expense_by_category?.[c.id] ?? 0;
+                        return (
+                          <BadgePill
+                            key={c.id}
+                            label={`${c.label}: ${formatVnd(spent)}`}
+                            mono
+                            color={spent > 0 ? theme.pine : theme.muted}
+                            bg={spent > 0 ? theme.pineSoft : theme.surfaceMuted}
+                          />
+                        );
+                      })}
+                    </View>
+                  </LiquidGlassCard>
+                )}
+
                 <LiquidGlassCard variant="surface" contentStyle={styles.card}>
                   <SectionHeader
                     icon="article"
                     iconColor={theme.pine}
                     iconBg={theme.pineSoft}
-                    title="Ghi nhanh nhật ký & chi tiêu"
+                    title="Ghi nhanh chi tiêu & nhật ký"
+                    subtitle="Có thể chỉ nhập số tiền chi tiêu mà không cần viết cảm nhận"
                     serif
+                  />
+                  <View style={styles.simRow}>
+                    {EXPENSE_CATEGORIES.map(cat => {
+                      const active = jCategory === cat.id;
+                      return (
+                        <Pressable
+                          key={cat.id}
+                          onPress={() => setJCategory(cat.id)}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: active }}
+                          style={[
+                            styles.simChip,
+                            {
+                              backgroundColor: active ? theme.pine : theme.glassInset,
+                              borderColor: active ? theme.pine : theme.border,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.simChipText,
+                              { color: active ? theme.onPine : theme.ink },
+                            ]}
+                          >
+                            {cat.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                  <TextInput
+                    value={jCost}
+                    onChangeText={setJCost}
+                    accessibilityLabel="Chi phí thực tế bằng VNĐ"
+                    placeholder="Chi phí (VNĐ, VD: 85000 — không bắt buộc nếu chỉ ghi nhật ký)"
+                    placeholderTextColor={theme.muted}
+                    keyboardType="numeric"
+                    style={[
+                      styles.input,
+                      {
+                        backgroundColor: theme.glassInset,
+                        borderColor: theme.border,
+                        color: theme.ink,
+                      },
+                    ]}
                   />
                   <TextInput
                     value={jPlace}
                     onChangeText={setJPlace}
-                    accessibilityLabel="Địa điểm nhật ký"
-                    placeholder="Địa điểm (VD: Đỉnh Đèo Bảo Lộc / Tiệm Cà Phê Túi Mơ To)"
+                    accessibilityLabel="Địa điểm hoặc khoản chi"
+                    placeholder="Khoản chi / Địa điểm (VD: Đổ xăng Dầu Giây / Bánh căn Lệ)"
                     placeholderTextColor={theme.muted}
                     style={[
                       styles.input,
@@ -1258,8 +1514,8 @@ export default function TripAndLiveMapScreen() {
                   <TextInput
                     value={jNote}
                     onChangeText={setJNote}
-                    accessibilityLabel="Cảm nhận hành trình"
-                    placeholder="Cảm nhận của bạn lúc này…"
+                    accessibilityLabel="Cảm nhận hành trình (tùy chọn)"
+                    placeholder="Cảm nhận / ghi chú thêm (không bắt buộc nếu đã nhập chi phí)…"
                     placeholderTextColor={theme.muted}
                     multiline
                     style={[
@@ -1268,24 +1524,8 @@ export default function TripAndLiveMapScreen() {
                         backgroundColor: theme.glassInset,
                         borderColor: theme.border,
                         color: theme.ink,
-                        minHeight: 78,
+                        minHeight: 68,
                         textAlignVertical: 'top',
-                      },
-                    ]}
-                  />
-                  <TextInput
-                    value={jCost}
-                    onChangeText={setJCost}
-                    accessibilityLabel="Chi phí thực tế bằng VNĐ"
-                    placeholder="Chi phí (VNĐ, VD: 85000)"
-                    placeholderTextColor={theme.muted}
-                    keyboardType="numeric"
-                    style={[
-                      styles.input,
-                      {
-                        backgroundColor: theme.glassInset,
-                        borderColor: theme.border,
-                        color: theme.ink,
                       },
                     ]}
                   />
@@ -1325,11 +1565,17 @@ export default function TripAndLiveMapScreen() {
                     })}
                   </View>
                   <ActionButton
-                    label={savingJournal ? 'Đang lưu…' : 'Lưu vào Nhật ký chuyến đi'}
+                    label={
+                      savingJournal
+                        ? 'Đang lưu…'
+                        : parsedJCost > 0 && !jNote.trim()
+                          ? `Lưu khoản chi ${formatVnd(parsedJCost)}`
+                          : 'Lưu chi tiêu & nhật ký'
+                    }
                     icon="plusCircle"
                     variant="primary"
                     loading={savingJournal}
-                    disabled={!jNote.trim()}
+                    disabled={!canSaveJournal}
                     onPress={() => void handleSaveJournal()}
                   />
                 </LiquidGlassCard>
@@ -1338,7 +1584,7 @@ export default function TripAndLiveMapScreen() {
                   <LiquidGlassCard key={entry.entry_id} variant="surface" contentStyle={styles.card}>
                     <View style={styles.cardHead}>
                       <Text style={[styles.cardTitle, { color: theme.ink, flex: 1 }]}>
-                        {entry.place_name || 'Kỷ niệm Đà Lạt'}
+                        {entry.place_name || 'Khoản chi / Kỷ niệm Đà Lạt'}
                       </Text>
                       {entry.actual_cost_vnd > 0 && (
                         <BadgePill
@@ -1349,8 +1595,26 @@ export default function TripAndLiveMapScreen() {
                           bg={theme.accentSoft}
                         />
                       )}
+                      <Pressable
+                        disabled={deletingEntryId === entry.entry_id}
+                        onPress={() => void handleDeleteJournal(entry.entry_id)}
+                        accessibilityRole="button"
+                        accessibilityLabel="Xóa khoản chi tiêu"
+                        style={{
+                          paddingHorizontal: 8,
+                          paddingVertical: 4,
+                          borderRadius: radius.sm,
+                          backgroundColor: theme.dangerSoft,
+                        }}
+                      >
+                        <Text style={{ fontSize: 11, fontFamily: fonts.sansBold, color: theme.danger }}>
+                          {deletingEntryId === entry.entry_id ? '…' : 'Xóa'}
+                        </Text>
+                      </Pressable>
                     </View>
-                    <Text style={[styles.muted, { color: theme.inkSecondary }]}>{entry.note}</Text>
+                    {!!entry.note && (
+                      <Text style={[styles.muted, { color: theme.inkSecondary }]}>{entry.note}</Text>
+                    )}
                   </LiquidGlassCard>
                 ))}
               </>

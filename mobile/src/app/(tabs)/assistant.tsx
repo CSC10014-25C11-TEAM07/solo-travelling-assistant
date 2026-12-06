@@ -3,6 +3,7 @@ import { type ComponentRef, useCallback, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -328,7 +329,98 @@ export default function AssistantScreen() {
                             </View>
                           );
                         }
-                        if (card.type === 'PLAN_ACTION') {
+                        if (card.type === 'SOS_EMERGENCY') {
+                          return (
+                            <LiquidGlassCard
+                              key={cIdx}
+                              variant="tinted"
+                              tintBg={theme.dangerSoft}
+                              tintBorder={theme.dangerBorder}
+                              borderRadius={radius.md}
+                              style={styles.memoryCardOuter}
+                              contentStyle={styles.memoryCard}
+                            >
+                              <View style={styles.memoryCardHead}>
+                                <AppIcon name="shield" size={15} color={theme.danger} weight="fill" />
+                                <Text style={[styles.memoryCardTitle, { color: theme.danger }]}>
+                                  {card.title}
+                                </Text>
+                              </View>
+                              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
+                                {card.hotlines.map(h => (
+                                  <Pressable
+                                    key={h.phone}
+                                    onPress={() => void Linking.openURL(`tel:${h.phone}`)}
+                                    accessibilityRole="button"
+                                    style={{
+                                      paddingHorizontal: 12,
+                                      paddingVertical: 8,
+                                      borderRadius: radius.pill,
+                                      backgroundColor: h.phone === '115' ? theme.dangerSolid : theme.surface,
+                                      borderWidth: 1,
+                                      borderColor: theme.dangerBorder,
+                                    }}
+                                  >
+                                    <Text
+                                      style={{
+                                        fontSize: 12.5,
+                                        fontFamily: fonts.sansBold,
+                                        color: h.phone === '115' ? theme.onDangerSolid : theme.danger,
+                                      }}
+                                    >
+                                      {h.label}
+                                    </Text>
+                                  </Pressable>
+                                ))}
+                                {card.emergency_contact?.phone ? (
+                                  <Pressable
+                                    onPress={() => void Linking.openURL(`tel:${card.emergency_contact!.phone}`)}
+                                    accessibilityRole="button"
+                                    style={{
+                                      paddingHorizontal: 12,
+                                      paddingVertical: 8,
+                                      borderRadius: radius.pill,
+                                      backgroundColor: theme.surface,
+                                      borderWidth: 1,
+                                      borderColor: theme.pineBorder,
+                                    }}
+                                  >
+                                    <Text style={{ fontSize: 12.5, fontFamily: fonts.sansBold, color: theme.pine }}>
+                                      Gọi {card.emergency_contact.name || 'Người thân'}
+                                    </Text>
+                                  </Pressable>
+                                ) : null}
+                              </View>
+                            </LiquidGlassCard>
+                          );
+                        }
+                        if (card.type === 'EXPENSE_LOGGED') {
+                          return (
+                            <LiquidGlassCard
+                              key={cIdx}
+                              variant="tinted"
+                              tintBg={theme.successSoft}
+                              tintBorder={theme.successBorder}
+                              borderRadius={radius.md}
+                              style={styles.memoryCardOuter}
+                              contentStyle={styles.memoryCard}
+                            >
+                              <View style={styles.memoryCardHead}>
+                                <AppIcon name="checkCircle" size={14} color={theme.success} weight="fill" />
+                                <Text style={[styles.memoryCardTitle, { color: theme.success }]}>
+                                  {card.title}
+                                </Text>
+                              </View>
+                              <Text style={[styles.memoryCardBody, { color: theme.ink }]}>
+                                Tổng đã chi: {card.total_spent_vnd.toLocaleString('vi-VN')} VNĐ
+                                {card.budget_vnd
+                                  ? ` · Còn lại ${(card.budget_vnd - card.total_spent_vnd).toLocaleString('vi-VN')} VNĐ`
+                                  : ''}
+                              </Text>
+                            </LiquidGlassCard>
+                          );
+                        }
+                        if (card.type === 'PLAN_ACTION' || card.type === 'PLAN_SHORTCUT') {
                           return (
                             <LiquidGlassPressable
                               key={cIdx}
@@ -350,14 +442,14 @@ export default function AssistantScreen() {
                                 <View style={[styles.actionCta, { backgroundColor: theme.pine }]}>
                                   <AppIcon name="sparkle" size={16} color={theme.onPine} weight="duotone" />
                                   <Text style={[styles.actionCtaText, { color: theme.onPine }]}>
-                                    {card.cta_label}
+                                    {card.cta_label || 'Mở Lập lịch thông minh'}
                                   </Text>
                                 </View>
                               </LiquidGlassCard>
                             </LiquidGlassPressable>
                           );
                         }
-                        if (card.type === 'ADAPT_ACTION') {
+                        if (card.type === 'ADAPT_ACTION' || card.type === 'ADAPT_SHORTCUT') {
                           return (
                             <LiquidGlassPressable
                               key={cIdx}
@@ -379,11 +471,49 @@ export default function AssistantScreen() {
                                 <View style={[styles.actionCta, { backgroundColor: theme.accent }]}>
                                   <AppIcon name="bolt" size={16} color={theme.onAccent} weight="fill" />
                                   <Text style={[styles.actionCtaText, { color: theme.onAccent }]}>
-                                    {card.cta_label}
+                                    {card.cta_label || 'Mở Hành trình & Xem phương án ADAPT'}
                                   </Text>
                                 </View>
                               </LiquidGlassCard>
                             </LiquidGlassPressable>
+                          );
+                        }
+                        if (card.type === 'CITATIONS' && card.items.length > 0) {
+                          return (
+                            <View
+                              key={cIdx}
+                              style={{
+                                width: '92%',
+                                flexDirection: 'row',
+                                flexWrap: 'wrap',
+                                gap: 6,
+                                marginTop: 2,
+                              }}
+                            >
+                              {card.items.map(item => (
+                                <View
+                                  key={item.doc_id}
+                                  style={{
+                                    paddingHorizontal: 9,
+                                    paddingVertical: 4,
+                                    borderRadius: radius.pill,
+                                    backgroundColor: theme.surfaceMuted,
+                                    borderWidth: StyleSheet.hairlineWidth,
+                                    borderColor: theme.border,
+                                  }}
+                                >
+                                  <Text
+                                    style={{
+                                      fontSize: 10.5,
+                                      fontFamily: fonts.sansMedium,
+                                      color: theme.muted,
+                                    }}
+                                  >
+                                    Nguồn: {item.source}
+                                  </Text>
+                                </View>
+                              ))}
+                            </View>
                           );
                         }
                         return null;
@@ -447,7 +577,7 @@ export default function AssistantScreen() {
                 value={input}
                 onChangeText={setInput}
                 accessibilityLabel="Nhập tin nhắn gửi Trợ lý AI"
-                placeholder="Nhắn với AI (VD: Xe tay ga, tìm homestay & lập lịch 3 ngày)…"
+                placeholder="Hỏi tự do (VD: Đi trượt cỏ ở đâu? Vừa đổ xăng 70k, Thời tiết Đèo Bảo Lộc)…"
                 placeholderTextColor={theme.muted}
                 style={[
                   styles.composerInput,

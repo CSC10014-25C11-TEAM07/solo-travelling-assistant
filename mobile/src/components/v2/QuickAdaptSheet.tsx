@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Linking,
   Modal,
   Pressable,
   ScrollView,
@@ -33,8 +34,9 @@ const SCENARIOS: {
   { id: 'RAIN', icon: 'rain', label: 'Trời mưa', desc: 'Tìm mái che / điểm trong nhà gần nhất' },
   { id: 'FATIGUE', icon: 'coffee', label: 'Mệt / Nghỉ thêm', desc: 'Nghỉ hồi sức + giữ giờ về an toàn' },
   { id: 'TRAFFIC_INCIDENT', icon: 'warning', label: 'Kẹt xe / Đèo', desc: 'Đổi sang Đèo Mimosa hoặc tuyến vòng' },
-  { id: 'VEHICLE_FUEL', icon: 'wrench', label: 'Xăng / Sửa xe', desc: 'Chèn cây xăng / tiệm sửa xe gần GPS' },
-  { id: 'CUSTOM_AI', icon: 'chat', label: 'Nhắn AI tự do', desc: 'VD: Quán này đông quá, đổi chỗ vắng hơn' },
+  { id: 'VEHICLE_FUEL', icon: 'wrench', label: 'Xăng / Sửa xe', desc: 'Chèn cây xăng / tiệm sửa xe gần vị trí hiện tại' },
+  { id: 'MEDICAL_SOS', icon: 'shield', label: 'Y tế / SOS 115', desc: 'Tìm bệnh viện / cơ sở y tế 24/7 gần nhất' },
+  { id: 'CUSTOM_AI', icon: 'chat', label: 'Nhắn AI tự do', desc: 'VD: Sửa xe, bị thương, đổi quán cafe vắng...' },
 ];
 
 export function QuickAdaptSheet({
@@ -232,7 +234,7 @@ export function QuickAdaptSheet({
                   value={customNote}
                   onChangeText={setCustomNote}
                   accessibilityLabel="Mô tả yêu cầu thay đổi lịch trình"
-                  placeholder="VD: Quán này đông quá, đổi quán cafe view thông vắng hơn gần đây..."
+                  placeholder="VD: Xe thủng lốp cần tiệm sửa xe, bị thương tìm cơ sở y tế, hoặc đổi quán cafe vắng trong nhà..."
                   placeholderTextColor={theme.muted}
                   style={s.input}
                   multiline
@@ -270,6 +272,24 @@ export function QuickAdaptSheet({
                     <AppIcon name="shield" size={15} color={theme.pine} weight="duotone" />
                     <Text style={s.bannerTip}>{proposal.rider_safety_tip}</Text>
                   </View>
+                  {proposal.scenario === 'MEDICAL_SOS' && (
+                    <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+                      <Pressable
+                        onPress={() => void Linking.openURL('tel:115')}
+                        accessibilityRole="button"
+                        style={[s.miniPill, { backgroundColor: theme.dangerSolid, borderColor: theme.dangerSolid, flex: 1, alignItems: 'center' }]}
+                      >
+                        <Text style={[s.miniPillText, { color: theme.onDangerSolid }]}>Gọi Cấp cứu 115</Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => void Linking.openURL('tel:113')}
+                        accessibilityRole="button"
+                        style={[s.miniPill, { backgroundColor: theme.dangerSoft, borderColor: theme.dangerBorder, flex: 1, alignItems: 'center' }]}
+                      >
+                        <Text style={[s.miniPillText, { color: theme.danger }]}>Gọi Công an 113</Text>
+                      </Pressable>
+                    </View>
+                  )}
                 </View>
 
                 {proposal.options.map((opt, idx) => (

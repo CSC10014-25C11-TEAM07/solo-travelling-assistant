@@ -3281,9 +3281,605 @@
     "verified_source": "OpenStreetMap / Google Maps Reference"
   },
   {
+    "place_id": "DL-SG-019",
+    "name": "Mongo Land Đà Lạt · Trượt phao khô & Thảo nguyên",
+    "category": "SIGHTSEEING",
+    "area": "DALAT_TANUNG",
+    "address": "Tổ 16, Thôn 1, Xã Tà Nung, Đà Lạt",
+    "lat": 11.8835,
+    "lng": 108.3389,
+    "environment": "OUTDOOR",
+    "road_difficulty": "MODERATE",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.6,
+    "price_min_vnd": 100000,
+    "price_max_vnd": 120000,
+    "interests": [
+      "nature",
+      "photo",
+      "grass_slide",
+      "chill"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON"
+    ],
+    "visit_duration_minutes": 90,
+    "opening_hours": {
+      "open": "07:00",
+      "close": "17:00"
+    },
+    "social_highlights": [
+      "Đường trượt phao khô / trượt cỏ sắc màu dài nổi tiếng giữa thảo nguyên xanh Tà Nung",
+      "Có khu lều Mông Cổ và vườn thú thân thiện rất vui để thư giãn"
+    ],
+    "solo_tips": "Đi buổi sáng 07:30–11:00 trời khô ráo trượt phao đã nhất; nên đi cung Tà Nung ban ngày vì đèo có nhiều cua.",
+    "warnings": [
+      "Tránh đi khi mưa lớn vì dốc cỏ trơn và Đèo Tà Nung có sương mù"
+    ],
+    "image_url": "/api/v1/places/photos/dl-sg-019.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 12.5,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Mongo+Land+%C4%90%C3%A0+L%E1%BA%A1t%2C+T%C3%A0+Nung%2C+%C4%90%C3%A0+L%E1%BA%A1t%2C+L%C3%A2m+%C4%90%E1%BB%93ng",
+    "website_url": null,
+    "fanpage_url": null,
+    "phone": null,
+    "verified_source": "OpenStreetMap / Google Maps Reference"
+  },
+  {
+    "place_id": "DL-SG-020",
+    "name": "Nông Trại Cún Puppy Farm · Trượt phao khô & Vườn hoa",
+    "category": "SIGHTSEEING",
+    "area": "DALAT_SUBURB",
+    "address": "Đường Cam Ly, Măng Lin, Phường 7, Đà Lạt",
+    "lat": 11.9589,
+    "lng": 108.3932,
+    "environment": "MIXED",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.6,
+    "price_min_vnd": 100000,
+    "price_max_vnd": 120000,
+    "interests": [
+      "nature",
+      "photo",
+      "grass_slide"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON"
+    ],
+    "visit_duration_minutes": 90,
+    "opening_hours": {
+      "open": "07:30",
+      "close": "17:30"
+    },
+    "social_highlights": [
+      "Đường trượt phao khô dài hàng đầu Đà Lạt giữa đồi hoa rực rỡ",
+      "Khu cún cưng thân thiện, vườn dâu công nghệ cao và cà chua bi"
+    ],
+    "solo_tips": "Đường nhựa Cam Ly – Măng Lin rộng đẹp, xe tay ga và người đi một mình chạy rất dễ.",
+    "warnings": [
+      "Đông khách vào khung 09:30–11:30 cuối tuần"
+    ],
+    "image_url": "/api/v1/places/photos/dl-sg-020.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 5.1,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=N%C3%B4ng+tr%E1%BA%A1i+c%C3%BAn+Puppy+Farm%2C+Cam+Ly%2C+Ph%C6%B0%E1%BB%9Dng+7%2C+%C4%90%C3%A0+L%E1%BA%A1t",
+    "website_url": null,
+    "fanpage_url": null,
+    "phone": null,
+    "verified_source": "OpenStreetMap / Google Maps Reference"
+  },
+  {
+    "place_id": "DL-SG-021",
+    "name": "Khu Du Lịch Làng Cù Lần · Thung lũng rừng thông",
+    "category": "SIGHTSEEING",
+    "area": "DALAT_SUBURB",
+    "address": "Thôn Suối Cạn, Xã Lát, Lạc Dương, Lâm Đồng",
+    "lat": 12.0631,
+    "lng": 108.3524,
+    "environment": "OUTDOOR",
+    "road_difficulty": "MODERATE",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.5,
+    "price_min_vnd": 100000,
+    "price_max_vnd": 150000,
+    "interests": [
+      "nature",
+      "culture",
+      "photo",
+      "grass_slide"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON"
+    ],
+    "visit_duration_minutes": 90,
+    "opening_hours": {
+      "open": "07:00",
+      "close": "17:00"
+    },
+    "social_highlights": [
+      "Thung lũng cỏ xanh và rừng thông nguyên sinh bên suối trong vắt",
+      "Cầu treo gỗ, nhà sàn K'Ho và cung đường ĐT722 ven hồ Suối Vàng tuyệt đẹp"
+    ],
+    "solo_tips": "Cách trung tâm ~20km hướng Lạc Dương; nên kết hợp Đồi Cỏ Hồng trong cùng buổi sáng.",
+    "warnings": [
+      "Đổ đầy xăng tại trung tâm trước khi chạy tuyến Suối Vàng – Lạc Dương"
+    ],
+    "image_url": "/api/v1/places/photos/dl-sg-021.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 16.3,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=L%C3%A0ng+C%C3%B9+L%E1%BA%A7n%2C+X%C3%A3+L%C3%A1t%2C+L%E1%BA%A1c+D%C6%B0%C6%A1ng%2C+L%C3%A2m+%C4%90%E1%BB%93ng",
+    "website_url": null,
+    "fanpage_url": null,
+    "phone": null,
+    "verified_source": "OpenStreetMap / Google Maps Reference"
+  },
+  {
+    "place_id": "DL-SG-022",
+    "name": "Đồi Cỏ Hồng · Hồ Đan Kia – Suối Vàng",
+    "category": "SIGHTSEEING",
+    "area": "DALAT_SUBURB",
+    "address": "Thôn Đan Kia, Thị trấn Lạc Dương, Lâm Đồng",
+    "lat": 12.0112,
+    "lng": 108.3812,
+    "environment": "OUTDOOR",
+    "road_difficulty": "MODERATE",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.7,
+    "price_min_vnd": 0,
+    "price_max_vnd": 20000,
+    "interests": [
+      "nature",
+      "sunrise",
+      "photo",
+      "grass_slide"
+    ],
+    "best_time_of_day": [
+      "MORNING"
+    ],
+    "visit_duration_minutes": 75,
+    "opening_hours": {
+      "open": "05:00",
+      "close": "17:30"
+    },
+    "social_highlights": [
+      "Đồi cỏ rộng mênh mông giữa rừng thông soi bóng Hồ Đan Kia – Suối Vàng",
+      "Rất hợp săn bình minh, dạo chơi đồi cỏ tự nhiên và chụp ảnh yên tĩnh"
+    ],
+    "solo_tips": "Đi từ 05:30–08:30 sáng để đón sương tuyết trên ngọn cỏ; đoạn đất đỏ cuối nên đi chậm nếu chạy xe tay ga.",
+    "warnings": [
+      "Tránh chạy vào đường đất đỏ sau mưa lớn vì dễ trơn trượt"
+    ],
+    "image_url": "/api/v1/places/photos/dl-sg-022.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 9.8,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=%C4%90%E1%BB%93i+C%E1%BB%8F+H%E1%BB%93ng+Su%E1%BB%91i+V%C3%A0ng%2C+L%E1%BA%A1c+D%C6%B0%C6%A1ng%2C+L%C3%A2m+%C4%90%E1%BB%93ng",
+    "website_url": null,
+    "fanpage_url": null,
+    "phone": null,
+    "verified_source": "OpenStreetMap / Google Maps Reference"
+  },
+  {
+    "place_id": "DL-SG-023",
+    "name": "Vườn Ánh Sáng Lumiere Đà Lạt (Indoor)",
+    "category": "SIGHTSEEING",
+    "area": "DALAT_CENTER",
+    "address": "222B Mai Anh Đào, Phường 8, Đà Lạt",
+    "lat": 11.9642,
+    "lng": 108.4419,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.5,
+    "price_min_vnd": 120000,
+    "price_max_vnd": 150000,
+    "interests": [
+      "culture",
+      "photo",
+      "chill"
+    ],
+    "best_time_of_day": [
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 60,
+    "opening_hours": {
+      "open": "08:00",
+      "close": "21:00"
+    },
+    "social_highlights": [
+      "Không gian triển lãm nghệ thuật ánh sáng số 100% trong nhà",
+      "Lựa chọn trú mưa chiều cực xịn và check-in nghệ thuật độc đáo"
+    ],
+    "solo_tips": "Hoàn toàn trong nhà và mở đến 21:00, rất lý tưởng khi Đà Lạt đổ mưa chiều.",
+    "warnings": [
+      "Mang áo khoác nhẹ vì phòng điều hòa khá mát"
+    ],
+    "image_url": "/api/v1/places/photos/dl-sg-023.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.5,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=V%C6%B0%E1%BB%9Dn+%C3%81nh+S%C3%A1ng+Lumiere%2C+222B+Mai+Anh+%C4%90%C3%A0o%2C+%C4%90%C3%A0+L%E1%BA%A1t",
+    "website_url": null,
+    "fanpage_url": null,
+    "phone": null,
+    "verified_source": "OpenStreetMap / Google Maps Reference"
+  },
+  {
+    "place_id": "DL-SG-024",
+    "name": "Bảo Tàng Sinh Học Tây Nguyên (Indoor)",
+    "category": "SIGHTSEEING",
+    "area": "DALAT_CENTER",
+    "address": "116 Xô Viết Nghệ Tĩnh, Phường 7, Đà Lạt",
+    "lat": 11.9665,
+    "lng": 108.4318,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.6,
+    "price_min_vnd": 15000,
+    "price_max_vnd": 30000,
+    "interests": [
+      "culture",
+      "photo"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON"
+    ],
+    "visit_duration_minutes": 60,
+    "opening_hours": {
+      "open": "07:30",
+      "close": "17:00"
+    },
+    "social_highlights": [
+      "Tòa nhà đá kiến trúc Pháp cổ trên đỉnh đồi Tùng Lâm cực yên bình",
+      "Trưng bày mẫu sinh vật Tây Nguyên, 100% trong nhà tránh nắng mưa tốt"
+    ],
+    "solo_tips": "Vé rẻ, ít xô bồ, rất hợp người đi một mình thích lịch sử và kiến trúc cổ.",
+    "warnings": [
+      "Đóng cửa lúc 17:00"
+    ],
+    "image_url": "/api/v1/places/photos/dl-sg-024.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.8,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=B%E1%BA%A3o+t%C3%A0ng+Sinh+h%E1%BB%8Dc+T%C3%A2y+Nguy%C3%AAn%2C+116+X%C3%B4+Vi%E1%BA%BFt+Ngh%E1%BB%87+T%C4%A9nh%2C+%C4%90%C3%A0+L%E1%BA%A1t",
+    "website_url": null,
+    "fanpage_url": null,
+    "phone": null,
+    "verified_source": "OpenStreetMap / Google Maps Reference"
+  },
+  {
+    "place_id": "DL-SG-025",
+    "name": "Đồi Đa Phú · Săn mây bình minh Đà Lạt",
+    "category": "SIGHTSEEING",
+    "area": "DALAT_SUBURB",
+    "address": "Phường 7, TP. Đà Lạt, Lâm Đồng",
+    "lat": 11.9951,
+    "lng": 108.4148,
+    "environment": "OUTDOOR",
+    "road_difficulty": "MODERATE",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.7,
+    "price_min_vnd": 0,
+    "price_max_vnd": 20000,
+    "interests": [
+      "nature",
+      "sunrise",
+      "photo"
+    ],
+    "best_time_of_day": [
+      "MORNING"
+    ],
+    "visit_duration_minutes": 75,
+    "opening_hours": {
+      "open": "04:30",
+      "close": "17:30"
+    },
+    "social_highlights": [
+      "Điểm săn mây bình minh gần trung tâm hơn Cầu Đất (~10km)",
+      "Cây thông cô đơn trên đỉnh đồi cỏ thoáng đãng, ngắm trọn biển mây Đà Lạt"
+    ],
+    "solo_tips": "Xuất phát từ 04:45–05:00 sáng, mặc áo giữ nhiệt và găng tay; gửi xe dưới chân đồi đi bộ lên 5 phút nếu ngại dốc đất.",
+    "warnings": [
+      "Đoạn 300m cuối lên đỉnh là đường đất dốc, không nên chạy xe tay ga lên sát đỉnh khi trời ẩm"
+    ],
+    "image_url": "/api/v1/places/photos/dl-sg-025.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 6.4,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=%C4%90%E1%BB%93i+%C4%90a+Ph%C3%BA%2C+Ph%C6%B0%E1%BB%9Dng+7%2C+%C4%90%C3%A0+L%E1%BA%A1t%2C+L%C3%A2m+%C4%90%E1%BB%93ng",
+    "website_url": null,
+    "fanpage_url": null,
+    "phone": null,
+    "verified_source": "OpenStreetMap / Google Maps Reference"
+  },
+  {
+    "place_id": "DL-SG-026",
+    "name": "Thác Voi & Chùa Linh Ẩn · Đèo Tà Nung",
+    "category": "SIGHTSEEING",
+    "area": "DALAT_TANUNG",
+    "address": "Thị trấn Nam Ban, Huyện Lâm Hà, Lâm Đồng",
+    "lat": 11.8253,
+    "lng": 108.334,
+    "environment": "OUTDOOR",
+    "road_difficulty": "STEEP_PASS",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.6,
+    "price_min_vnd": 20000,
+    "price_max_vnd": 30000,
+    "interests": [
+      "nature",
+      "culture",
+      "photo"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON"
+    ],
+    "visit_duration_minutes": 75,
+    "opening_hours": {
+      "open": "07:30",
+      "close": "17:00"
+    },
+    "social_highlights": [
+      "Một trong những ngọn thác lớn và hùng vĩ nhất Lâm Đồng ngay cạnh Chùa Linh Ẩn",
+      "Tượng Phật Quan Âm cao 71m uy nghiêm nhìn ra thung lũng xanh"
+    ],
+    "solo_tips": "Nên kết hợp với Mê Linh Coffee và Mongo Land trong ngày chạy cung Đèo Tà Nung; quay về trung tâm trước 16:30.",
+    "warnings": [
+      "Bậc đá xuống chân thác ẩm trơn, mang giày bám tốt"
+    ],
+    "image_url": "/api/v1/places/photos/dl-sg-026.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 17.2,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Th%C3%A1c+Voi%2C+Th%E1%BB%8B+tr%E1%BA%A5n+Nam+Ban%2C+L%C3%A2m+H%C3%A0%2C+L%C3%A2m+%C4%90%E1%BB%93ng",
+    "website_url": null,
+    "fanpage_url": null,
+    "phone": null,
+    "verified_source": "OpenStreetMap / Google Maps Reference"
+  },
+  {
+    "place_id": "DL-SG-027",
+    "name": "Khu Du Lịch Cao Nguyên Hoa Đà Lạt",
+    "category": "SIGHTSEEING",
+    "area": "DALAT_TANUNG",
+    "address": "Tiểu khu 158, Đèo Tà Nung, Phường 5, Đà Lạt",
+    "lat": 11.9181,
+    "lng": 108.3749,
+    "environment": "MIXED",
+    "road_difficulty": "MODERATE",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.5,
+    "price_min_vnd": 100000,
+    "price_max_vnd": 120000,
+    "interests": [
+      "nature",
+      "photo",
+      "coffee"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON"
+    ],
+    "visit_duration_minutes": 75,
+    "opening_hours": {
+      "open": "07:30",
+      "close": "17:30"
+    },
+    "social_highlights": [
+      "Xích đu Bali giữa rừng thông nguyên sinh, vườn hoa hồng và hồ bơi vô cực view đồi",
+      "Có quán cafe mái che Seven-T trong khuôn viên nghỉ chân tránh mưa tốt"
+    ],
+    "solo_tips": "Nằm ngay đầu Đèo Tà Nung, đường lớn dễ đi hơn đoạn sâu xuống Nam Ban.",
+    "warnings": [
+      "Chú ý xe lớn khi rẽ từ Đèo Tà Nung vào bãi đậu xe"
+    ],
+    "image_url": "/api/v1/places/photos/dl-sg-027.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 7.3,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Khu+du+l%E1%BB%8Bch+Cao+Nguy%C3%AAn+Hoa+%C4%90%C3%A0+L%E1%BA%A1t%2C+%C4%90%C3%A8o+T%C3%A0+Nung%2C+%C4%90%C3%A0+L%E1%BA%A1t",
+    "website_url": null,
+    "fanpage_url": null,
+    "phone": null,
+    "verified_source": "OpenStreetMap / Google Maps Reference"
+  },
+  {
+    "place_id": "DL-CF-021",
+    "name": "Khu Vườn Mùa Hè · Cafe cây xanh trong nhà",
+    "category": "COFFEE",
+    "area": "DALAT_SUBURB",
+    "address": "27 Hẻm 1 Đặng Thái Thân, Phường 3, Đà Lạt",
+    "lat": 11.9288,
+    "lng": 108.4552,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.6,
+    "price_min_vnd": 55000,
+    "price_max_vnd": 75000,
+    "interests": [
+      "coffee",
+      "chill",
+      "photo"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON"
+    ],
+    "visit_duration_minutes": 60,
+    "opening_hours": {
+      "open": "07:30",
+      "close": "19:30"
+    },
+    "social_highlights": [
+      "Quán cafe nhà kính phủ đầy cây xanh và dương xỉ cực mát mắt",
+      "Không gian trong nhà ấm áp, lựa chọn trú mưa lý tưởng gần đầu Đèo Prenn"
+    ],
+    "solo_tips": "Rất gần khu Đặng Thái Thân / Đường 3/4, đường vào dễ chạy và thân thiện khách đi một mình.",
+    "warnings": [
+      "Hẻm nhỏ nên gửi xe gọn theo hướng dẫn bảo vệ"
+    ],
+    "image_url": "/api/v1/places/photos/dl-cf-021.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.5,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Khu+V%C6%B0%E1%BB%9Dn+M%C3%B9a+H%C3%A8+Cafe%2C+27+H%E1%BA%BBm+1+%C4%90%E1%BA%B7ng+Th%C3%A1i+Th%C3%A2n%2C+%C4%90%C3%A0+L%E1%BA%A1t",
+    "website_url": null,
+    "fanpage_url": null,
+    "phone": null,
+    "verified_source": "OpenStreetMap / Google Maps Reference"
+  },
+  {
+    "place_id": "DL-CF-022",
+    "name": "Tiệm Cà Phê Mây Lang Thang · Sân khấu Acoustic",
+    "category": "COFFEE",
+    "area": "DALAT_SUBURB",
+    "address": "7B Hẻm Hoàng Hoa Thám, Phường 10, Đà Lạt",
+    "lat": 11.9333,
+    "lng": 108.4636,
+    "environment": "MIXED",
+    "road_difficulty": "MODERATE",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.7,
+    "price_min_vnd": 65000,
+    "price_max_vnd": 150000,
+    "interests": [
+      "coffee",
+      "chill",
+      "nature"
+    ],
+    "best_time_of_day": [
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 75,
+    "opening_hours": {
+      "open": "07:30",
+      "close": "21:00"
+    },
+    "social_highlights": [
+      "View thung lũng thông Hoàng Hoa Thám đón hoàng hôn cực lãng mạn",
+      "Nổi tiếng với các buổi nhạc acoustic chiều cuối tuần giữa trời se lạnh"
+    ],
+    "solo_tips": "Nên đi chiều 15:30–18:00 đón nắng vàng; nếu ở lại nghe nhạc tối cần mặc áo ấm dày.",
+    "warnings": [
+      "Hẻm Hoàng Hoa Thám có đoạn dốc, kiểm tra phanh trước khi xuống"
+    ],
+    "image_url": "/api/v1/places/photos/dl-cf-022.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 3.1,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=M%C3%A2y+Lang+Thang%2C+7B+Ho%C3%A0ng+Hoa+Th%C3%A1m%2C+Ph%C6%B0%E1%BB%9Dng+10%2C+%C4%90%C3%A0+L%E1%BA%A1t",
+    "website_url": null,
+    "fanpage_url": null,
+    "phone": null,
+    "verified_source": "OpenStreetMap / Google Maps Reference"
+  },
+  {
+    "place_id": "DL-FD-019",
+    "name": "Tiệm Nướng Túi Mơ To · Nướng than Trại Mát",
+    "category": "FOOD",
+    "area": "DALAT_SUBURB",
+    "address": "Hẻm 31 Sào Nam, Phường 11, Đà Lạt",
+    "lat": 11.9476,
+    "lng": 108.4773,
+    "environment": "MIXED",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.6,
+    "price_min_vnd": 150000,
+    "price_max_vnd": 250000,
+    "interests": [
+      "food",
+      "chill"
+    ],
+    "best_time_of_day": [
+      "EVENING",
+      "AFTERNOON"
+    ],
+    "visit_duration_minutes": 75,
+    "opening_hours": {
+      "open": "11:00",
+      "close": "22:00"
+    },
+    "social_highlights": [
+      "Bếp nướng than hồng giữa vườn cúc họa mi lung linh đèn vàng buổi tối",
+      "Bò nướng tảng, gà nướng tiêu xanh và rau Đà Lạt tươi giòn"
+    ],
+    "solo_tips": "Rất hợp ghé ăn tối ngay sau khi ngắm hoàng hôn ở khu Trại Mát.",
+    "warnings": [
+      "Buổi tối cuối tuần khá đông, nên đến sớm quanh 17:30–18:30"
+    ],
+    "image_url": "/api/v1/places/photos/dl-fd-019.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 4.4,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Ti%E1%BB%87m+N%C6%B0%E1%BB%9Bng+T%C3%BAi+M%C6%A1+To%2C+H%E1%BA%BBm+31+S%C3%A0o+Nam%2C+Ph%C6%B0%E1%BB%9Dng+11%2C+%C4%90%C3%A0+L%E1%BA%A1t",
+    "website_url": null,
+    "fanpage_url": null,
+    "phone": null,
+    "verified_source": "OpenStreetMap / Google Maps Reference"
+  },
+  {
+    "place_id": "DL-FD-020",
+    "name": "Tiệm Bánh Liên Hoa · Bánh mì & Bánh ngọt Đà Lạt",
+    "category": "FOOD",
+    "area": "DALAT_CENTER",
+    "address": "19 Đường 3/2, Phường 1, Đà Lạt",
+    "lat": 11.9404,
+    "lng": 108.4352,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.6,
+    "price_min_vnd": 25000,
+    "price_max_vnd": 60000,
+    "interests": [
+      "food"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 35,
+    "opening_hours": {
+      "open": "05:30",
+      "close": "22:30"
+    },
+    "social_highlights": [
+      "Tiệm bánh lâu đời nổi tiếng nhất trung tâm Đà Lạt: bánh mì thịt, bánh su kem, bánh bông lan trứng muối",
+      "Mở cửa sớm từ 05:30, cực tiện mua đồ ăn nhanh trước khi đi săn mây hoặc chạy về TP.HCM"
+    ],
+    "solo_tips": "Có chỗ ngồi trong nhà ấm cúng và mua mang đi cực nhanh gọn cho người đi một mình.",
+    "warnings": [
+      "Khu vực đường 3/2 một chiều và đông xe giờ cao điểm"
+    ],
+    "image_url": "/api/v1/places/photos/dl-fd-020.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 0.3,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Ti%E1%BB%87m+B%C3%A1nh+Li%C3%AAn+Hoa%2C+19+%C4%90%C6%B0%E1%BB%9Dng+3%2F2%2C+Ph%C6%B0%E1%BB%9Dng+1%2C+%C4%90%C3%A0+L%E1%BA%A1t",
+    "website_url": null,
+    "fanpage_url": null,
+    "phone": null,
+    "verified_source": "OpenStreetMap / Google Maps Reference"
+  },
+  {
     "place_id": "SAIGON-PARIS",
     "name": "Bưu điện Trung tâm TP.HCM · Công trường Công xã Paris",
-    "category": "EN_ROUTE_REST",
+    "category": "SIGHTSEEING",
     "area": "HCMC",
     "address": "02 Công xã Paris, Quận 1, TP. Hồ Chí Minh",
     "lat": 10.78,
@@ -3307,7 +3903,7 @@
       "close": "23:59"
     },
     "social_highlights": [
-      "Điểm xuất phát tiêu chuẩn của hành trình TP.HCM ⇄ Đà Lạt (~305km theo QL20)"
+      "Biểu tượng kiến trúc trung tâm Quận 1 và điểm xuất phát chuẩn của hành trình TP.HCM ⇄ Đà Lạt (~305km theo QL20)"
     ],
     "solo_tips": "Kiểm tra áp suất lốp, phanh, gương chiếu hậu và đổ đầy xăng trước khi rời nội thành.",
     "warnings": [
@@ -3317,6 +3913,51 @@
     "km_from_hcmc": 0,
     "dist_to_center_km": null,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=B%C6%B0u+%C4%91i%E1%BB%87n+Trung+t%C3%A2m+TP.HCM%2C+02+C%C3%B4ng+x%C3%A3+Paris%2C+Qu%E1%BA%ADn+1%2C+TP.+H%E1%BB%93+Ch%C3%AD+Minh",
+    "website_url": null,
+    "fanpage_url": null,
+    "phone": null,
+    "verified_source": "OpenStreetMap / Google Maps Reference"
+  },
+  {
+    "place_id": "EN-DAUGIAY",
+    "name": "Trạm Dừng Chân Hưng Thịnh · Ngã Tư Dầu Giây",
+    "category": "EN_ROUTE_REST",
+    "area": "EN_ROUTE",
+    "address": "Km 0 Quốc lộ 20, Ngã tư Dầu Giây, Thống Nhất, Đồng Nai",
+    "lat": 10.9455,
+    "lng": 107.1452,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.4,
+    "price_min_vnd": 20000,
+    "price_max_vnd": 55000,
+    "interests": [
+      "food",
+      "coffee"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON"
+    ],
+    "visit_duration_minutes": 20,
+    "opening_hours": {
+      "open": "05:00",
+      "close": "23:00"
+    },
+    "social_highlights": [
+      "Mốc cửa ngõ chính thức vào Quốc lộ 20 sau khi thoát trục QL1A Biên Hòa",
+      "Rất hợp dừng nghỉ đầu tiên cho người xuất phát từ phía Tây/Nam TP.HCM (Q7, Bình Tân, Q1)"
+    ],
+    "solo_tips": "Uống nước, kiểm tra lốp và đổ đầy xăng ở Petrolimex Dầu Giây gần đó trước khi vào đoạn La Ngà.",
+    "warnings": [
+      "Vòng xoay Dầu Giây đông xe tải và xe khách, quan sát kỹ làn rẽ vào QL20"
+    ],
+    "image_url": "/api/v1/places/photos/en-madagui.jpg",
+    "km_from_hcmc": 70,
+    "dist_to_center_km": null,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Ng%C3%A3+t%C6%B0+D%E1%BA%A7u+Gi%C3%A2y%2C+Qu%E1%BB%91c+l%E1%BB%99+20%2C+Th%E1%BB%91ng+Nh%E1%BA%A5t%2C+%C4%90%E1%BB%93ng+Nai",
     "website_url": null,
     "fanpage_url": null,
     "phone": null,
@@ -3351,7 +3992,7 @@
       "close": "22:00"
     },
     "social_highlights": [
-      "Trạm nghỉ đầu tiên sau ~2 giờ chạy xe rời Sài Gòn",
+      "Trạm nghỉ quen thuộc sau ~2 giờ chạy xe rời Sài Gòn trên trục QL20",
       "Có mái che rộng, võng nghỉ, cà phê và nhà vệ sinh sạch sẽ"
     ],
     "solo_tips": "Bắt buộc dừng vươn vai uống nước 15–20 phút giúp giữ tỉnh táo cho chặng tiếp theo.",
@@ -3368,11 +4009,56 @@
     "verified_source": "OpenStreetMap / Google Maps Reference"
   },
   {
+    "place_id": "EN-DINHQUAN",
+    "name": "Trạm Dừng Chân Phú Ngọc · Định Quán QL20",
+    "category": "EN_ROUTE_REST",
+    "area": "EN_ROUTE",
+    "address": "Quốc lộ 20, Thị trấn Định Quán, Đồng Nai",
+    "lat": 11.2022,
+    "lng": 107.358,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.4,
+    "price_min_vnd": 20000,
+    "price_max_vnd": 55000,
+    "interests": [
+      "coffee",
+      "food"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON"
+    ],
+    "visit_duration_minutes": 20,
+    "opening_hours": {
+      "open": "05:30",
+      "close": "22:00"
+    },
+    "social_highlights": [
+      "Trạm nghỉ mát rượi ngay thị trấn Định Quán, gần tiệm sửa xe và cây xăng",
+      "Tiện dừng cho người xuất phát từ Thủ Đức / Biên Hòa muốn giãn nhịp nghỉ đều tay"
+    ],
+    "solo_tips": "Tiện kiểm tra nhanh áp suất lốp và nước uống trước khi vào đoạn rừng Tân Phú – Madagui.",
+    "warnings": [
+      "Tuân thủ tốc độ 50km/h qua khu dân cư Thị trấn Định Quán"
+    ],
+    "image_url": "/api/v1/places/photos/cthao-langa.jpg",
+    "km_from_hcmc": 115,
+    "dist_to_center_km": null,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Th%E1%BB%8B+tr%E1%BA%A5n+%C4%90%E1%BB%8Bnh+Qu%C3%A1n%2C+Qu%E1%BB%91c+l%E1%BB%99+20%2C+%C4%90%E1%BB%93ng+Nai",
+    "website_url": null,
+    "fanpage_url": null,
+    "phone": null,
+    "verified_source": "OpenStreetMap / Google Maps Reference"
+  },
+  {
     "place_id": "EN-MADAGUI",
     "name": "Trạm dừng chân Madagui · Chân Đèo Bảo Lộc",
     "category": "EN_ROUTE_REST",
     "area": "EN_ROUTE",
-    "address": "Km 152 Quốc lộ 20, Thị trấn Madagui, Đạ Huoai, Lâm Đồng",
+    "address": "Km 152 Quốc lộ 20, Thị trấn Mađaguôi, Đạ Huoai, Lâm Đồng",
     "lat": 11.3914,
     "lng": 107.5621,
     "environment": "INDOOR",
@@ -3396,7 +4082,7 @@
       "close": "21:30"
     },
     "social_highlights": [
-      "Điểm tập kết ngay trước chân Đèo Bảo Lộc",
+      "Điểm tập kết ngay trước chân Đèo Bảo Lộc trên mặt tiền QL20",
       "Rất nhiều phượt thủ dừng kiểm tra phanh, mặc thêm áo khoác và áo mưa tại đây"
     ],
     "solo_tips": "Với tay lái mới: dừng 15 phút thả lỏng tay, kiểm tra lại thắng trước/sau trước khi leo 10km Đèo Bảo Lộc.",
@@ -3406,7 +4092,7 @@
     "image_url": "/api/v1/places/photos/en-madagui.jpg",
     "km_from_hcmc": 152,
     "dist_to_center_km": null,
-    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Khu+du+l%E1%BB%8Bch+R%E1%BB%ABng+Madagui%2C+%C4%90%E1%BA%A1+Huoai%2C+L%C3%A2m+%C4%90%E1%BB%93ng",
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=11.3914%2C107.5621",
     "website_url": null,
     "fanpage_url": null,
     "phone": null,
@@ -3459,7 +4145,7 @@
   {
     "place_id": "BAOLOC-294A",
     "name": "Nhà hàng & Trạm dừng Tâm Châu · Bảo Lộc",
-    "category": "EN_ROUTE_REST",
+    "category": "FOOD",
     "area": "EN_ROUTE",
     "address": "294A Trần Phú, Phường 1, TP. Bảo Lộc, Lâm Đồng",
     "lat": 11.5406,
@@ -3473,7 +4159,8 @@
     "price_max_vnd": 110000,
     "interests": [
       "food",
-      "coffee"
+      "coffee",
+      "corridor_stop"
     ],
     "best_time_of_day": [
       "MORNING",
@@ -3485,7 +4172,7 @@
       "close": "22:00"
     },
     "social_highlights": [
-      "Điểm nghỉ trưa chuẩn mực giữa chặng TP.HCM – Đà Lạt ngay sau khi vượt Đèo Bảo Lộc",
+      "Nhà hàng ăn trưa & điểm dừng nghỉ chuẩn mực giữa chặng TP.HCM – Đà Lạt ngay sau khi vượt Đèo Bảo Lộc",
       "Có cơm trưa nóng, trà Ô Long miễn phí, mái che siêu rộng trú mưa tốt"
     ],
     "solo_tips": "Nghỉ trưa tối thiểu 45–60 phút ở đây để hồi phục 100% thể lực cho 110km cao nguyên còn lại.",
@@ -3504,7 +4191,7 @@
   {
     "place_id": "EN-DILINH",
     "name": "99 Books & Café · Di Linh",
-    "category": "EN_ROUTE_REST",
+    "category": "COFFEE",
     "area": "EN_ROUTE",
     "address": "14 Hoàng Hoa Thám, Thị trấn Di Linh, Lâm Đồng",
     "lat": 11.5818,
@@ -3518,7 +4205,8 @@
     "price_max_vnd": 60000,
     "interests": [
       "coffee",
-      "chill"
+      "chill",
+      "corridor_stop"
     ],
     "best_time_of_day": [
       "MORNING",
@@ -3550,7 +4238,7 @@
   {
     "place_id": "CALI-417",
     "name": "Cali Center Cafe · 417 QL20 Đức Trọng",
-    "category": "EN_ROUTE_REST",
+    "category": "COFFEE",
     "area": "EN_ROUTE",
     "address": "417 Quốc lộ 20, Thị trấn Liên Nghĩa, Đức Trọng, Lâm Đồng",
     "lat": 11.7378,
@@ -3564,7 +4252,8 @@
     "price_max_vnd": 80000,
     "interests": [
       "coffee",
-      "food"
+      "food",
+      "corridor_stop"
     ],
     "best_time_of_day": [
       "MORNING",
@@ -3577,7 +4266,7 @@
       "close": "21:30"
     },
     "social_highlights": [
-      "Trạm nghỉ cuối cùng trước khi vào Đèo Prenn hoặc Đèo Mimosa lên Đà Lạt",
+      "Quán cafe & trạm nghỉ cuối cùng trước khi vào Đèo Prenn hoặc Đèo Mimosa lên Đà Lạt",
       "Rất tiện mặc thêm áo ấm vì từ đây lên Đà Lạt nhiệt độ giảm nhanh 6–8°C"
     ],
     "solo_tips": "Chặng cuối chỉ còn ~30km; nếu trời đã quá 17:30 và mưa lớn, cân nhắc nghỉ lại khu vực Liên Nghĩa thay vì leo đèo tối.",
@@ -3628,7 +4317,7 @@
     "warnings": [
       "Giờ sáng xe tải và container đông ở vòng xoay Dầu Giây"
     ],
-    "image_url": "/api/v1/places/photos/ut-fuel-01.jpg",
+    "image_url": "/api/v1/places/photos/ut-fuel-07.jpg",
     "km_from_hcmc": 70,
     "dist_to_center_km": null,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=C%E1%BB%ADa+h%C3%A0ng+X%C4%83ng+d%E1%BA%A7u+Petrolimex+D%E1%BA%A7u+Gi%C3%A2y%2C+Ng%C3%A3+t%C6%B0+D%E1%BA%A7u+Gi%C3%A2y%2C+QL20%2C+Th%E1%BB%91ng+Nh%E1%BA%A5t%2C+%C4%90%E1%BB%93ng+Nai",
@@ -3802,7 +4491,7 @@
     "warnings": [
       "Chú ý sang đường an toàn trên QL20"
     ],
-    "image_url": "/api/v1/places/photos/ut-fuel-05.jpg",
+    "image_url": "/api/v1/places/photos/ut-fuel-03.jpg",
     "km_from_hcmc": 226,
     "dist_to_center_km": null,
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Petrolimex+Di+Linh%2C+780+H%C3%B9ng+V%C6%B0%C6%A1ng%2C+Th%E1%BB%8B+tr%E1%BA%A5n+Di+Linh%2C+L%C3%A2m+%C4%90%E1%BB%93ng",
@@ -3940,6 +4629,282 @@
     "website_url": null,
     "fanpage_url": null,
     "phone": null,
+    "verified_source": "OpenStreetMap / Google Maps Reference"
+  },
+  {
+    "place_id": "UT-MED-01",
+    "name": "Bệnh viện Đa khoa Tỉnh Lâm Đồng (Cấp cứu 24/7)",
+    "category": "UTILITY",
+    "area": "DALAT_CENTER",
+    "address": "01 Phạm Ngọc Thạch, Phường 6, TP. Đà Lạt",
+    "lat": 11.9482,
+    "lng": 108.4316,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.4,
+    "price_min_vnd": 0,
+    "price_max_vnd": 500000,
+    "interests": [
+      "rescue",
+      "medical",
+      "emergency"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 45,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Bệnh viện tuyến tỉnh lớn nhất Đà Lạt, có khoa Cấp cứu & Chấn thương chỉnh hình trực 24/7"
+    ],
+    "solo_tips": "Nếu chấn thương nặng hoặc không thể tự lái xe, hãy gọi ngay 115 để xe cấp cứu đến hỗ trợ.",
+    "warnings": [
+      "Mang theo CCCD / BHYT nếu có; luôn ưu tiên gọi 115 khi nguy cấp"
+    ],
+    "image_url": "/api/v1/places/photos/ut-med-01.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 0.9,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=B%E1%BB%87nh+vi%E1%BB%87n+%C4%90a+khoa+T%E1%BB%89nh+L%C3%A2m+%C4%90%E1%BB%93ng%2C+01+Ph%E1%BA%A1m+Ng%E1%BB%8Dc+Th%E1%BA%A1ch%2C+%C4%90%C3%A0+L%E1%BA%A1t",
+    "website_url": null,
+    "fanpage_url": null,
+    "phone": "0263 3821 369",
+    "verified_source": "OpenStreetMap / Google Maps Reference"
+  },
+  {
+    "place_id": "UT-MED-02",
+    "name": "Bệnh viện Hoàn Mỹ Đà Lạt (Cấp cứu 24/7)",
+    "category": "UTILITY",
+    "area": "DALAT_SUBURB",
+    "address": "Đồi Long Thọ, Đường Mimosa, Phường 10, TP. Đà Lạt",
+    "lat": 11.9265,
+    "lng": 108.459,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.5,
+    "price_min_vnd": 0,
+    "price_max_vnd": 800000,
+    "interests": [
+      "rescue",
+      "medical",
+      "emergency"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 45,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Bệnh viện tư nhân tiêu chuẩn cao nằm ngay đầu đường Mimosa, tiếp nhận cấp cứu 24/7"
+    ],
+    "solo_tips": "Rất tiện tiếp cận nếu gặp sự cố sức khỏe gần khu Đèo Prenn / Mimosa / Phường 10.",
+    "warnings": [
+      "Gọi cấp cứu 115 hoặc hotline bệnh viện 0263 3577 633 nếu không tự di chuyển được"
+    ],
+    "image_url": "/api/v1/places/photos/ut-med-01.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 3.0,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=B%E1%BB%87nh+vi%E1%BB%87n+Ho%C3%A0n+M%E1%BB%B9+%C4%90%C3%A0+L%E1%BA%A1t%2C+%C4%90%E1%BB%93i+Long+Th%E1%BB%8D%2C+Ph%C6%B0%E1%BB%9Dng+10%2C+%C4%90%C3%A0+L%E1%BA%A1t",
+    "website_url": null,
+    "fanpage_url": null,
+    "phone": "0263 3577 633",
+    "verified_source": "OpenStreetMap / Google Maps Reference"
+  },
+  {
+    "place_id": "UT-MED-03",
+    "name": "Bệnh viện II Lâm Đồng · Bảo Lộc (Cấp cứu 24/7)",
+    "category": "UTILITY",
+    "area": "EN_ROUTE",
+    "address": "263 Trần Quốc Toản, Phường B'Lao, TP. Bảo Lộc, Lâm Đồng",
+    "lat": 11.5535,
+    "lng": 107.8012,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.3,
+    "price_min_vnd": 0,
+    "price_max_vnd": 500000,
+    "interests": [
+      "rescue",
+      "medical",
+      "emergency"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 45,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Bệnh viện đa khoa lớn nhất khu vực Bảo Lộc ngay sau khi vượt Đèo Bảo Lộc, trực cấp cứu 24/7"
+    ],
+    "solo_tips": "Điểm hỗ trợ y tế chính cho khu vực Đèo Bảo Lộc – Bảo Lộc – Di Linh.",
+    "warnings": [
+      "Gọi ngay 115 nếu bị thương nặng trên đèo"
+    ],
+    "image_url": "/api/v1/places/photos/ut-med-01.jpg",
+    "km_from_hcmc": 188,
+    "dist_to_center_km": null,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=B%E1%BB%87nh+vi%E1%BB%87n+II+L%C3%A2m+%C4%90%E1%BB%93ng%2C+263+Tr%E1%BA%A7n+Qu%E1%BB%91c+To%E1%BA%A3n%2C+B%E1%BA%A3o+L%E1%BB%99c%2C+L%C3%A2m+%C4%90%E1%BB%93ng",
+    "website_url": null,
+    "fanpage_url": null,
+    "phone": "0263 3864 252",
+    "verified_source": "OpenStreetMap / Google Maps Reference"
+  },
+  {
+    "place_id": "UT-MED-04",
+    "name": "Trung tâm Y tế Huyện Đức Trọng (Cấp cứu QL20)",
+    "category": "UTILITY",
+    "area": "EN_ROUTE",
+    "address": "02 Lê Hồng Phong, Thị trấn Liên Nghĩa, Đức Trọng, Lâm Đồng",
+    "lat": 11.7346,
+    "lng": 108.3702,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.2,
+    "price_min_vnd": 0,
+    "price_max_vnd": 400000,
+    "interests": [
+      "rescue",
+      "medical",
+      "emergency"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 45,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Cơ sở y tế cấp cứu gần chân Đèo Prenn và Đèo Mimosa ngay trục QL20"
+    ],
+    "solo_tips": "Tiếp nhận sơ cứu chấn thương và xử lý y tế khẩn cấp đoạn Di Linh – Đức Trọng.",
+    "warnings": [
+      "Gọi 115 ngay nếu chấn thương ảnh hưởng khả năng lái xe"
+    ],
+    "image_url": "/api/v1/places/photos/ut-med-01.jpg",
+    "km_from_hcmc": 272,
+    "dist_to_center_km": null,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Trung+t%C3%A2m+Y+t%E1%BA%BF+Huy%E1%BB%87n+%C4%90%E1%BB%A9c+Tr%E1%BB%8Dng%2C+Li%C3%AAn+Ngh%C4%A9a%2C+L%C3%A2m+%C4%90%E1%BB%93ng",
+    "website_url": null,
+    "fanpage_url": null,
+    "phone": "0263 3843 115",
+    "verified_source": "OpenStreetMap / Google Maps Reference"
+  },
+  {
+    "place_id": "UT-MED-05",
+    "name": "Trung tâm Y tế Huyện Đạ Huoai · Chân Đèo Bảo Lộc",
+    "category": "UTILITY",
+    "area": "EN_ROUTE",
+    "address": "Thị trấn Mađaguôi, Huyện Đạ Huoai, Lâm Đồng",
+    "lat": 11.3992,
+    "lng": 107.5698,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.2,
+    "price_min_vnd": 0,
+    "price_max_vnd": 400000,
+    "interests": [
+      "rescue",
+      "medical",
+      "emergency"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 45,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Cơ sở y tế gần nhất khu vực Madagui – Chân Đèo Bảo Lộc trực cấp cứu 24/7"
+    ],
+    "solo_tips": "Hỗ trợ sơ cứu khẩn cấp khu vực chân Đèo Bảo Lộc trước khi chuyển tuyến nếu cần.",
+    "warnings": [
+      "Gọi 115 khi cần xe cứu thương hỗ trợ trên đèo"
+    ],
+    "image_url": "/api/v1/places/photos/ut-med-01.jpg",
+    "km_from_hcmc": 153,
+    "dist_to_center_km": null,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Trung+t%C3%A2m+Y+t%E1%BA%BF+Huy%E1%BB%87n+%C4%90%E1%BA%A1+Huoai%2C+Ma%C4%91agu%C3%B4i%2C+L%C3%A2m+%C4%90%E1%BB%93ng",
+    "website_url": null,
+    "fanpage_url": null,
+    "phone": "0263 3874 115",
+    "verified_source": "OpenStreetMap / Google Maps Reference"
+  },
+  {
+    "place_id": "UT-MED-06",
+    "name": "Bệnh viện Đa khoa Khu vực Định Quán (QL20)",
+    "category": "UTILITY",
+    "area": "EN_ROUTE",
+    "address": "Km 48 Quốc lộ 20, Thị trấn Định Quán, Đồng Nai",
+    "lat": 11.1984,
+    "lng": 107.3515,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.3,
+    "price_min_vnd": 0,
+    "price_max_vnd": 400000,
+    "interests": [
+      "rescue",
+      "medical",
+      "emergency"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 45,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Bệnh viện đa khoa khu vực ngay mặt tiền QL20, trực cấp cứu 24/7 cho chặng Đồng Nai"
+    ],
+    "solo_tips": "Điểm y tế trọng yếu trên đoạn Dầu Giây – La Ngà – Định Quán – Tân Phú.",
+    "warnings": [
+      "Gọi 115 ngay khi tai nạn hoặc vết thương nặng"
+    ],
+    "image_url": "/api/v1/places/photos/ut-med-01.jpg",
+    "km_from_hcmc": 114,
+    "dist_to_center_km": null,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=B%E1%BB%87nh+vi%E1%BB%87n+%C4%90a+khoa+Khu+v%E1%BB%B1c+%C4%90%E1%BB%8Bnh+Qu%C3%A1n%2C+Qu%E1%BB%91c+l%E1%BB%99+20%2C+%C4%90%E1%BB%93ng+Nai",
+    "website_url": null,
+    "fanpage_url": null,
+    "phone": "0251 3851 115",
     "verified_source": "OpenStreetMap / Google Maps Reference"
   }
 ]

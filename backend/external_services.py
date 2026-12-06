@@ -251,11 +251,11 @@ def fetch_osrm_route(
 
     coords_param = ";".join(f"{lng:.5f},{lat:.5f}" for lat, lng in waypoints)
     try:
-        with httpx.Client(timeout=4.5) as client:
+        with httpx.Client(timeout=6.0) as client:
             resp = client.get(
                 f"https://router.project-osrm.org/route/v1/driving/{coords_param}",
                 params={
-                    "overview": "simplified",
+                    "overview": "full",
                     "geometries": "geojson",
                     "alternatives": "true" if alternatives else "false",
                 },
@@ -341,15 +341,36 @@ def _format_gmaps_stop(stop: tuple[float, float] | dict[str, Any]) -> str:
     return f"{float(stop[0]):.5f},{float(stop[1]):.5f}"
 
 
-def build_google_maps_dir_url(points: list[tuple[float, float]] | list[dict[str, Any]]) -> str:
-    """Build an official Google Maps turn-by-turn motorbike directions URL.
+def _extract_lat_lng(pt: tuple[float, float] | dict[str, Any]) -> tuple[float, float]:
+    if isinstance(pt, dict):
+        return float(pt["lat"]), float(pt["lng"])
+    return float(pt[0]), float(pt[1])
 
-    Accepts either raw (lat, lng) tuples or rich stop dicts with name/address/coords.
-    Deduplicates adjacent identical stops and preserves up to 9 intermediate waypoints.
+
+def _total_span_km(points: list[tuple[float, float]] | list[dict[str, Any]]) -> float:
+    if len(points) < 2:
+        return 0.0
+    total = 0.0
+    for a, b in zip(points, points[1:]):
+        la, lga = _extract_lat_lng(a)
+        lb, lgb = _extract_lat_lng(b)
+        total += ustore.haversine_km(la, lga, lb, lgb)
+    return total
+
+
+def build_google_maps_dir_url(points: list[tuple[float, float]] | list[dict[str, Any]]) -> str:
+    """Build a reliable official Google Maps directions URL.
+
+    Google Maps rejects `travelmode=two-wheeler` on long inter-provincial multi-waypoint routes
+    across TP.HCM -> Dong Nai -> Lam Dong ("ngoài phạm vi chỉ đường xe mô tô hai bánh").
+    Therefore:
+      - Local Da Lat routes (<= 70 km span): use `travelmode=two-wheeler`.
+      - Long inter-province corridor routes (> 70 km span): use `travelmode=driving` anchored on QL20 stops.
     """
     if not points:
         return "https://www.google.com/maps"
 
+    span_km = _total_span_km(points)
     formatted: list[str] = []
     for pt in points:
         token = _format_gmaps_stop(pt)
@@ -363,18 +384,36 @@ def build_google_maps_dir_url(points: list[tuple[float, float]] | list[dict[str,
     destination = formatted[-1]
     mids = formatted[1:-1]
     if len(mids) > 9:
-        # Evenly sample 9 intermediate stops so the full geographic arc stays synced
         step = (len(mids) - 1) / 8.0
         mids = [mids[round(i * step)] for i in range(9)]
 
+    travel_mode = "driving" if span_km > 70.0 else "two-wheeler"
     url = (
         f"https://www.google.com/maps/dir/?api=1"
-        f"&origin={origin}&destination={destination}&travelmode=two-wheeler"
+        f"&origin={origin}&destination={destination}&travelmode={travel_mode}"
     )
     if mids:
         wp_str = "|".join(mids)
         url += f"&waypoints={wp_str}"
     return url
+
+
+def build_google_maps_single_leg_url(
+    origin_lat: float,
+    origin_lng: float,
+    dest_stop: tuple[float, float] | dict[str, Any],
+) -> str:
+    """Build a 2-point turn-by-turn Google Maps navigation link from rider's current position to one stop."""
+    d_lat, d_lng = _extract_lat_lng(dest_stop)
+    leg_km = ustore.haversine_km(origin_lat, origin_lng, d_lat, d_lng)
+    travel_mode = "driving" if leg_km > 45.0 else "two-wheeler"
+    origin_str = f"{origin_lat:.5f},{origin_lng:.5f}"
+    dest_str = _format_gmaps_stop(dest_stop)
+    return (
+        f"https://www.google.com/maps/dir/?api=1"
+        f"&origin={origin_str}&destination={dest_str}"
+        f"&travelmode={travel_mode}&dir_action=navigate"
+    )
 
 
 def _local_geocode_fallback(query: str, area_hint: str) -> list[dict[str, Any]]:

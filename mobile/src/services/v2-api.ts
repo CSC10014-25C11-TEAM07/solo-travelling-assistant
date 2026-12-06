@@ -138,10 +138,37 @@ export type CustomStayInput = {
 };
 
 export type RichCard =
-  | { type: 'PROFILE_MEMORY'; title: string; summary: string; profile: RiderProfile }
+  | { type: 'PROFILE_MEMORY'; title: string; summary: string; profile?: RiderProfile; tags?: string[] }
   | { type: 'PLACE_LIST'; title: string; places: Partial<RichPlace>[] }
-  | { type: 'PLAN_ACTION'; title: string; subtitle: string; cta_label: string }
-  | { type: 'ADAPT_ACTION'; title: string; subtitle: string; cta_label: string };
+  | { type: 'PLAN_ACTION' | 'PLAN_SHORTCUT'; title: string; subtitle: string; cta_label?: string }
+  | {
+      type: 'ADAPT_ACTION' | 'ADAPT_SHORTCUT';
+      title: string;
+      subtitle: string;
+      cta_label?: string;
+      scenario?: QuickAdaptScenario;
+      day_number?: number;
+      user_note?: string;
+    }
+  | {
+      type: 'SOS_EMERGENCY';
+      title: string;
+      hotlines: { label: string; phone: string }[];
+      emergency_contact?: { name: string; phone: string } | null;
+      rider_position?: { lat: number; lng: number; source?: string };
+    }
+  | {
+      type: 'EXPENSE_LOGGED';
+      title: string;
+      entry: { entry_id: string; place_name: string; actual_cost_vnd: number; expense_category?: ExpenseCategory };
+      total_spent_vnd: number;
+      budget_vnd?: number | null;
+    }
+  | {
+      type: 'CITATIONS';
+      title: string;
+      items: { doc_id: string; source: string; title: string }[];
+    };
 
 export type ChatMessage = {
   message_id: string;
@@ -257,7 +284,15 @@ export type EnrichedTrip = {
   }[];
 };
 
-export type QuickAdaptScenario = 'RAIN' | 'FATIGUE' | 'TRAFFIC_INCIDENT' | 'VEHICLE_FUEL' | 'CUSTOM_AI';
+export type ExpenseCategory = 'FUEL' | 'STAY' | 'FOOD' | 'COFFEE_TICKET' | 'REPAIR_OTHER' | 'OTHER';
+
+export type QuickAdaptScenario =
+  | 'RAIN'
+  | 'FATIGUE'
+  | 'TRAFFIC_INCIDENT'
+  | 'VEHICLE_FUEL'
+  | 'MEDICAL_SOS'
+  | 'CUSTOM_AI';
 
 export type QuickAdaptOption = {
   option_id: string;
@@ -305,6 +340,7 @@ export type MapMarker = {
   status: string;
   time: string;
   solo_tips?: string;
+  google_maps_nav_url?: string;
 };
 
 export type MapData = {
@@ -314,6 +350,8 @@ export type MapData = {
   theme: string;
   origin?: HcmcOrigin | null;
   google_maps_dir_url?: string;
+  next_stop_maps_url?: string;
+  motorbike_route_notice?: string;
   markers: MapMarker[];
   route: {
     source: string;
@@ -322,7 +360,7 @@ export type MapData = {
     duration_minutes: number;
     alternatives: { coordinates: [number, number][]; distance_km: number; duration_minutes: number }[];
   };
-  rider_position: { lat: number; lng: number };
+  rider_position: { lat: number; lng: number; source?: string };
   tracking: TrackingState;
   next_stop: {
     activity_id: string;
@@ -333,6 +371,9 @@ export type MapData = {
     eta_minutes: number;
     auto_checkin_ready: boolean;
     place_id: string;
+    lat?: number;
+    lng?: number;
+    google_maps_nav_url?: string;
   } | null;
   nearby_utilities: RichPlace[];
   weather: CorridorWeather;
@@ -351,7 +392,11 @@ export type TripRecap = {
   passes_conquered: string[];
   visited_places: string[];
   estimated_budget_vnd: number;
+  budget_cap_vnd?: number;
   actual_spent_vnd: number;
+  remaining_budget_vnd?: number;
+  budget_usage_pct?: number;
+  expense_by_category?: Record<string, number>;
   checklist_done: number;
   checklist_total: number;
   journal_entries: {
@@ -360,6 +405,7 @@ export type TripRecap = {
     note: string;
     mood: string;
     actual_cost_vnd: number;
+    expense_category?: ExpenseCategory;
     created_at: string;
   }[];
 };
@@ -412,13 +458,33 @@ export async function getChatHistory(): Promise<{ messages: ChatMessage[]; profi
   return request('/api/v1/ai/chat/history');
 }
 
-export async function sendChatMessage(message: string): Promise<{
+export async function sendChatMessage(
+  message: string,
+  coords?: { current_lat?: number | null; current_lng?: number | null }
+): Promise<{
   message: ChatMessage;
   profile: RiderProfile;
   profile_updated: boolean;
+  intent?: string;
+  grounding_status?: string;
+  citations?: { doc_id: string; source: string; title: string }[];
+  tool_calls?: string[];
   ai_mode: string;
+  model_used?: string;
 }> {
-  return request('/api/v1/ai/chat', { method: 'POST', body: JSON.stringify({ message }) }, true, 35000);
+  return request(
+    '/api/v1/ai/chat',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        message,
+        ...(coords?.current_lat != null ? { current_lat: coords.current_lat } : {}),
+        ...(coords?.current_lng != null ? { current_lng: coords.current_lng } : {}),
+      }),
+    },
+    true,
+    35000
+  );
 }
 
 export async function clearChatHistory(): Promise<void> {
@@ -645,20 +711,39 @@ export async function manageSafetyTimer(
   });
 }
 
+export async function checkinStop(
+  itineraryId: string,
+  activityId: string,
+  baseVersion: number
+): Promise<EnrichedTrip> {
+  return request(`/api/v2/tracking/${encodeURIComponent(itineraryId)}/checkin`, {
+    method: 'POST',
+    body: JSON.stringify({ activity_id: activityId, base_version: baseVersion }),
+  });
+}
+
 export async function addJournalEntry(
   itineraryId: string,
   payload: {
     activity_id?: string | null;
     place_name: string;
-    note: string;
+    note?: string;
     mood: 'AMAZING' | 'GREAT' | 'TIRED' | 'RAINY';
     actual_cost_vnd: number;
+    expense_category?: ExpenseCategory;
   }
 ) {
   return request(`/api/v2/tracking/${encodeURIComponent(itineraryId)}/journal`, {
     method: 'POST',
-    body: JSON.stringify(payload),
+    body: JSON.stringify({ note: '', expense_category: 'OTHER', ...payload }),
   });
+}
+
+export async function deleteJournalEntry(itineraryId: string, entryId: string): Promise<void> {
+  await request(
+    `/api/v2/tracking/${encodeURIComponent(itineraryId)}/journal/${encodeURIComponent(entryId)}`,
+    { method: 'DELETE' }
+  );
 }
 
 export async function getTripRecap(itineraryId: string): Promise<TripRecap> {

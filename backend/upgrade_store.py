@@ -15,6 +15,7 @@ import itinerary_store as store
 
 ROOT = Path(__file__).resolve().parent
 RICH_CATALOG_PATH = ROOT / "data" / "dalat_rich_catalog.json"
+KNOWLEDGE_BASE_PATH = ROOT / "data" / "dalat_knowledge_base.json"
 
 DEFAULT_RIDER_PROFILE: dict[str, Any] = {
     "display_name": "",
@@ -41,6 +42,121 @@ def initialize_upgrade_db() -> None:
         cols = {row["name"] for row in db.execute("PRAGMA table_info(itinerary_metadata)").fetchall()}
         if "extra_config_json" not in cols:
             db.execute("ALTER TABLE itinerary_metadata ADD COLUMN extra_config_json TEXT NOT NULL DEFAULT '{}'")
+        jcols = {row["name"] for row in db.execute("PRAGMA table_info(trip_journal_entries)").fetchall()}
+        if "expense_category" not in jcols:
+            db.execute("ALTER TABLE trip_journal_entries ADD COLUMN expense_category TEXT NOT NULL DEFAULT 'OTHER'")
+
+
+@lru_cache(maxsize=1)
+def load_knowledge_base() -> list[dict[str, Any]]:
+    if not KNOWLEDGE_BASE_PATH.is_file():
+        return []
+    return json.loads(KNOWLEDGE_BASE_PATH.read_text(encoding="utf-8-sig"))
+
+
+def infer_active_rider_position(
+    itinerary: dict[str, Any] | None,
+    tracking: dict[str, Any] | None,
+    catalog: dict[str, dict[str, Any]],
+    *,
+    metadata: dict[str, Any] | None = None,
+    day_number: int | None = None,
+    explicit_lat: float | None = None,
+    explicit_lng: float | None = None,
+) -> tuple[float, float, str]:
+    """Resolve the rider's most accurate active coordinates without falling back to stale HCMC GPS.
+
+    Returns (lat, lng, source_label).
+    """
+    dalat_center = (11.9422, 108.4369)
+    stay_pid = (metadata or {}).get("stay_place_id")
+    stay_place = catalog.get(stay_pid) if stay_pid else None
+    custom_stay = (metadata or {}).get("custom_stay")
+    if stay_place:
+        stay_coords = (float(stay_place["lat"]), float(stay_place["lng"]))
+    elif custom_stay and custom_stay.get("lat") is not None and custom_stay.get("lng") is not None:
+        stay_coords = (float(custom_stay["lat"]), float(custom_stay["lng"]))
+    else:
+        stay_coords = dalat_center
+
+    origin = (metadata or {}).get("origin") or {}
+    origin_coords = (
+        float(origin.get("lat") or 10.7800),
+        float(origin.get("lng") or 106.7000),
+    )
+
+    if tracking and tracking.get("simulation_enabled"):
+        return (float(tracking["current_lat"]), float(tracking["current_lng"]), "SIMULATION")
+
+    days = (itinerary or {}).get("days") or []
+    total_days = len(days)
+    target_day_num = day_number or (tracking.get("active_day_number") if tracking else 1) or 1
+    target_day = next((d for d in days if d["day_number"] == target_day_num), days[0] if days else None)
+
+    # Find latest DONE activity with known coordinates on target_day (or across itinerary)
+    last_done_coords: tuple[float, float] | None = None
+    last_done_name = ""
+    if target_day:
+        for act in target_day.get("activities", []):
+            if act.get("status") == "DONE" and act.get("place_id") and act["place_id"] in catalog:
+                pl = catalog[act["place_id"]]
+                last_done_coords = (float(pl["lat"]), float(pl["lng"]))
+                last_done_name = pl["name"]
+    if last_done_coords is None and days:
+        for d in days:
+            if d["day_number"] > target_day_num:
+                break
+            for act in d.get("activities", []):
+                if act.get("status") == "DONE" and act.get("place_id") and act["place_id"] in catalog:
+                    pl = catalog[act["place_id"]]
+                    last_done_coords = (float(pl["lat"]), float(pl["lng"]))
+                    last_done_name = pl["name"]
+
+    is_dalat_day = total_days >= 3 and 1 < target_day_num < total_days
+    is_day1_up = target_day_num == 1
+    is_return_down = total_days >= 2 and target_day_num == total_days
+
+    # Candidate GPS from caller or persisted tracking state
+    cand_lat = explicit_lat if explicit_lat is not None else (float(tracking["current_lat"]) if tracking and tracking.get("updated_at") else None)
+    cand_lng = explicit_lng if explicit_lng is not None else (float(tracking["current_lng"]) if tracking and tracking.get("updated_at") else None)
+
+    if is_dalat_day:
+        # On a Da Lat exploration day, if GPS is remotely stuck > 35km away (e.g. tester in HCMC), anchor to last DONE stop or Stay!
+        if cand_lat is not None and cand_lng is not None and haversine_km(cand_lat, cand_lng, dalat_center[0], dalat_center[1]) <= 35.0:
+            return (cand_lat, cand_lng, "LIVE_GPS_DALAT")
+        if last_done_coords is not None and haversine_km(last_done_coords[0], last_done_coords[1], dalat_center[0], dalat_center[1]) <= 35.0:
+            return (last_done_coords[0], last_done_coords[1], f"LAST_CHECKIN:{last_done_name}")
+        return (stay_coords[0], stay_coords[1], "STAY_ANCHOR")
+
+    if is_day1_up:
+        # Heading UP toward Da Lat: if last DONE stop is meaningfully closer to Da Lat than stale GPS, trust last DONE stop!
+        if last_done_coords is not None:
+            done_dist_dl = haversine_km(last_done_coords[0], last_done_coords[1], dalat_center[0], dalat_center[1])
+            if cand_lat is not None and cand_lng is not None:
+                cand_dist_dl = haversine_km(cand_lat, cand_lng, dalat_center[0], dalat_center[1])
+                if cand_dist_dl <= done_dist_dl + 15.0:
+                    return (cand_lat, cand_lng, "LIVE_GPS_CORRIDOR")
+            return (last_done_coords[0], last_done_coords[1], f"LAST_CHECKIN:{last_done_name}")
+        if cand_lat is not None and cand_lng is not None:
+            return (cand_lat, cand_lng, "LIVE_GPS_CORRIDOR")
+        return (origin_coords[0], origin_coords[1], "ORIGIN_ANCHOR")
+
+    if is_return_down:
+        # Heading DOWN toward HCMC: if last DONE stop is closer to HCMC than stale GPS, trust last DONE stop!
+        if last_done_coords is not None:
+            done_dist_hcmc = haversine_km(last_done_coords[0], last_done_coords[1], origin_coords[0], origin_coords[1])
+            if cand_lat is not None and cand_lng is not None:
+                cand_dist_hcmc = haversine_km(cand_lat, cand_lng, origin_coords[0], origin_coords[1])
+                if cand_dist_hcmc <= done_dist_hcmc + 15.0:
+                    return (cand_lat, cand_lng, "LIVE_GPS_RETURN")
+            return (last_done_coords[0], last_done_coords[1], f"LAST_CHECKIN:{last_done_name}")
+        if cand_lat is not None and cand_lng is not None:
+            return (cand_lat, cand_lng, "LIVE_GPS_RETURN")
+        return (stay_coords[0], stay_coords[1], "STAY_ANCHOR")
+
+    if cand_lat is not None and cand_lng is not None:
+        return (cand_lat, cand_lng, "LIVE_GPS")
+    return (dalat_center[0], dalat_center[1], "DALAT_DEFAULT")
 
 
 @lru_cache(maxsize=1)
@@ -658,17 +774,21 @@ def add_journal_entry(
     place_name: str = "",
     mood: str = "GREAT",
     actual_cost_vnd: int = 0,
+    expense_category: str = "OTHER",
 ) -> dict[str, Any]:
     entry_id = str(uuid4())
     now = store.utc_now()
+    cat = (expense_category or "OTHER").upper()
+    if cat not in ("FUEL", "STAY", "FOOD", "COFFEE_TICKET", "REPAIR_OTHER", "OTHER"):
+        cat = "OTHER"
     with store.connect() as db, db:
         db.execute(
             """
             INSERT INTO trip_journal_entries (
-                entry_id, itinerary_id, activity_id, place_name, note, mood, actual_cost_vnd, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                entry_id, itinerary_id, activity_id, place_name, note, mood, actual_cost_vnd, expense_category, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (entry_id, itinerary_id, activity_id, place_name, note, mood, max(0, int(actual_cost_vnd)), now),
+            (entry_id, itinerary_id, activity_id, place_name, note, mood, max(0, int(actual_cost_vnd)), cat, now),
         )
     return {
         "entry_id": entry_id,
@@ -678,6 +798,7 @@ def add_journal_entry(
         "note": note,
         "mood": mood,
         "actual_cost_vnd": max(0, int(actual_cost_vnd)),
+        "expense_category": cat,
         "created_at": now,
     }
 
@@ -688,4 +809,20 @@ def list_journal_entries(itinerary_id: str) -> list[dict[str, Any]]:
             "SELECT * FROM trip_journal_entries WHERE itinerary_id = ? ORDER BY created_at DESC",
             (itinerary_id,),
         ).fetchall()
-    return [dict(r) for r in rows]
+    out = []
+    for r in rows:
+        item = dict(r)
+        item.setdefault("expense_category", "OTHER")
+        if not item.get("expense_category"):
+            item["expense_category"] = "OTHER"
+        out.append(item)
+    return out
+
+
+def delete_journal_entry(itinerary_id: str, entry_id: str) -> bool:
+    with store.connect() as db, db:
+        cur = db.execute(
+            "DELETE FROM trip_journal_entries WHERE itinerary_id = ? AND entry_id = ?",
+            (itinerary_id, entry_id),
+        )
+        return cur.rowcount > 0

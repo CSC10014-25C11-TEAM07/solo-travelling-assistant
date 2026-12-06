@@ -121,11 +121,11 @@ export const primitives = {
   abyss700: '#254846',
 } as const;
 
-/** Triple-Voice Editorial Typography Tokens (Vietnamese-safe) */
+/** Clean Vietnamese-Native Typography Tokens (BeVietnamPro UI + JetBrainsMono Telemetry) */
 export const fonts = {
-  serif: 'PlayfairDisplay_600SemiBold',
-  serifBold: 'PlayfairDisplay_700Bold',
-  serifItalic: 'PlayfairDisplay_600SemiBold_Italic',
+  serif: 'BeVietnamPro_600SemiBold',
+  serifBold: 'BeVietnamPro_700Bold',
+  serifItalic: 'BeVietnamPro_500Medium',
   sans: 'BeVietnamPro_400Regular',
   sansMedium: 'BeVietnamPro_500Medium',
   sansSemiBold: 'BeVietnamPro_600SemiBold',
