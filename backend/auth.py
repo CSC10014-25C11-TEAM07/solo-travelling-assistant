@@ -1,4 +1,5 @@
 ﻿import re
+import os
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -17,7 +18,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, StrictStr
 
 router = APIRouter(prefix="/api/v1/auth", tags=["Tài khoản"])
-DB_PATH = Path(__file__).with_name("app.sqlite3")
+DB_PATH = Path(os.environ.get("STA_DATABASE_PATH") or Path(__file__).with_name("app.sqlite3"))
 USERNAME_PATTERN = re.compile(r"[a-z0-9_]{3,30}")
 password_hasher = PasswordHasher(
     time_cost=2, memory_cost=19456, parallelism=1, type=Type.ID
@@ -56,7 +57,7 @@ def error(status, code, message, field=None):
 def invalid(field=None):
     messages = {
         "username": "Tên đăng nhập cần 3–30 ký tự, gồm chữ a–z, số hoặc dấu gạch dưới.",
-        "password": "Mật khẩu cần từ 15 đến 128 ký tự.",
+        "password": "Mật khẩu cần từ 6 đến 128 ký tự.",
     }
     return error(422, "VALIDATION_ERROR", messages.get(field, "Dữ liệu gửi lên không hợp lệ."), field)
 
@@ -75,7 +76,7 @@ def register(payload: RegisterInput):
         return invalid("username")
 
     password = payload.password
-    if not 15 <= len(password) <= 128:
+    if not 6 <= len(password) <= 128:
         return invalid("password")
 
     try:
@@ -120,7 +121,7 @@ def login(payload: RegisterInput):
     username = payload.username.strip().lower()
     invalid_credentials = "Tên đăng nhập hoặc mật khẩu không đúng."
 
-    if not USERNAME_PATTERN.fullmatch(username) or not 15 <= len(payload.password) <= 128:
+    if not USERNAME_PATTERN.fullmatch(username) or not 6 <= len(payload.password) <= 128:
         return error(401, "INVALID_CREDENTIALS", invalid_credentials)
 
     try:
@@ -208,3 +209,48 @@ def me(credentials=Depends(bearer)):
 @router.post("/logout")
 def logout(credentials=Depends(bearer)):
     return session_response(credentials, revoke=True)
+
+
+@router.post("/demo-login")
+def demo_login():
+    """One-tap demo account creation/sign-in for quick presentation & testing."""
+    username = "demo_rider"
+    try:
+        with closing(connect()) as db, db:
+            row = db.execute(
+                "SELECT user_id, username FROM users WHERE username = ?",
+                (username,),
+            ).fetchone()
+            if row is None:
+                user_id = str(uuid4())
+                password_hash = password_hasher.hash(b"demo-rider-dalat-2026")
+                db.execute(
+                    "INSERT INTO users (user_id, username, password_hash) VALUES (?, ?, ?)",
+                    (user_id, username, password_hash),
+                )
+            else:
+                user_id, username = row
+
+            token = token_urlsafe(32)
+            created_at = datetime.now(timezone.utc)
+            expires_at = created_at + timedelta(days=7)
+            db.execute(
+                """
+                INSERT INTO sessions (token_hash, user_id, created_at, expires_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (
+                    sha256(token.encode("ascii")).hexdigest(),
+                    user_id,
+                    created_at.isoformat(),
+                    expires_at.isoformat(),
+                ),
+            )
+    except (HashingError, sqlite3.Error):
+        return error(500, "SERVER_ERROR", "Không thể khởi tạo phiên dùng thử.")
+
+    return {
+        "access_token": token,
+        "user": {"user_id": user_id, "username": username},
+    }
+

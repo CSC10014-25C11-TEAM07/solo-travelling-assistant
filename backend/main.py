@@ -5,15 +5,22 @@ from fastapi.middleware.cors import CORSMiddleware
 from pathlib import Path
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 import auth
 import itinerary_store as store
+import upgrade_store as ustore
 from itinerary_api import APIError, mock_plan, router as itinerary_router
 from places_api import router as places_router
 from adapt_api import router as adapt_router
+from profile_api import router as profile_router
+from ai_assistant_api import router as ai_router
+from plan_v2 import router as plan_v2_router
+from adapt_v2 import router as adapt_v2_router
+from tracking_api import router as tracking_router
 
 
 @asynccontextmanager
@@ -23,6 +30,7 @@ async def lifespan(app):
     store.initialize()
     from adapt_store import initialize
     initialize()
+    ustore.initialize_upgrade_db()
     yield
 
 
@@ -30,7 +38,7 @@ def create_app(plan_provider=mock_plan, option_validator=None, *, catalog_provid
     app = FastAPI(title="Solo Travelling Assistant", lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware,
-        allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
+        allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1|192\.168(?:\.\d{1,3}){2})(:\d+)?$",
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
@@ -43,6 +51,11 @@ def create_app(plan_provider=mock_plan, option_validator=None, *, catalog_provid
     app.include_router(places_router)
     app.include_router(itinerary_router)
     app.include_router(adapt_router)
+    app.include_router(profile_router)
+    app.include_router(ai_router)
+    app.include_router(plan_v2_router)
+    app.include_router(adapt_v2_router)
+    app.include_router(tracking_router)
 
     @app.exception_handler(APIError)
     async def api_error(request: Request, error: APIError):
@@ -61,13 +74,43 @@ def create_app(plan_provider=mock_plan, option_validator=None, *, catalog_provid
         )
 
     @app.get("/health")
-    def health():
+    def health(response: Response):
+        release = os.environ.get("STA_RELEASE_SHA")
+        if release:
+            response.headers["X-STA-Release"] = release
+            response.headers["Cache-Control"] = "no-store"
         return {"status": "ok"}
 
     return app
 
 
 def configured_app():
+    if os.environ.get("ADAPT_MODE") == "VERIFIED":
+        from adapt_f05.catalog import Catalog
+        from f05_provider import make_catalog_provider, make_option_validator
+        from plan_f02 import PlanProvider
+
+        from place_catalog import PlaceCatalog
+        from places_api import get_catalog
+        from android_demo import router as demo_router
+        data = Path(__file__).with_name("data") / "android"
+        routes = json.loads((data / "routes.json").read_text(encoding="utf-8-sig"))
+        templates = {len(route["days"]): route for route in routes}
+        if len(routes) != 2 or set(templates) != {3, 4}:
+            raise ValueError("Cần một tuyến nguồn 3 ngày và một tuyến nguồn 4 ngày.")
+        catalog = Catalog.load(data, [], mode="VERIFIED")
+        provider = make_catalog_provider(data, templates, mode="VERIFIED")
+        app = create_app(
+            plan_provider=PlanProvider(catalog, templates),
+            catalog_provider=provider,
+            option_validator=make_option_validator(provider),
+            gemini_adapt=True,
+        )
+        recommendations = PlaceCatalog.load(data)
+        app.dependency_overrides[get_catalog] = lambda: recommendations
+        app.state.release_catalog = recommendations
+        app.include_router(demo_router)
+        return app
     if os.environ.get("ADAPT_MODE") != "MOCK":
         return create_app()
 

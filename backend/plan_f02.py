@@ -4,7 +4,7 @@ from copy import deepcopy
 from datetime import timedelta
 from itertools import islice, permutations, product
 
-from adapt_f05.catalog import clock, minutes
+from adapt_f05.catalog import checked_buffer, clock, minutes
 from adapt_f05.models import AdaptError
 from adapt_f05.ranking import GeminiRanker, RankingError, checked_ranking
 from itinerary_api import APIError
@@ -39,20 +39,24 @@ class PlanProvider:
             raise AdaptError("DATA_INCOMPLETE", f"Tuyến {route.get('route_id')} là {route['data_status']}, cần {self.catalog.mode}.")
         if route["days"][0]["start_place_id"] != route["days"][-1]["end_place_id"]:
             raise AdaptError("DATA_INCOMPLETE", "Tuyến đi/về phải kết thúc tại điểm xuất phát.")
+        checked_buffer(route.get("buffer_minutes", 0))
 
         alternatives = []
-        diagnostics = []
         for number, config in enumerate(route["days"]):
+            diagnostics = []
             variants = []
-            for stops in self._variants(config["stops"]):
-                try:
-                    variants.append(self._schedule(request, config, stops, number))
-                except AdaptError as error:
-                    diagnostics.append(error)
+            for sequence in [config["stops"], *config.get("alternative_stops", [])]:
+                for stops in self._variants(sequence):
+                    try:
+                        variants.append(self._schedule(request, config, stops, number))
+                    except AdaptError as error:
+                        diagnostics.append(error)
             if not variants:
                 error = next((e for e in diagnostics if e.code == "DATA_INCOMPLETE"), None)
                 if error:
                     raise error
+                if diagnostics:
+                    raise diagnostics[0]
                 raise AdaptError("NO_FEASIBLE_ITINERARY", f"Ngày {number + 1} không có lịch hợp lệ trong phạm vi tìm kiếm.")
             alternatives.append(variants)
 
@@ -64,7 +68,10 @@ class PlanProvider:
             "candidates": [],
         }
         for index, plan in enumerate(plans):
-            visits = [a["name"] for day in plan for a in day["activities"] if a["type"] == "VISIT"]
+            visits = [
+                f"{a['name']} ({', '.join(self.catalog.place(a['place_id']).get('interests', []))})"
+                for day in plan for a in day["activities"] if a["type"] == "VISIT"
+            ]
             context["candidates"].append({
                 "candidate_id": str(index),
                 "facts": {"VALID": "Địa điểm theo thứ tự: " + ", ".join(visits),
@@ -105,9 +112,14 @@ class PlanProvider:
         start = minutes(config["start_time"])
         cursor = max(start, minutes(request.departure_time)) if number == 0 else start
         deadline = minutes(config["end_deadline"])
+        enforce_deadline = config.get("enforce_end_deadline", True)
+        if type(enforce_deadline) is not bool:
+            raise AdaptError("DATA_INCOMPLETE", "Cấu hình hạn kết thúc phải là boolean.")
         date = (request.departure_date + timedelta(days=number)).isoformat()
         previous = config["start_place_id"]
-        self.catalog.place(previous)
+        cursor = self.catalog.access_time(previous, date, cursor, allow_wait=True)
+        route = self.templates[(request.return_date - request.departure_date).days + 1]
+        buffer = checked_buffer(route.get("buffer_minutes", 0))
         activities, rest = [], 0
 
         def travel(destination):
@@ -115,7 +127,9 @@ class PlanProvider:
             duration = self.catalog.travel(previous, destination)
             if duration:
                 finish = cursor + duration
-                activities.append({"type": "TRAVEL", "name": f"Di chuyển {previous} → {destination}",
+                origin_name = self.catalog.place(previous)["name"]
+                destination_name = self.catalog.place(destination)["name"]
+                activities.append({"type": "TRAVEL", "name": f"Di chuyển {origin_name} → {destination_name}",
                                    "place_id": None, "start_time": clock(cursor), "end_time": clock(finish),
                                    "is_optional": False})
                 cursor = finish
@@ -131,17 +145,31 @@ class PlanProvider:
                 duration = stop.get("duration_minutes")
                 if type(duration) is not int or duration <= 0:
                     raise AdaptError("DATA_INCOMPLETE", f"Thiếu thời lượng nghỉ tại {stop['place_id']}.")
-                begin, end, optional = cursor, cursor + duration, False
+                if stop.get("use_requested_minimum"):
+                    duration = max(duration, request.min_rest_minutes)
+                if stop.get("use_requested_daily_remainder"):
+                    other_rest = sum(
+                        item.get("duration_minutes", 0) for item in stops
+                        if item is not stop and item["type"] == "REST"
+                    )
+                    duration = max(duration, request.min_rest_minutes - other_rest)
+                earliest = max(cursor, minutes(stop.get("not_before", "00:00")))
+                begin, end = self.catalog.activity_slot(stop["place_id"], date, earliest, duration)
+                optional = False
                 rest += duration
             activities.append({"type": stop["type"], "name": place["name"], "place_id": stop["place_id"],
                                "start_time": clock(begin), "end_time": clock(end), "is_optional": optional})
             cursor = end
+        arrives_at_end = previous != config["end_place_id"]
         travel(config["end_place_id"])
+        if arrives_at_end:
+            self.catalog.access_time(config["end_place_id"], date, cursor)
         if rest < request.min_rest_minutes:
             raise AdaptError("NO_FEASIBLE_ITINERARY", f"Ngày {number + 1} chỉ có {rest} phút nghỉ.")
-        if cursor > deadline:
-            raise AdaptError("NO_FEASIBLE_ITINERARY", f"Ngày {number + 1} về {clock(cursor)}, vượt {config['end_deadline']}.")
-        return {"date": date, "end_deadline": config["end_deadline"], "activities": activities}
+        if enforce_deadline and cursor + buffer > deadline:
+            raise AdaptError("NO_FEASIBLE_ITINERARY", f"Ngày {number + 1} về {clock(cursor)}, không còn {buffer} phút dự phòng trước {config['end_deadline']}.")
+        return {"date": date, "end_deadline": config["end_deadline"],
+                "enforce_end_deadline": enforce_deadline, "activities": activities}
 
 
 def mock_templates(routes, snapshots):
@@ -162,5 +190,6 @@ def mock_templates(routes, snapshots):
                         stop["duration_minutes"] = minutes(activity["end_time"]) - minutes(activity["start_time"])
                     stops.append(stop)
             days.append({**config, "stops": stops})
-        result[len(days)] = {"route_id": route["route_id"], "data_status": "MOCK", "days": days}
+        result[len(days)] = {"route_id": route["route_id"], "data_status": "MOCK", "days": days,
+                             "buffer_minutes": checked_buffer(route.get("buffer_minutes", 0))}
     return result
