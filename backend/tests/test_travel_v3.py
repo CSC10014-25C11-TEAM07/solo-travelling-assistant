@@ -1,0 +1,302 @@
+"""Comprehensive regression tests for Solo Travelling v3 commercial backend:
+- Multi-destination registry & discovery (curated Đà Lạt + expandable Vietnam destinations)
+- Realistic scheduling engine invariants (1-day, 2-day, 3-day, 4-day; opening hours, zero overlaps,
+  no empty 2-day trips, no forced hotel naps, no TRAVEL clutter, zone clustering, budget compliance)
+- Multi-trip management, Wishlist, Direct Timeline editing, Route optimization
+- Smart Replanning (preview-before-apply, VISITED preservation)
+- Bookings, Expenses, Checklist, and Multi-destination AI Concierge
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+from fastapi.testclient import TestClient
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+import auth
+import main as app_main
+import planner_engine as planner
+import travel_store as tstore
+
+
+class TravelV3CommercialTests(unittest.TestCase):
+    def setUp(self):
+        self._old_offline = os.environ.get("STA_OFFLINE_EXTERNAL")
+        os.environ["STA_OFFLINE_EXTERNAL"] = "1"
+        self._tmp = tempfile.TemporaryDirectory()
+        self._old_db = auth.DB_PATH
+        auth.DB_PATH = Path(self._tmp.name) / "test_v3.sqlite3"
+        self.app = app_main.create_app()
+        self.client_cm = TestClient(self.app)
+        self.client = self.client_cm.__enter__()
+
+        reg = self.client.post("/api/v1/auth/register", json={"username": "traveler_v3", "password": "password123"})
+        self.assertEqual(reg.status_code, 201)
+        log = self.client.post("/api/v1/auth/login", json={"username": "traveler_v3", "password": "password123"})
+        self.assertEqual(log.status_code, 200)
+        self.headers = {"Authorization": f"Bearer {log.json()['access_token']}"}
+
+    def tearDown(self):
+        self.client_cm.__exit__(None, None, None)
+        auth.DB_PATH = self._old_db
+        self._tmp.cleanup()
+        if self._old_offline is None:
+            os.environ.pop("STA_OFFLINE_EXTERNAL", None)
+        else:
+            os.environ["STA_OFFLINE_EXTERNAL"] = self._old_offline
+
+    def test_destinations_and_curated_dalat_explore(self):
+        res = self.client.get("/api/v3/destinations", headers=self.headers)
+        self.assertEqual(res.status_code, 200)
+        dests = res.json()["destinations"]
+        ids = {d["destination_id"] for d in dests}
+        self.assertIn("dalat", ids)
+        self.assertIn("danang", ids)
+        self.assertIn("phuquoc", ids)
+        self.assertIn("hanoi", ids)
+        dalat = next(d for d in dests if d["destination_id"] == "dalat")
+        self.assertEqual(dalat["catalog_status"], "CURATED")
+        self.assertGreaterEqual(dalat["places_count"], 80)
+
+        # Explore Đà Lạt stays sorted by price ascending without highway EN_ROUTE stops
+        exp = self.client.get(
+            "/api/v3/explore/places?destination_id=dalat&category=STAY&sort=price_asc",
+            headers=self.headers,
+        )
+        self.assertEqual(exp.status_code, 200)
+        places = exp.json()["places"]
+        self.assertGreaterEqual(len(places), 10)
+        prices = [p["price_min_vnd"] for p in places]
+        self.assertEqual(prices, sorted(prices))
+        for p in places:
+            self.assertNotIn(p["area"], ("EN_ROUTE", "HCMC"))
+
+    def test_realistic_1day_2day_and_3day_trip_invariants(self):
+        # 1. One-day trip: non-empty, no forced hotel check-in
+        r1 = self.client.post(
+            "/api/v3/trips/generate",
+            headers=self.headers,
+            json={
+                "destination_id": "dalat",
+                "start_date": "2026-12-20",
+                "end_date": "2026-12-20",
+                "transport_mode": "LOCAL_ONLY",
+                "travel_group": "SOLO",
+                "pace": "BALANCED",
+            },
+        )
+        self.assertEqual(r1.status_code, 201)
+        trip1 = r1.json()["trip"]
+        self.assertEqual(len(trip1["days"]), 1)
+        self.assertGreaterEqual(len(trip1["days"][0]["items"]), 3)
+        self.assertFalse(any(it["item_type"] == "STAY" for it in trip1["days"][0]["items"]))
+
+        # 2. Two-day Flight trip: BOTH days must have real sightseeing/food stops (fixing old empty 2-day bug!)
+        r2 = self.client.post(
+            "/api/v3/trips/generate",
+            headers=self.headers,
+            json={
+                "destination_id": "dalat",
+                "start_date": "2026-12-21",
+                "end_date": "2026-12-22",
+                "arrival_time": "10:30",
+                "departure_time": "16:30",
+                "transport_mode": "FLIGHT",
+                "travel_group": "COUPLE",
+                "pace": "BALANCED",
+                "budget_vnd": 4500000,
+            },
+        )
+        self.assertEqual(r2.status_code, 201)
+        trip2 = r2.json()["trip"]
+        self.assertEqual(len(trip2["days"]), 2)
+        for day in trip2["days"]:
+            real_stops = [it for it in day["items"] if it["item_type"] in ("SIGHTSEEING", "FOOD", "CAFE", "ACTIVITY")]
+            self.assertGreaterEqual(len(real_stops), 2, f"Day {day['day_number']} should have real stops")
+
+        # 3. Three-day trip: strict opening hours, zero overlaps, zero duplicates, no forced naps, no TRAVEL rows
+        r3 = self.client.post(
+            "/api/v3/trips/generate",
+            headers=self.headers,
+            json={
+                "destination_id": "dalat",
+                "start_date": "2026-12-24",
+                "end_date": "2026-12-26",
+                "arrival_time": "11:00",
+                "departure_time": "16:00",
+                "transport_mode": "BUS",
+                "travel_group": "FRIENDS",
+                "pace": "BALANCED",
+                "budget_vnd": 3500000,
+            },
+        )
+        self.assertEqual(r3.status_code, 201)
+        trip3 = r3.json()["trip"]
+        self.assertEqual(len(trip3["days"]), 3)
+
+        seen_place_ids: set[str] = set()
+        for day in trip3["days"]:
+            prev_end = -1
+            for it in day["items"]:
+                self.assertNotEqual(it["item_type"], "TRAVEL")
+                self.assertNotIn("Nghỉ trưa", it["title"])
+                sm = planner.to_min(it["start_time"])
+                em = planner.to_min(it["end_time"])
+                self.assertGreater(em, sm)
+                self.assertGreaterEqual(sm, prev_end, f"Overlap detected on day {day['day_number']}: {it['title']}")
+                prev_end = em
+                if it["item_type"] not in ("STAY", "TRANSPORT", "NOTE") and it.get("opening_hours"):
+                    self.assertTrue(
+                        planner.is_open_for_window({"opening_hours": it["opening_hours"]}, sm, em),
+                        f"Opening hours violated for {it['title']}: {it['start_time']}-{it['end_time']} vs {it['opening_hours']}",
+                    )
+                if it.get("place_id") and it["item_type"] != "STAY":
+                    self.assertNotIn(it["place_id"], seen_place_ids, f"Duplicate place across trip: {it['place_id']}")
+                    seen_place_ids.add(it["place_id"])
+
+        # Multi-trip check: user now has 3 independent trips!
+        trips_list = self.client.get("/api/v3/trips", headers=self.headers).json()["trips"]
+        self.assertEqual(len(trips_list), 3)
+
+    def test_wishlist_direct_editing_replan_bookings_expenses_and_multi_dest_ai(self):
+        # 1. Create a 3-day trip in Đà Lạt
+        gen = self.client.post(
+            "/api/v3/trips/generate",
+            headers=self.headers,
+            json={
+                "destination_id": "dalat",
+                "start_date": "2026-12-27",
+                "end_date": "2026-12-29",
+                "transport_mode": "CAR",
+                "travel_group": "FAMILY",
+                "pace": "BALANCED",
+            },
+        )
+        self.assertEqual(gen.status_code, 201)
+        trip = gen.json()["trip"]
+        tid = trip["trip_id"]
+
+        # 2. Wishlist save / list / unsave
+        sv = self.client.post("/api/v3/saved/P001", headers=self.headers, json={"destination_id": "dalat"})
+        self.assertEqual(sv.status_code, 201)
+        self.assertEqual(len(self.client.get("/api/v3/saved", headers=self.headers).json()["saved"]), 1)
+
+        # 3. Direct timeline editing: mark Day 2 item 0 VISITED, reorder remaining, optimize route, add custom note
+        day2 = trip["days"][1]
+        self.assertGreaterEqual(len(day2["items"]), 3)
+        first_id = day2["items"][0]["item_id"]
+        patch_vis = self.client.patch(
+            f"/api/v3/trips/{tid}/items/{first_id}",
+            headers=self.headers,
+            json={"status": "VISITED", "notes": "Rất đẹp"},
+        )
+        self.assertEqual(patch_vis.status_code, 200)
+        self.assertEqual(patch_vis.json()["trip"]["days"][1]["items"][0]["status"], "VISITED")
+
+        # Reorder remaining items
+        day2_ids = [it["item_id"] for it in patch_vis.json()["trip"]["days"][1]["items"]]
+        reordered_ids = [day2_ids[0], day2_ids[2], day2_ids[1], *day2_ids[3:]]
+        reord = self.client.post(
+            f"/api/v3/trips/{tid}/days/2/reorder",
+            headers=self.headers,
+            json={"item_ids": reordered_ids},
+        )
+        self.assertEqual(reord.status_code, 200)
+
+        # Route optimization keeps VISITED first item untouched
+        opt = self.client.post(f"/api/v3/trips/{tid}/days/2/optimize-route", headers=self.headers)
+        self.assertEqual(opt.status_code, 200)
+        self.assertEqual(opt.json()["trip"]["days"][1]["items"][0]["item_id"], first_id)
+
+        # 4. Smart Replan (RUNNING_LATE) preserves VISITED item atomically
+        prop = self.client.post(
+            f"/api/v3/trips/{tid}/replan/propose",
+            headers=self.headers,
+            json={"day_number": 2, "scenario": "RUNNING_LATE", "delay_minutes": 45},
+        )
+        self.assertEqual(prop.status_code, 201)
+        p_body = prop.json()
+        self.assertGreaterEqual(len(p_body["options"]), 1)
+        applied = self.client.post(
+            f"/api/v3/trips/{tid}/replan/{p_body['proposal_id']}/apply",
+            headers=self.headers,
+            json={"decision": "ACCEPT", "option_id": p_body["options"][0]["option_id"]},
+        )
+        self.assertEqual(applied.status_code, 200)
+        self.assertEqual(applied.json()["trip"]["days"][1]["items"][0]["status"], "VISITED")
+
+        # 5. Bookings & Expenses
+        bk = self.client.post(
+            f"/api/v3/trips/{tid}/bookings",
+            headers=self.headers,
+            json={
+                "booking_type": "FLIGHT",
+                "provider_name": "Vietnam Airlines",
+                "title": "VN1380 SGN → DLI",
+                "confirmation_code": "VNA8899",
+                "cost_vnd": 1850000,
+            },
+        )
+        self.assertEqual(bk.status_code, 201)
+        exp = self.client.post(
+            f"/api/v3/trips/{tid}/expenses",
+            headers=self.headers,
+            json={"category": "FOOD", "title": "Lẩu gà lá é", "amount_vnd": 260000, "day_number": 1},
+        )
+        self.assertEqual(exp.status_code, 201)
+        self.assertEqual(exp.json()["trip"]["budget_summary"]["actual_spent_vnd"], 260000)
+
+        # 6. Multi-destination manual trip (Đà Nẵng) works cleanly!
+        dn = self.client.post(
+            "/api/v3/trips",
+            headers=self.headers,
+            json={
+                "destination_id": "danang",
+                "start_date": "2027-01-05",
+                "end_date": "2027-01-07",
+                "transport_mode": "FLIGHT",
+                "travel_group": "COUPLE",
+            },
+        )
+        self.assertEqual(dn.status_code, 201)
+        self.assertEqual(dn.json()["trip"]["destination_name"], "Đà Nẵng")
+
+        # 7. General AI Concierge answers Đà Nẵng (NO out-of-scope refusal!) + logs expense
+        chat_dn = self.client.post(
+            "/api/v3/assistant/chat",
+            headers=self.headers,
+            json={"message": "Gợi ý du lịch Đà Nẵng 3 ngày nên đi đâu?", "destination_id": "danang"},
+        )
+        self.assertEqual(chat_dn.status_code, 200)
+        reply = chat_dn.json()["message"]["content"]
+        self.assertIn("Đà Nẵng", reply)
+        self.assertNotIn("ngoài phạm vi", reply.lower())
+        self.assertNotIn("chỉ chuyên sâu cho", reply.lower())
+
+        chat_exp = self.client.post(
+            "/api/v3/assistant/chat",
+            headers=self.headers,
+            json={"message": "Vừa ăn trưa hết 180k", "trip_id": tid},
+        )
+        self.assertEqual(chat_exp.status_code, 200)
+        self.assertEqual(chat_exp.json()["intent"], "EXPENSE_LOG")
+        reloaded = self.client.get(f"/api/v3/trips/{tid}", headers=self.headers).json()["trip"]
+        self.assertEqual(reloaded["budget_summary"]["actual_spent_vnd"], 440000)
+
+        # 8. Day route map endpoint returns numbered markers & Google Maps link
+        map_res = self.client.get(f"/api/v3/trips/{tid}/days/2/map", headers=self.headers)
+        self.assertEqual(map_res.status_code, 200)
+        self.assertIn("google.com/maps", map_res.json()["google_maps_dir_url"])
+        self.assertGreaterEqual(len(map_res.json()["markers"]), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

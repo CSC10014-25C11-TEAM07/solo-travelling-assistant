@@ -1,1054 +1,850 @@
-import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { router } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
-import Animated, {
-  useAnimatedScrollHandler,
-  useSharedValue,
-} from 'react-native-reanimated';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
-import {
-  LiquidGlassCard,
-  LiquidGlassPressable,
-  StaggerView,
-  SylvanScene,
-} from '@/components/glass/LiquidGlass';
+import { AddToTripSheet } from '@/components/travel/AddToTripSheet';
+import { DestinationPickerModal } from '@/components/travel/DestinationPickerModal';
+import { PlaceCardV3 } from '@/components/travel/PlaceCardV3';
+import { TripWizardModal } from '@/components/travel/TripWizardModal';
 import { AppIcon } from '@/components/ui/AppIcon';
 import {
   ActionButton,
-  BadgePill,
-  IconBadge,
-  SectionHeader,
   ThemeToggleButton,
   WeatherConditionIcon,
 } from '@/components/ui/travel-primitives';
-import { PlanBuilderModal } from '@/components/v2/PlanBuilderModal';
-import { QuickAdaptSheet } from '@/components/v2/QuickAdaptSheet';
 import { SocialImportModal } from '@/components/v2/SocialImportModal';
-import { useAssistant } from '@/features/v2/context';
-import { toggleChecklistItem, type ChecklistItem } from '@/services/v2-api';
-import { useAppTheme } from '@/theme/ThemeProvider';
+import { useTravel } from '@/features/travel/context';
 import {
-  fonts,
-  formatVnd,
-  getPhaseMeta,
-  radius,
-  spacing,
-  type AppIconName,
-} from '@/theme/highland';
+  explorePlacesV3,
+  fetchWeatherV3,
+  formatCompactVnd,
+  GROUP_LABELS,
+  TRANSPORT_LABELS,
+  type DestinationWeather,
+  type PlaceV3,
+} from '@/services/travel-api';
+import { useAppTheme } from '@/theme/ThemeProvider';
+import { fonts, radius, spacing, type AppIconName } from '@/theme/highland';
 
-const CHECKLIST_CAT_META: Record<string, { label: string; icon: AppIconName }> = {
-  VEHICLE: { label: 'Xe máy đi đèo', icon: 'gauge' },
-  GEAR: { label: 'Trang bị & Thời tiết', icon: 'umbrella' },
-  STAY_DOCS: { label: 'Lưu trú & Giấy tờ', icon: 'home' },
-  SAFETY: { label: 'An toàn đi một mình', icon: 'shield' },
-};
+const QUICK_CATEGORIES: { id: string; label: string; icon: AppIconName }[] = [
+  { id: 'STAY', label: 'Lưu trú', icon: 'home' },
+  { id: 'FOOD', label: 'Ẩm thực', icon: 'food' },
+  { id: 'CAFE', label: 'Cà phê', icon: 'coffee' },
+  { id: 'SIGHTSEEING', label: 'Tham quan', icon: 'camera' },
+  { id: 'UTILITY', label: 'Tiện ích', icon: 'shield' },
+];
 
-export default function HomeHubScreen() {
-  const { profile, enriched, selectedStayName, setEnriched, refreshAll, loading } = useAssistant();
+export default function HomeDiscoveryScreen() {
   const { theme } = useAppTheme();
-  const insets = useSafeAreaInsets();
-  const [planOpen, setPlanOpen] = useState(false);
-  const [adaptOpen, setAdaptOpen] = useState(false);
+  const {
+    destinations,
+    activeDestination,
+    setActiveDestination,
+    activeTrip,
+    refreshAll,
+  } = useTravel();
+
+  const [destModalOpen, setDestModalOpen] = useState(false);
+  const [wizardOpen, setWizardOpen] = useState(false);
   const [socialOpen, setSocialOpen] = useState(false);
-  const [showAllChecklist, setShowAllChecklist] = useState(false);
-  const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [addTarget, setAddTarget] = useState<PlaceV3 | null>(null);
+  const [toast, setToast] = useState('');
 
-  const scrollY = useSharedValue(0);
-  const onScroll = useAnimatedScrollHandler({
-    onScroll: event => {
-      scrollY.value = event.contentOffset.y;
-    },
-  });
+  const [weather, setWeather] = useState<DestinationWeather | null>(null);
+  const [stays, setStays] = useState<PlaceV3[]>([]);
+  const [foods, setFoods] = useState<PlaceV3[]>([]);
+  const [cafes, setCafes] = useState<PlaceV3[]>([]);
+  const [sights, setSights] = useState<PlaceV3[]>([]);
+  const [loadedDestId, setLoadedDestId] = useState<string>('');
+  const [refreshing, setRefreshing] = useState(false);
 
-  useFocusEffect(
-    useCallback(() => {
-      void refreshAll();
-    }, [refreshAll])
-  );
+  const loadingFeed = loadedDestId !== activeDestination.destination_id;
 
-  const itinerary = enriched?.itinerary ?? null;
-  const meta = enriched?.metadata;
-  const tracking = enriched?.tracking;
-  const weather = enriched?.weather;
-  const checklist = enriched?.checklist ?? [];
-  const phaseMap = getPhaseMeta(theme);
-  const phase = phaseMap[tracking?.current_phase || 'PREP'] ?? phaseMap.PREP;
-
-  const allActivities = itinerary
-    ? itinerary.days.flatMap(d =>
-        d.activities.filter(a => a.status === 'PENDING' || a.status === 'DONE')
-      )
-    : [];
-  const doneCount = allActivities.filter(a => a.status === 'DONE').length;
-  const progressPct = allActivities.length
-    ? Math.round((doneCount / allActivities.length) * 100)
-    : 0;
-  const checklistDone = checklist.filter(i => i.is_checked).length;
-  const dalatTemp = weather?.dalat_temp_min_c ?? 15;
-
-  async function onToggleChecklist(item: ChecklistItem) {
-    if (!itinerary || togglingId) return;
-    setTogglingId(item.item_id);
+  const loadDestinationFeed = useCallback(async (destId: string, lat: number, lng: number, name: string) => {
     try {
-      const updatedItem = await toggleChecklistItem(
-        itinerary.itinerary_id,
-        item.item_id,
-        !item.is_checked
-      );
-      setEnriched(
-        enriched
-          ? {
-              ...enriched,
-              checklist: (enriched.checklist ?? []).map(c =>
-                c.item_id === updatedItem.item_id ? updatedItem : c
-              ),
-            }
-          : null
-      );
+      const [wRes, stayRes, foodRes, cafeRes, sightRes] = await Promise.all([
+        fetchWeatherV3({ destination_id: destId, lat, lng, city_name: name, days: 4 }).catch(() => null),
+        explorePlacesV3({ destination_id: destId, category: 'STAY', sort: 'rating', limit: 8 }).catch(() => ({ places: [] })),
+        explorePlacesV3({ destination_id: destId, category: 'FOOD', sort: 'rating', limit: 8 }).catch(() => ({ places: [] })),
+        explorePlacesV3({ destination_id: destId, category: 'CAFE', sort: 'rating', limit: 8 }).catch(() => ({ places: [] })),
+        explorePlacesV3({ destination_id: destId, category: 'SIGHTSEEING', sort: 'rating', limit: 8 }).catch(() => ({ places: [] })),
+      ]);
+      setWeather(wRes);
+      setStays(stayRes.places);
+      setFoods(foodRes.places);
+      setCafes(cafeRes.places);
+      setSights(sightRes.places);
     } finally {
-      setTogglingId(null);
+      setLoadedDestId(destId);
     }
+  }, []);
+
+  useEffect(() => {
+    void loadDestinationFeed(
+      activeDestination.destination_id,
+      activeDestination.center_lat || activeDestination.lat,
+      activeDestination.center_lng || activeDestination.lng,
+      activeDestination.name
+    );
+  }, [activeDestination, loadDestinationFeed]);
+
+  async function onRefresh() {
+    setRefreshing(true);
+    await Promise.all([
+      refreshAll(),
+      loadDestinationFeed(
+        activeDestination.destination_id,
+        activeDestination.center_lat || activeDestination.lat,
+        activeDestination.center_lng || activeDestination.lng,
+        activeDestination.name
+      ),
+    ]);
+    setRefreshing(false);
   }
 
+  function showToast(msg: string) {
+    setToast(msg);
+    setTimeout(() => setToast(prev => (prev === msg ? '' : prev)), 3600);
+  }
+
+  const totalStops = activeTrip?.days.reduce((sum, d) => sum + d.items.length, 0) ?? 0;
+  const visitedStops =
+    activeTrip?.days.reduce((sum, d) => sum + d.items.filter(i => i.status === 'VISITED').length, 0) ?? 0;
+
   return (
-    <SylvanScene scrollY={scrollY}>
-      <SafeAreaView style={styles.screen} edges={['top']}>
-        <Animated.ScrollView
-          onScroll={onScroll}
-          scrollEventThrottle={16}
-          contentContainerStyle={[
-            styles.content,
-            { paddingBottom: Math.max(insets.bottom, 16) + 102 },
-          ]}
-          showsVerticalScrollIndicator={false}
-        >
-          {/* Floating Atmospheric Editorial Header */}
-          <StaggerView index={0}>
-            <View style={styles.topRow}>
-              <View style={{ flex: 1, gap: 3 }}>
-                <View style={styles.telemetryEyebrowRow}>
-                  <AppIcon name="pine" size={13} color={theme.pine} weight="duotone" />
-                  <Text style={[styles.eyebrow, { color: theme.pine }]}>
-                    ĐÀ LẠT · {dalatTemp}°C · 1,500M
-                  </Text>
-                </View>
-                <Text accessibilityRole="header" style={[styles.greeting, { color: theme.ink }]}>
-                  {profile?.display_name ? `Chào ${profile.display_name}` : 'Chào tay lái Đà Lạt'}
-                </Text>
-              </View>
-              <View style={styles.topActions}>
-                <ThemeToggleButton />
-                <LiquidGlassPressable
-                  onPress={() => router.push('/(tabs)/assistant')}
-                  accessibilityRole="button"
-                  accessibilityLabel="Mở Trợ lý AI"
-                >
-                  <LiquidGlassCard
-                    variant="clear"
-                    borderRadius={radius.pill}
-                    tintBorder={theme.accentBorder}
-                    contentStyle={styles.aiMiniBtn}
-                  >
-                    <AppIcon name="sparkle" size={15} color={theme.accentDark} weight="duotone" />
-                    <Text style={[styles.aiMiniText, { color: theme.accentDark }]}>Hỏi AI</Text>
-                  </LiquidGlassCard>
-                </LiquidGlassPressable>
+    <SafeAreaView edges={['top']} style={[styles.screen, { backgroundColor: theme.bg }]}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} tintColor={theme.primary} />}
+        contentContainerStyle={styles.scrollContent}
+      >
+        {/* Commercial Header Bar */}
+        <View style={styles.headerBar}>
+          <Pressable
+            onPress={() => setDestModalOpen(true)}
+            accessibilityRole="button"
+            accessibilityLabel="Đổi điểm đến"
+            style={[styles.destPill, { backgroundColor: theme.surface, borderColor: theme.border }]}
+          >
+            <AppIcon name="pin" size={16} color={theme.primary} weight="fill" />
+            <View>
+              <Text style={[styles.destLabel, { color: theme.muted }]}>Điểm đến</Text>
+              <View style={styles.destValueRow}>
+                <Text style={[styles.destValue, { color: theme.ink }]}>{activeDestination.name}</Text>
+                <AppIcon name="caretDown" size={14} color={theme.ink} weight="bold" />
               </View>
             </View>
-          </StaggerView>
+          </Pressable>
 
-          {/* Compact Liquid Glass Rider Memory Pill */}
-          <StaggerView index={1}>
-            <LiquidGlassPressable
-              onPress={() => router.push('/(tabs)/profile')}
+          <View style={styles.headerRight}>
+            <Pressable
+              onPress={() => setWizardOpen(true)}
               accessibilityRole="button"
-              accessibilityLabel="Mở và chỉnh sửa Hồ sơ tay lái AI"
+              style={[styles.newTripBtn, { backgroundColor: theme.primary }]}
             >
-              <LiquidGlassCard
-                variant="surface"
-                borderRadius={radius.lg}
-                contentStyle={styles.memoryPill}
-              >
-                <IconBadge name="cpu" color={theme.pine} bg={theme.pineSoft} size="sm" />
-                <View style={{ flex: 1, gap: 1 }}>
-                  <Text style={[styles.memoryLabel, { color: theme.muted }]}>HỒ SƠ TAY LÁI AI</Text>
-                  <Text style={[styles.memoryText, { color: theme.ink }]} numberOfLines={1}>
-                    {profile?.ai_memory_summary || 'Chạm để AI ghi nhớ xe máy & gu đổ đèo của bạn'}
+              <AppIcon name="plus" size={15} color="#FFFFFF" weight="bold" />
+              <Text style={styles.newTripBtnText}>Tạo chuyến</Text>
+            </Pressable>
+            <ThemeToggleButton compact />
+          </View>
+        </View>
+
+        {/* Search Trigger Bar */}
+        <Pressable
+          onPress={() => router.push({ pathname: '/(tabs)/explore', params: { focusSearch: '1' } })}
+          accessibilityRole="search"
+          style={[styles.searchBar, { backgroundColor: theme.surface, borderColor: theme.border }]}
+        >
+          <AppIcon name="search" size={18} color={theme.primary} weight="bold" />
+          <Text numberOfLines={1} style={[styles.searchPlaceholder, { color: theme.muted }]}>
+            Tìm khách sạn, quán ăn, điểm tham quan tại {activeDestination.name}...
+          </Text>
+          <View style={[styles.mapShortcut, { backgroundColor: theme.primarySoft }]}>
+            <AppIcon name="map" size={15} color={theme.primary} weight="duotone" />
+          </View>
+        </Pressable>
+
+        {/* Quick Category Row */}
+        <View style={styles.catGrid}>
+          {QUICK_CATEGORIES.map(c => (
+            <Pressable
+              key={c.id}
+              onPress={() => router.push({ pathname: '/(tabs)/explore', params: { category: c.id } })}
+              style={({ pressed }) => [styles.catTile, pressed && { opacity: 0.78 }]}
+            >
+              <View style={[styles.catCircle, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+                <AppIcon name={c.icon} size={21} color={theme.primary} weight="duotone" />
+              </View>
+              <Text style={[styles.catLabel, { color: theme.ink }]} numberOfLines={1}>
+                {c.label}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+
+        {!!toast && (
+          <View style={[styles.toastBar, { backgroundColor: theme.successSoft, borderColor: theme.successBorder }]}>
+            <AppIcon name="checkCircle" size={16} color={theme.success} weight="fill" />
+            <Text style={[styles.toastText, { color: theme.success }]}>{toast}</Text>
+          </View>
+        )}
+
+        {/* Active Trip Spotlight OR Trip Planner CTA */}
+        {activeTrip ? (
+          <View style={[styles.tripCard, { backgroundColor: theme.heroBg }]}>
+            <View style={styles.tripCardTop}>
+              <View style={[styles.tripBadge, { backgroundColor: theme.heroBadgeBg }]}>
+                <AppIcon name="suitcase" size={13} color={theme.heroBadgeText} weight="fill" />
+                <Text style={[styles.tripBadgeText, { color: theme.heroBadgeText }]}>
+                  CHUYẾN ĐI ĐANG MỞ
+                </Text>
+              </View>
+              <Text style={[styles.tripDates, { color: theme.heroSub }]}>
+                {activeTrip.start_date} → {activeTrip.end_date}
+              </Text>
+            </View>
+
+            <Text style={[styles.tripTitle, { color: theme.heroInk }]} numberOfLines={1}>
+              {activeTrip.title}
+            </Text>
+            <Text style={[styles.tripMeta, { color: theme.heroSub }]}>
+              {activeTrip.destination_name} · {TRANSPORT_LABELS[activeTrip.transport_mode]} ·{' '}
+              {GROUP_LABELS[activeTrip.travel_group]}
+            </Text>
+
+            <View style={styles.tripStatsRow}>
+              <View style={[styles.tripStatPill, { backgroundColor: theme.heroSurface }]}>
+                <Text style={[styles.tripStatLabel, { color: theme.heroSub }]}>Điểm dừng</Text>
+                <Text style={[styles.tripStatVal, { color: theme.heroInk }]}>
+                  {visitedStops}/{totalStops}
+                </Text>
+              </View>
+              <View style={[styles.tripStatPill, { backgroundColor: theme.heroSurface }]}>
+                <Text style={[styles.tripStatLabel, { color: theme.heroSub }]}>Dự kiến</Text>
+                <Text style={[styles.tripStatVal, { color: theme.heroInk }]}>
+                  {formatCompactVnd(activeTrip.budget_summary.total_estimated_vnd)}
+                </Text>
+              </View>
+              <View style={[styles.tripStatPill, { backgroundColor: theme.heroSurface }]}>
+                <Text style={[styles.tripStatLabel, { color: theme.heroSub }]}>Đã chi</Text>
+                <Text style={[styles.tripStatVal, { color: theme.heroInk }]}>
+                  {formatCompactVnd(activeTrip.budget_summary.actual_spent_vnd)}
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.tripActions}>
+              <ActionButton
+                label="Mở lịch trình"
+                icon="calendar"
+                variant="heroPrimary"
+                style={{ flex: 1 }}
+                onPress={() => router.push('/(tabs)/trip')}
+              />
+              <ActionButton
+                label="Chuyến mới"
+                icon="plus"
+                variant="heroSecondary"
+                onPress={() => setWizardOpen(true)}
+              />
+            </View>
+          </View>
+        ) : (
+          <View style={[styles.plannerBanner, { backgroundColor: theme.heroBg }]}>
+            <View style={{ flex: 1, gap: 6 }}>
+              <Text style={[styles.plannerTitle, { color: theme.heroInk }]}>
+                Lên lịch trình {activeDestination.name} trong 30 giây
+              </Text>
+              <Text style={[styles.plannerSub, { color: theme.heroSub }]}>
+                Tự động gom cụm theo khu vực, kiểm tra giờ mở cửa và cân đối ngân sách thực tế —
+                hoặc tự xếp theo ý muốn.
+              </Text>
+            </View>
+            <ActionButton
+              label="Bắt đầu tạo chuyến đi"
+              icon="sparkle"
+              variant="heroPrimary"
+              onPress={() => setWizardOpen(true)}
+            />
+          </View>
+        )}
+
+        {/* Live Weather Strip */}
+        {weather && (
+          <View style={[styles.weatherCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+            <View style={styles.weatherLeft}>
+              <WeatherConditionIcon
+                rawIcon={weather.icon_code}
+                rainProbPct={weather.rain_prob_pct}
+                size={30}
+              />
+              <View style={{ flex: 1 }}>
+                <View style={styles.weatherTopLine}>
+                  <Text style={[styles.weatherTemp, { color: theme.ink }]}>
+                    {Math.round(weather.current_temp_c)}°C
+                  </Text>
+                  <Text style={[styles.weatherCity, { color: theme.inkSecondary }]}>
+                    {weather.city_name} · {weather.condition}
                   </Text>
                 </View>
-                <AppIcon name="caretRight" size={16} color={theme.pine} weight="bold" />
-              </LiquidGlassCard>
-            </LiquidGlassPressable>
-          </StaggerView>
-
-          {/* Canopy Liquid Glass Mission Hero */}
-          <StaggerView index={2}>
-            {loading && !enriched ? (
-              <LiquidGlassCard variant="surface" contentStyle={styles.loadingCard}>
-                <ActivityIndicator color={theme.pine} />
-                <Text style={[styles.muted, { color: theme.muted }]}>
-                  Đang đồng bộ hành trình & thời tiết sương mù…
+                <Text style={[styles.weatherAdv, { color: theme.muted }]} numberOfLines={2}>
+                  {weather.advisory}
                 </Text>
-              </LiquidGlassCard>
-            ) : !itinerary ? (
-              <LiquidGlassCard variant="canopy" contentStyle={styles.heroCard}>
-                <View style={[styles.heroBadge, { backgroundColor: theme.heroBadgeBg }]}>
-                  <AppIcon name="sparkle" size={13} color={theme.heroBadgeText} weight="fill" />
-                  <Text style={[styles.heroBadgeText, { color: theme.heroBadgeText }]}>
-                    AI CO-PILOT · SƯƠNG SỚM ĐÀ LẠT
-                  </Text>
-                </View>
+              </View>
+            </View>
 
-                <Text style={[styles.heroTitle, { color: theme.heroInk }]}>
-                  Lên lịch TP.HCM ⇄ Đà Lạt chuẩn gu & an toàn đổ đèo
-                </Text>
-                <Text style={[styles.heroSub, { color: theme.heroSub }]}>
-                  87 địa điểm thật xác minh (homestay view thông, cafe săn mây, ẩm thực nóng & trạm
-                  cứu hộ QL20) kết hợp bản đồ OSRM và 1-Tap ADAPT.
-                </Text>
-
-                {selectedStayName ? (
-                  <View style={[styles.heroStayHint, { backgroundColor: theme.heroSurface }]}>
-                    <AppIcon name="home" size={14} color={theme.heroInk} weight="duotone" />
-                    <Text style={[styles.heroStayHintText, { color: theme.heroInk }]} numberOfLines={1}>
-                      Đã chọn sẵn lưu trú: {selectedStayName}
+            {weather.daily?.length > 0 && (
+              <View style={[styles.weatherForecast, { borderTopColor: theme.border }]}>
+                {weather.daily.slice(0, 4).map(d => (
+                  <View key={d.date} style={styles.forecastDay}>
+                    <Text style={[styles.forecastDate, { color: theme.muted }]}>{d.date.slice(5)}</Text>
+                    <WeatherConditionIcon rawIcon={d.icon_code} rainProbPct={d.rain_prob_pct} size={18} />
+                    <Text style={[styles.forecastTemp, { color: theme.ink }]}>
+                      {Math.round(d.temp_min_c)}°–{Math.round(d.temp_max_c)}°
                     </Text>
-                  </View>
-                ) : null}
-
-                <View style={styles.heroActions}>
-                  <ActionButton
-                    label="Tạo lịch trình AI (2–5 ngày)"
-                    icon="sparkle"
-                    variant="heroPrimary"
-                    onPress={() => setPlanOpen(true)}
-                  />
-                  <ActionButton
-                    label="Chat để AI tư vấn trước"
-                    icon="chat"
-                    variant="heroSecondary"
-                    onPress={() => router.push('/(tabs)/assistant')}
-                  />
-                </View>
-              </LiquidGlassCard>
-            ) : (
-              <LiquidGlassCard variant="canopy" contentStyle={styles.heroCard}>
-                <View style={styles.phaseRow}>
-                  <BadgePill
-                    icon={phase.icon}
-                    label={phase.label}
-                    color={phase.color}
-                    bg={phase.bg}
-                  />
-                  <View style={[styles.versionChip, { backgroundColor: theme.heroSurface }]}>
-                    <Text style={[styles.versionTag, { color: theme.heroSub }]}>
-                      v{itinerary.version}
-                    </Text>
-                  </View>
-                </View>
-
-                <Text style={[styles.heroTitle, { color: theme.heroInk }]}>
-                  {meta?.title || 'Hành trình TP.HCM ⇄ Đà Lạt'}
-                </Text>
-
-                {/* Flighty Mono Telemetry Strip */}
-                <View style={styles.heroMetaRow}>
-                  <View style={[styles.monoChip, { backgroundColor: theme.heroSurface }]}>
-                    <AppIcon name="calendar" size={13} color={theme.heroSub} weight="duotone" />
-                    <Text style={[styles.monoChipText, { color: theme.heroInk }]}>
-                      {itinerary.departure_date.slice(5)} → {itinerary.return_date.slice(5)} ({itinerary.days.length}N)
-                    </Text>
-                  </View>
-                  {meta?.estimated_budget?.total_distance_km ? (
-                    <View style={[styles.monoChip, { backgroundColor: theme.heroSurface }]}>
-                      <AppIcon name="gauge" size={13} color={theme.heroSub} weight="duotone" />
-                      <Text style={[styles.monoChipText, { color: theme.heroInk }]}>
-                        {meta.estimated_budget.total_distance_km} KM
-                      </Text>
-                    </View>
-                  ) : null}
-                  {meta?.stay_place_name ? (
-                    <View style={[styles.monoChip, { backgroundColor: theme.heroSurface }]}>
-                      <AppIcon name="home" size={13} color={theme.heroSub} weight="duotone" />
-                      <Text
-                        style={[styles.monoChipText, { color: theme.heroInk }]}
-                        numberOfLines={1}
-                      >
-                        {meta.stay_place_name}
-                      </Text>
-                    </View>
-                  ) : null}
-                </View>
-
-                {/* Luminous Progress Bar */}
-                <View style={styles.progressWrap}>
-                  <View style={styles.progressMeta}>
-                    <Text style={[styles.progressLabel, { color: theme.heroSub }]}>
-                      Tiến độ hành trình · {doneCount}/{allActivities.length} chặng
-                    </Text>
-                    <Text style={[styles.progressPct, { color: theme.heroInk }]}>
-                      {progressPct}%
-                    </Text>
-                  </View>
-                  <View style={[styles.progressTrack, { backgroundColor: theme.heroSurface }]}>
-                    <View
+                    <Text
                       style={[
-                        styles.progressFill,
-                        { width: `${Math.max(progressPct, 3)}%`, backgroundColor: theme.accent },
+                        styles.forecastRain,
+                        { color: d.rain_prob_pct >= 50 ? theme.primary : theme.muted },
                       ]}
-                    />
+                    >
+                      {d.rain_prob_pct}% mưa
+                    </Text>
                   </View>
-                </View>
+                ))}
+              </View>
+            )}
+          </View>
+        )}
 
-                {/* Flighty 2-Column Telemetry Tiles */}
-                {!!meta?.estimated_budget?.total_vnd && (
-                  <View style={styles.budgetGrid}>
-                    <View style={[styles.budgetTile, { backgroundColor: theme.heroSurface }]}>
-                      <Text style={[styles.budgetTileLabel, { color: theme.heroSub }]}>
-                        DỰ KIẾN CHI PHÍ
-                      </Text>
-                      <Text style={[styles.budgetTileVal, { color: theme.heroInk }]}>
-                        {formatVnd(meta.estimated_budget.total_vnd)}
-                        {meta.budget_vnd ? ` / ${formatVnd(meta.budget_vnd)}` : ''}
-                      </Text>
-                    </View>
-                    <View style={[styles.budgetTile, { backgroundColor: theme.heroSurface }]}>
-                      <Text style={[styles.budgetTileLabel, { color: theme.heroSub }]}>
-                        XĂNG · LƯU TRÚ
-                      </Text>
-                      <Text style={[styles.budgetTileVal, { color: theme.heroInk }]}>
-                        {formatVnd(meta.estimated_budget.fuel_vnd)} ·{' '}
-                        {formatVnd(meta.estimated_budget.stay_vnd)}
-                      </Text>
-                    </View>
-                  </View>
-                )}
+        {/* Popular Destinations Strip */}
+        <View style={styles.sectionBlock}>
+          <View style={styles.sectionHead}>
+            <View>
+              <Text style={[styles.sectionTitle, { color: theme.ink }]}>Điểm đến phổ biến</Text>
+              <Text style={[styles.sectionSub, { color: theme.muted }]}>
+                Chạm để đổi thành phố khám phá & lập lịch
+              </Text>
+            </View>
+            <Pressable onPress={() => setDestModalOpen(true)}>
+              <Text style={[styles.seeAll, { color: theme.primary }]}>Tìm thêm</Text>
+            </Pressable>
+          </View>
 
-                <View style={styles.heroActionsRow}>
-                  <ActionButton
-                    label="Bản đồ Live"
-                    icon="map"
-                    variant="heroPrimary"
-                    onPress={() => router.push('/(tabs)/trip')}
-                    style={{ flex: 1 }}
-                  />
-                  <ActionButton
-                    label="1-Tap ADAPT"
-                    icon="bolt"
-                    variant="accent"
-                    onPress={() => setAdaptOpen(true)}
-                    style={{ flex: 1 }}
-                  />
-                </View>
-
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.hScroll}>
+            {destinations.map(dest => {
+              const active = dest.destination_id === activeDestination.destination_id;
+              return (
                 <Pressable
-                  onPress={() => setPlanOpen(true)}
-                  accessibilityRole="button"
-                  style={({ pressed }) => [styles.newPlanLink, pressed && { opacity: 0.72 }]}
+                  key={dest.destination_id}
+                  onPress={() => setActiveDestination(dest)}
+                  style={[
+                    styles.destChipCard,
+                    {
+                      backgroundColor: active ? theme.primarySoft : theme.surface,
+                      borderColor: active ? theme.primary : theme.border,
+                    },
+                  ]}
                 >
-                  <AppIcon name="plusCircle" size={15} color={theme.heroSub} weight="duotone" />
-                  <Text style={[styles.newPlanLinkText, { color: theme.heroSub }]}>
-                    Tạo chuyến đi mới khác
+                  <View style={styles.destChipTop}>
+                    <Text style={[styles.destChipName, { color: active ? theme.primary : theme.ink }]}>
+                      {dest.name}
+                    </Text>
+                    {dest.catalog_status === 'CURATED' && (
+                      <View style={[styles.curatedDot, { backgroundColor: theme.primary }]} />
+                    )}
+                  </View>
+                  <Text numberOfLines={1} style={[styles.destChipRegion, { color: theme.muted }]}>
+                    {dest.region}
                   </Text>
                 </Pressable>
-              </LiquidGlassCard>
-            )}
-          </StaggerView>
+              );
+            })}
+          </ScrollView>
+        </View>
 
-          {/* Asymmetric Bento Discovery Grid (Variance 8/10: ~1.38:1 + 1:1.38, zero horizontal overflow) */}
-          <StaggerView index={3}>
-            <View style={styles.bentoStack}>
-              {/* Row 1: Wide Homestay + Compact Cafe */}
-              <View style={styles.bentoRow}>
-                <LiquidGlassPressable
-                  onPress={() => router.push('/(tabs)/explore?cat=STAY')}
-                  accessibilityRole="button"
-                  accessibilityLabel="Khám phá Homestay view rừng thông"
-                  style={{ flex: 1.38, minWidth: 0 }}
-                >
-                  <LiquidGlassCard
-                    variant="surface"
-                    borderRadius={radius.xl}
-                    style={{ flex: 1 }}
-                    contentStyle={styles.bentoWide}
-                  >
-                    <View style={styles.bentoHeader}>
-                      <IconBadge name="home" color={theme.catStay} bg={theme.catStaySoft} size="md" />
-                      <AppIcon name="arrowRight" size={16} color={theme.muted} weight="bold" />
-                    </View>
-                    <View style={{ gap: 3 }}>
-                      <Text style={[styles.bentoTitle, { color: theme.ink }]} numberOfLines={2}>
-                        Homestay rừng thông
-                      </Text>
-                      <Text style={[styles.bentoSub, { color: theme.muted }]} numberOfLines={2}>
-                        {selectedStayName
-                          ? `Đang chọn: ${selectedStayName}`
-                          : '16 chỗ ở thật có giá chuẩn'}
-                      </Text>
-                    </View>
-                  </LiquidGlassCard>
-                </LiquidGlassPressable>
+        {/* Place Carousels */}
+        {loadingFeed ? (
+          <View style={styles.loaderWrap}>
+            <ActivityIndicator size="small" color={theme.primary} />
+            <Text style={[styles.loaderText, { color: theme.muted }]}>
+              Đang tải gợi ý tại {activeDestination.name}...
+            </Text>
+          </View>
+        ) : (
+          <>
+            <PlaceCarouselSection
+              title={`Lưu trú nổi bật tại ${activeDestination.name}`}
+              subtitle="Khách sạn, homestay & resort đánh giá cao"
+              places={stays}
+              onSeeAll={() => router.push({ pathname: '/(tabs)/explore', params: { category: 'STAY' } })}
+              onSelectPlace={p => router.push(`/place/${encodeURIComponent(p.place_id)}`)}
+              onAddPlace={p => setAddTarget(p)}
+            />
 
-                <LiquidGlassPressable
-                  onPress={() => router.push('/(tabs)/explore?cat=COFFEE')}
-                  accessibilityRole="button"
-                  accessibilityLabel="Khám phá Cafe săn mây"
-                  style={{ flex: 1, minWidth: 0 }}
-                >
-                  <LiquidGlassCard
-                    variant="surface"
-                    borderRadius={radius.xl}
-                    style={{ flex: 1 }}
-                    contentStyle={styles.bentoCompact}
-                  >
-                    <IconBadge name="coffee" color={theme.catCoffee} bg={theme.catCoffeeSoft} size="md" />
-                    <View style={{ gap: 2 }}>
-                      <Text style={[styles.bentoTitle, { color: theme.ink }]} numberOfLines={2}>
-                        Cafe săn mây
-                      </Text>
-                      <Text style={[styles.bentoMono, { color: theme.pine }]}>20 QUÁN</Text>
-                    </View>
-                  </LiquidGlassCard>
-                </LiquidGlassPressable>
-              </View>
+            <PlaceCarouselSection
+              title="Ẩm thực đáng thử"
+              subtitle="Quán ăn địa phương & nhà hàng được yêu thích"
+              places={foods}
+              onSeeAll={() => router.push({ pathname: '/(tabs)/explore', params: { category: 'FOOD' } })}
+              onSelectPlace={p => router.push(`/place/${encodeURIComponent(p.place_id)}`)}
+              onAddPlace={p => setAddTarget(p)}
+            />
 
-              {/* Row 2: Compact Food + Wide Social Review AI */}
-              <View style={styles.bentoRow}>
-                <LiquidGlassPressable
-                  onPress={() => router.push('/(tabs)/explore?cat=FOOD')}
-                  accessibilityRole="button"
-                  accessibilityLabel="Khám phá Ẩm thực nóng Đà Lạt"
-                  style={{ flex: 1, minWidth: 0 }}
-                >
-                  <LiquidGlassCard
-                    variant="surface"
-                    borderRadius={radius.xl}
-                    style={{ flex: 1 }}
-                    contentStyle={styles.bentoCompact}
-                  >
-                    <IconBadge name="food" color={theme.catFood} bg={theme.catFoodSoft} size="md" />
-                    <View style={{ gap: 2 }}>
-                      <Text style={[styles.bentoTitle, { color: theme.ink }]} numberOfLines={2}>
-                        Ẩm thực nóng
-                      </Text>
-                      <Text style={[styles.bentoMono, { color: theme.catFood }]}>18 ĐẶC SẢN</Text>
-                    </View>
-                  </LiquidGlassCard>
-                </LiquidGlassPressable>
+            <PlaceCarouselSection
+              title="Cà phê & Không gian thư giãn"
+              subtitle="Quán view đẹp, làm việc hoặc nghỉ chân"
+              places={cafes}
+              onSeeAll={() => router.push({ pathname: '/(tabs)/explore', params: { category: 'CAFE' } })}
+              onSelectPlace={p => router.push(`/place/${encodeURIComponent(p.place_id)}`)}
+              onAddPlace={p => setAddTarget(p)}
+            />
 
-                <LiquidGlassPressable
-                  onPress={() => setSocialOpen(true)}
-                  accessibilityRole="button"
-                  accessibilityLabel="Dán bài review mạng xã hội để AI trích xuất"
-                  style={{ flex: 1.38, minWidth: 0 }}
-                >
-                  <LiquidGlassCard
-                    variant="tinted"
-                    tintBg={theme.isDark ? 'rgba(53, 31, 20, 0.72)' : 'rgba(253, 236, 227, 0.80)'}
-                    tintBorder={theme.accentBorder}
-                    borderRadius={radius.xl}
-                    style={{ flex: 1 }}
-                    contentStyle={styles.bentoWide}
-                  >
-                    <View style={styles.bentoHeader}>
-                      <IconBadge
-                        name="article"
-                        color={theme.accentDark}
-                        bg={theme.isDark ? 'rgba(242,140,82,0.18)' : '#FFFFFF'}
-                        size="md"
-                      />
-                      <BadgePill
-                        icon="sparkle"
-                        label="AI TÁCH"
-                        color={theme.accentDark}
-                        bg={theme.isDark ? 'rgba(242,140,82,0.18)' : 'rgba(255,255,255,0.78)'}
-                      />
-                    </View>
-                    <View style={{ gap: 3 }}>
-                      <Text style={[styles.bentoTitle, { color: theme.ink }]} numberOfLines={2}>
-                        Dán Review Threads / TikTok
-                      </Text>
-                      <Text style={[styles.bentoSub, { color: theme.inkSecondary }]} numberOfLines={2}>
-                        Tự tách giá, độ dốc & thêm vào lịch
-                      </Text>
-                    </View>
-                  </LiquidGlassCard>
-                </LiquidGlassPressable>
-              </View>
-            </View>
-          </StaggerView>
-
-          {/* Apple Weather Frost Strip (Non-truncated station names!) */}
-          {weather && (
-            <StaggerView index={4}>
-              <LiquidGlassCard variant="surface" contentStyle={styles.sectionCard}>
-                <SectionHeader
-                  icon="cloudSun"
-                  iconColor={theme.coolAccent}
-                  iconBg={theme.coolAccentSoft}
-                  title="Thời tiết dọc tuyến QL20"
-                  serif
-                  right={
-                    <BadgePill
-                      icon={weather.source === 'OPEN_METEO_LIVE' ? 'broadcast' : 'cloud'}
-                      label={weather.source === 'OPEN_METEO_LIVE' ? 'LIVE' : 'DỰ BÁO'}
-                      mono
-                      color={theme.success}
-                      bg={theme.successSoft}
-                    />
-                  }
-                />
-                <Text style={[styles.muted, { color: theme.inkSecondary }]}>{weather.summary}</Text>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.weatherRow}
-                >
-                  {weather.checkpoints.map(cp => {
-                    const highRain = cp.rain_prob_pct >= 50;
-                    return (
-                      <View
-                        key={cp.id}
-                        style={[
-                          styles.weatherChip,
-                          {
-                            backgroundColor: theme.glassInset,
-                            borderColor: highRain ? theme.dangerBorder : theme.border,
-                          },
-                        ]}
-                      >
-                        <View style={styles.weatherChipTop}>
-                          <WeatherConditionIcon
-                            rawIcon={cp.icon}
-                            rainProbPct={cp.rain_prob_pct}
-                            size={24}
-                          />
-                          <View
-                            style={[
-                              styles.rainBadge,
-                              {
-                                backgroundColor: highRain ? theme.dangerSoft : theme.coolAccentSoft,
-                              },
-                            ]}
-                          >
-                            <AppIcon
-                              name="drop"
-                              size={11}
-                              color={highRain ? theme.danger : theme.coolAccent}
-                              weight="fill"
-                            />
-                            <Text
-                              style={[
-                                styles.weatherRain,
-                                { color: highRain ? theme.danger : theme.coolAccent },
-                              ]}
-                            >
-                              {cp.rain_prob_pct}%
-                            </Text>
-                          </View>
-                        </View>
-                        <Text
-                          style={[styles.weatherName, { color: theme.ink }]}
-                          numberOfLines={2}
-                        >
-                          {cp.name}
-                        </Text>
-                        <Text style={[styles.weatherTemp, { color: theme.pine }]}>
-                          {cp.temp_min_c}° – {cp.temp_max_c}°C
-                        </Text>
-                      </View>
-                    );
-                  })}
-                </ScrollView>
-              </LiquidGlassCard>
-            </StaggerView>
-          )}
-
-          {/* Collapsible Pre-Trip Preparation Deck (Default top 3 for Density 5/10) */}
-          {checklist.length > 0 && (
-            <StaggerView index={5}>
-              <LiquidGlassCard variant="surface" contentStyle={styles.sectionCard}>
-                <SectionHeader
-                  icon="shield"
-                  iconColor={theme.pine}
-                  iconBg={theme.pineSoft}
-                  title="Chuẩn bị trước chuyến đi"
-                  subtitle={`Cá nhân hóa theo xe máy · ${checklistDone}/${checklist.length} hoàn tất`}
-                  serif
-                  right={
-                    <Pressable
-                      onPress={() => setShowAllChecklist(v => !v)}
-                      accessibilityRole="button"
-                      hitSlop={8}
-                      style={[
-                        styles.expandBtn,
-                        { backgroundColor: theme.pineSoft, borderColor: theme.pineBorder },
-                      ]}
-                    >
-                      <Text style={[styles.expandLink, { color: theme.pine }]}>
-                        {showAllChecklist ? 'Thu gọn' : `Xem ${checklist.length}`}
-                      </Text>
-                    </Pressable>
-                  }
-                />
-
-                {(showAllChecklist ? checklist : checklist.slice(0, 3)).map(item => {
-                  const catInfo = CHECKLIST_CAT_META[item.category] ?? {
-                    label: item.category,
-                    icon: 'checkSquare' as AppIconName,
-                  };
-                  return (
-                    <Pressable
-                      key={item.item_id}
-                      disabled={togglingId === item.item_id}
-                      onPress={() => void onToggleChecklist(item)}
-                      accessibilityRole="checkbox"
-                      accessibilityState={{
-                        checked: item.is_checked,
-                        disabled: togglingId === item.item_id,
-                      }}
-                      accessibilityLabel={item.title}
-                      style={({ pressed }) => [
-                        styles.checkRow,
-                        { borderColor: theme.border, opacity: pressed ? 0.78 : 1 },
-                      ]}
-                    >
-                      <View
-                        style={[
-                          styles.checkbox,
-                          {
-                            borderColor: item.is_checked ? theme.pine : theme.borderStrong,
-                            backgroundColor: item.is_checked ? theme.pine : 'transparent',
-                          },
-                        ]}
-                      >
-                        {item.is_checked ? (
-                          <AppIcon name="check" size={14} color={theme.onPine} weight="bold" />
-                        ) : null}
-                      </View>
-                      <View style={{ flex: 1, gap: 3 }}>
-                        <View style={styles.checkCatRow}>
-                          <AppIcon
-                            name={catInfo.icon}
-                            size={12}
-                            color={theme.accentDark}
-                            weight="duotone"
-                          />
-                          <Text style={[styles.checkCat, { color: theme.accentDark }]}>
-                            {catInfo.label}
-                          </Text>
-                        </View>
-                        <Text
-                          style={[
-                            styles.checkTitle,
-                            { color: item.is_checked ? theme.muted : theme.ink },
-                            item.is_checked && styles.checkTitleDone,
-                          ]}
-                        >
-                          {item.title}
-                        </Text>
-                        {!!item.reason && (
-                          <Text style={[styles.checkReason, { color: theme.muted }]}>
-                            {item.reason}
-                          </Text>
-                        )}
-                      </View>
-                    </Pressable>
-                  );
-                })}
-              </LiquidGlassCard>
-            </StaggerView>
-          )}
-        </Animated.ScrollView>
-
-        <PlanBuilderModal
-          visible={planOpen}
-          onClose={() => setPlanOpen(false)}
-          onConfirmed={confirmed => {
-            setEnriched(confirmed);
-            router.push('/(tabs)/trip');
-          }}
-        />
-
-        <SocialImportModal visible={socialOpen} onClose={() => setSocialOpen(false)} />
-
-        {itinerary && (
-          <QuickAdaptSheet
-            visible={adaptOpen}
-            onClose={() => setAdaptOpen(false)}
-            itineraryId={itinerary.itinerary_id}
-            dayNumber={tracking?.active_day_number || (itinerary.days.length >= 2 ? 2 : 1)}
-            baseVersion={itinerary.version}
-            currentLat={tracking?.current_lat}
-            currentLng={tracking?.current_lng}
-            onApplied={updated => setEnriched(updated)}
-          />
+            <PlaceCarouselSection
+              title="Điểm tham quan & Trải nghiệm"
+              subtitle="Danh thắng, thiên nhiên và văn hóa bản địa"
+              places={sights}
+              onSeeAll={() => router.push({ pathname: '/(tabs)/explore', params: { category: 'SIGHTSEEING' } })}
+              onSelectPlace={p => router.push(`/place/${encodeURIComponent(p.place_id)}`)}
+              onAddPlace={p => setAddTarget(p)}
+            />
+          </>
         )}
-      </SafeAreaView>
-    </SylvanScene>
+
+        {/* Social Review Extractor Card */}
+        <Pressable
+          onPress={() => setSocialOpen(true)}
+          style={[styles.socialBanner, { backgroundColor: theme.surface, borderColor: theme.border }]}
+        >
+          <View style={[styles.socialIcon, { backgroundColor: theme.accentSoft }]}>
+            <AppIcon name="article" size={22} color={theme.accent} weight="duotone" />
+          </View>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={[styles.socialTitle, { color: theme.ink }]}>
+              Thấy địa điểm hay trên Facebook, Threads, TikTok?
+            </Text>
+            <Text style={[styles.socialSub, { color: theme.muted }]}>
+              Dán bài review để AI tự trích xuất, định vị bản đồ và thêm thẳng vào chuyến đi.
+            </Text>
+          </View>
+          <AppIcon name="caretRight" size={18} color={theme.muted} weight="bold" />
+        </Pressable>
+      </ScrollView>
+
+      <DestinationPickerModal
+        visible={destModalOpen}
+        selectedId={activeDestination.destination_id}
+        onSelect={d => setActiveDestination(d)}
+        onClose={() => setDestModalOpen(false)}
+      />
+
+      <TripWizardModal
+        visible={wizardOpen}
+        initialDestination={activeDestination}
+        onClose={() => setWizardOpen(false)}
+        onCreated={() => router.push('/(tabs)/trip')}
+      />
+
+      <AddToTripSheet
+        visible={Boolean(addTarget)}
+        place={addTarget}
+        onClose={() => setAddTarget(null)}
+        onAdded={(_, msg) => showToast(msg)}
+        onRequestNewTrip={() => setWizardOpen(true)}
+      />
+
+      <SocialImportModal
+        visible={socialOpen}
+        onClose={() => setSocialOpen(false)}
+        onRequestNewTrip={() => setWizardOpen(true)}
+      />
+    </SafeAreaView>
+  );
+}
+
+function PlaceCarouselSection({
+  title,
+  subtitle,
+  places,
+  onSeeAll,
+  onSelectPlace,
+  onAddPlace,
+}: {
+  title: string;
+  subtitle: string;
+  places: PlaceV3[];
+  onSeeAll: () => void;
+  onSelectPlace: (p: PlaceV3) => void;
+  onAddPlace: (p: PlaceV3) => void;
+}) {
+  const { theme } = useAppTheme();
+  if (places.length === 0) return null;
+
+  return (
+    <View style={styles.sectionBlock}>
+      <View style={styles.sectionHead}>
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.sectionTitle, { color: theme.ink }]}>{title}</Text>
+          <Text style={[styles.sectionSub, { color: theme.muted }]}>{subtitle}</Text>
+        </View>
+        <Pressable onPress={onSeeAll} hitSlop={8}>
+          <Text style={[styles.seeAll, { color: theme.primary }]}>Xem tất cả</Text>
+        </Pressable>
+      </View>
+
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.hScroll}>
+        {places.map(p => (
+          <PlaceCardV3
+            key={p.place_id}
+            place={p}
+            compact
+            onPress={() => onSelectPlace(p)}
+            onAddPress={() => onAddPlace(p)}
+          />
+        ))}
+      </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  content: {
-    paddingHorizontal: spacing.md,
-    paddingTop: spacing.sm,
-    gap: 14,
+  scrollContent: {
+    padding: spacing.md,
+    paddingBottom: 32,
+    gap: 18,
     width: '100%',
-    maxWidth: 740,
+    maxWidth: 760,
     alignSelf: 'center',
   },
-  topRow: {
+  headerBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: spacing.sm,
+    gap: 10,
   },
-  telemetryEyebrowRow: {
+  destPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+  },
+  destLabel: {
+    fontSize: 10.5,
+    fontFamily: fonts.sansMedium,
+  },
+  destValueRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  destValue: {
+    fontSize: 15,
+    fontFamily: fonts.sansBold,
+  },
+  headerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  newTripBtn: {
+    minHeight: 42,
+    paddingHorizontal: 13,
+    borderRadius: radius.pill,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
   },
-  eyebrow: {
-    fontSize: 11,
-    fontFamily: fonts.monoBold,
-    letterSpacing: 0.7,
-    fontVariant: ['tabular-nums'],
-  },
-  greeting: {
-    fontSize: 28,
-    fontFamily: fonts.serifBold,
-    lineHeight: 35,
-    letterSpacing: -0.4,
-  },
-  topActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  aiMiniBtn: {
-    minHeight: 44,
-    paddingHorizontal: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  aiMiniText: {
+  newTripBtnText: {
+    color: '#FFFFFF',
+    fontSize: 13,
     fontFamily: fonts.sansBold,
-    fontSize: 13,
   },
-  memoryPill: {
+  searchBar: {
+    minHeight: 50,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    paddingLeft: 14,
+    paddingRight: 8,
     flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 13,
-    paddingVertical: 11,
-    gap: 10,
-    minHeight: 54,
-  },
-  memoryLabel: {
-    fontSize: 10,
-    fontFamily: fonts.monoBold,
-    letterSpacing: 0.6,
-  },
-  memoryText: {
-    fontSize: 13,
-    fontFamily: fonts.sansSemiBold,
-  },
-  loadingCard: {
-    padding: spacing.xl,
     alignItems: 'center',
     gap: 10,
   },
-  heroCard: {
-    padding: spacing.lg,
-    gap: spacing.sm,
+  searchPlaceholder: {
+    flex: 1,
+    fontSize: 13.5,
+    fontFamily: fonts.sans,
   },
-  heroBadge: {
-    alignSelf: 'flex-start',
-    flexDirection: 'row',
+  mapShortcut: {
+    width: 34,
+    height: 34,
+    borderRadius: radius.md,
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 11,
-    paddingVertical: 5,
-    borderRadius: radius.pill,
+    justifyContent: 'center',
   },
-  heroBadgeText: {
-    fontSize: 10.5,
-    fontFamily: fonts.monoBold,
-    letterSpacing: 0.5,
-  },
-  phaseRow: {
+  catGrid: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: spacing.xs,
+    gap: 6,
   },
-  versionChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: radius.pill,
-  },
-  versionTag: {
-    fontSize: 11,
-    fontFamily: fonts.monoBold,
-    fontVariant: ['tabular-nums'],
-  },
-  heroTitle: {
-    fontSize: 25,
-    fontFamily: fonts.serifBold,
-    lineHeight: 32,
-    letterSpacing: -0.3,
-  },
-  heroSub: {
-    fontSize: 13,
-    fontFamily: fonts.sans,
-    lineHeight: 20,
-  },
-  heroStayHint: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    paddingHorizontal: 11,
-    paddingVertical: 8,
-    borderRadius: radius.md,
-  },
-  heroStayHintText: {
+  catTile: {
     flex: 1,
-    fontSize: 12,
+    alignItems: 'center',
+    gap: 6,
+  },
+  catCircle: {
+    width: 52,
+    height: 52,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  catLabel: {
+    fontSize: 11.5,
     fontFamily: fonts.sansSemiBold,
+    textAlign: 'center',
   },
-  heroMetaRow: {
+  toastBar: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 7,
+    alignItems: 'center',
+    gap: 8,
+    padding: 12,
+    borderRadius: radius.md,
+    borderWidth: 1,
   },
-  monoChip: {
+  toastText: {
+    flex: 1,
+    fontSize: 13,
+    fontFamily: fonts.sansBold,
+  },
+  tripCard: {
+    borderRadius: radius.xl,
+    padding: 16,
+    gap: 10,
+  },
+  tripCardTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  tripBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
     paddingHorizontal: 9,
-    paddingVertical: 5,
-    borderRadius: radius.sm,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
   },
-  monoChipText: {
+  tripBadgeText: {
+    fontSize: 10.5,
+    fontFamily: fonts.monoBold,
+  },
+  tripDates: {
     fontSize: 11.5,
     fontFamily: fonts.mono,
-    fontVariant: ['tabular-nums'],
   },
-  progressWrap: {
-    gap: 6,
+  tripTitle: {
+    fontSize: 19,
+    fontFamily: fonts.sansExtraBold,
+    letterSpacing: -0.3,
+  },
+  tripMeta: {
+    fontSize: 12.5,
+    fontFamily: fonts.sans,
+  },
+  tripStatsRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  tripStatPill: {
+    flex: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: radius.md,
+    gap: 2,
+  },
+  tripStatLabel: {
+    fontSize: 10.5,
+    fontFamily: fonts.sans,
+  },
+  tripStatVal: {
+    fontSize: 14,
+    fontFamily: fonts.monoBold,
+  },
+  tripActions: {
+    flexDirection: 'row',
+    gap: 10,
     marginTop: 2,
   },
-  progressMeta: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  progressLabel: {
-    fontSize: 12,
-    fontFamily: fonts.sansSemiBold,
-  },
-  progressPct: {
-    fontSize: 12,
-    fontFamily: fonts.monoBold,
-    fontVariant: ['tabular-nums'],
-  },
-  progressTrack: {
-    height: 7,
-    borderRadius: radius.pill,
-    overflow: 'hidden',
-  },
-  progressFill: {
-    height: '100%',
-    borderRadius: radius.pill,
-  },
-  budgetGrid: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  budgetTile: {
-    flex: 1,
-    borderRadius: radius.md,
-    padding: 11,
-    gap: 3,
-  },
-  budgetTileLabel: {
-    fontSize: 10,
-    fontFamily: fonts.mono,
-    letterSpacing: 0.4,
-  },
-  budgetTileVal: {
-    fontSize: 15,
-    fontFamily: fonts.monoBold,
-    fontVariant: ['tabular-nums'],
-  },
-  heroActions: {
-    gap: 9,
-    marginTop: 4,
-  },
-  heroActionsRow: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 4,
-  },
-  newPlanLink: {
-    minHeight: 40,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  newPlanLinkText: {
-    fontSize: 13,
-    fontFamily: fonts.sansBold,
-  },
-  bentoStack: {
-    gap: 10,
-  },
-  bentoRow: {
-    flexDirection: 'row',
-    alignItems: 'stretch',
-    gap: 10,
-  },
-  bentoWide: {
-    flex: 1,
-    padding: 14,
-    minHeight: 124,
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  bentoCompact: {
-    flex: 1,
-    padding: 13,
-    minHeight: 124,
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  bentoHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 6,
-  },
-  bentoTitle: {
-    fontSize: 15,
-    fontFamily: fonts.sansBold,
-    letterSpacing: -0.2,
-  },
-  bentoSub: {
-    fontSize: 12,
-    fontFamily: fonts.sans,
-    lineHeight: 17,
-  },
-  bentoMono: {
-    fontSize: 11,
-    fontFamily: fonts.monoBold,
-    letterSpacing: 0.4,
-  },
-  sectionCard: {
-    padding: spacing.md,
+  plannerBanner: {
+    borderRadius: radius.xl,
+    padding: 18,
     gap: 12,
   },
-  muted: {
+  plannerTitle: {
+    fontSize: 19,
+    fontFamily: fonts.sansExtraBold,
+    letterSpacing: -0.3,
+  },
+  plannerSub: {
     fontSize: 13,
     fontFamily: fonts.sans,
     lineHeight: 19,
   },
-  weatherRow: {
-    gap: 10,
-    paddingRight: 8,
-  },
-  weatherChip: {
-    width: 162,
+  weatherCard: {
     borderRadius: radius.lg,
     borderWidth: 1,
-    padding: 12,
-    gap: 6,
+    padding: 14,
+    gap: 12,
   },
-  weatherChipTop: {
+  weatherLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  weatherTopLine: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 8,
+    flexWrap: 'wrap',
+  },
+  weatherTemp: {
+    fontSize: 22,
+    fontFamily: fonts.monoBold,
+  },
+  weatherCity: {
+    fontSize: 13.5,
+    fontFamily: fonts.sansBold,
+  },
+  weatherAdv: {
+    fontSize: 12,
+    fontFamily: fonts.sans,
+    lineHeight: 17,
+    marginTop: 2,
+  },
+  weatherForecast: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    borderTopWidth: 1,
+    paddingTop: 10,
+  },
+  forecastDay: {
+    alignItems: 'center',
+    gap: 3,
+    flex: 1,
+  },
+  forecastDate: {
+    fontSize: 11,
+    fontFamily: fonts.mono,
+  },
+  forecastTemp: {
+    fontSize: 11.5,
+    fontFamily: fonts.monoBold,
+  },
+  forecastRain: {
+    fontSize: 10.5,
+    fontFamily: fonts.sansMedium,
+  },
+  sectionBlock: {
+    gap: 10,
+  },
+  sectionHead: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 10,
   },
-  weatherName: {
-    fontSize: 13,
+  sectionTitle: {
+    fontSize: 17,
     fontFamily: fonts.sansBold,
-    lineHeight: 18,
+    letterSpacing: -0.2,
   },
-  weatherTemp: {
-    fontSize: 15,
-    fontFamily: fonts.monoBold,
-    fontVariant: ['tabular-nums'],
-  },
-  rainBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
-  },
-  weatherRain: {
-    fontSize: 11,
-    fontFamily: fonts.monoBold,
-    fontVariant: ['tabular-nums'],
-  },
-  expandBtn: {
-    minHeight: 34,
-    paddingHorizontal: 11,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    justifyContent: 'center',
-  },
-  expandLink: {
-    fontSize: 12,
-    fontFamily: fonts.sansBold,
-  },
-  checkRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 11,
-    paddingTop: 11,
-    borderTopWidth: StyleSheet.hairlineWidth,
-  },
-  checkbox: {
-    width: 24,
-    height: 24,
-    borderRadius: 8,
-    borderWidth: 1.8,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 2,
-  },
-  checkCatRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  checkCat: {
-    fontSize: 11,
-    fontFamily: fonts.sansBold,
-  },
-  checkTitle: {
-    fontSize: 14,
-    fontFamily: fonts.sansBold,
-    lineHeight: 20,
-  },
-  checkTitleDone: {
-    textDecorationLine: 'line-through',
-  },
-  checkReason: {
+  sectionSub: {
     fontSize: 12,
     fontFamily: fonts.sans,
-    lineHeight: 18,
+    marginTop: 1,
+  },
+  seeAll: {
+    fontSize: 13,
+    fontFamily: fonts.sansBold,
+  },
+  hScroll: {
+    gap: 12,
+    paddingRight: 8,
+  },
+  destChipCard: {
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    minWidth: 124,
+    gap: 2,
+  },
+  destChipTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  destChipName: {
+    fontSize: 14,
+    fontFamily: fonts.sansBold,
+  },
+  curatedDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  destChipRegion: {
+    fontSize: 11.5,
+    fontFamily: fonts.sans,
+  },
+  loaderWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 24,
+  },
+  loaderText: {
+    fontSize: 13,
+    fontFamily: fonts.sans,
+  },
+  socialBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 14,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+  },
+  socialIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  socialTitle: {
+    fontSize: 14,
+    fontFamily: fonts.sansBold,
+  },
+  socialSub: {
+    fontSize: 12,
+    fontFamily: fonts.sans,
+    lineHeight: 17,
   },
 });

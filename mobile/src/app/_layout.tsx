@@ -9,30 +9,37 @@ import {
   JetBrainsMono_500Medium,
   JetBrainsMono_700Bold,
 } from '@expo-google-fonts/jetbrains-mono';
-import {
-  PlayfairDisplay_600SemiBold,
-  PlayfairDisplay_600SemiBold_Italic,
-  PlayfairDisplay_700Bold,
-} from '@expo-google-fonts/playfair-display';
 import { useFonts } from 'expo-font';
 import { Stack, router, useSegments } from 'expo-router';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { token } from '@/features/plan/api';
 import { PlanProvider } from '@/features/plan/state';
-import { AssistantProvider } from '@/features/v2/context';
+import { TravelProvider, useTravel } from '@/features/travel/context';
 import { ThemeProvider, useAppTheme } from '@/theme/ThemeProvider';
 
 function SessionGuard() {
   const segments = useSegments();
+  const { refreshAll } = useTravel();
+  const hydratedRef = useRef(false);
+
   useEffect(() => {
     let active = true;
     const page = String(segments[0] || '');
-    if (!page || page === 'login' || page === 'register') return;
+    if (page === 'login' || page === 'register') {
+      hydratedRef.current = false;
+      return;
+    }
     token()
       .then(t => {
-        if (active && !t) router.replace('/login');
+        if (!active) return;
+        if (!t) {
+          router.replace('/login');
+        } else if (!hydratedRef.current) {
+          hydratedRef.current = true;
+          void refreshAll();
+        }
       })
       .catch(() => {
         if (active) router.replace('/login');
@@ -40,7 +47,8 @@ function SessionGuard() {
     return () => {
       active = false;
     };
-  }, [segments]);
+  }, [segments, refreshAll]);
+
   return null;
 }
 
@@ -60,11 +68,7 @@ function ThemedRootStack() {
 }
 
 export default function Layout() {
-  // Load Triple-Voice Editorial fonts asynchronously without blocking app startup
   useFonts({
-    PlayfairDisplay_600SemiBold,
-    PlayfairDisplay_700Bold,
-    PlayfairDisplay_600SemiBold_Italic,
     BeVietnamPro_400Regular,
     BeVietnamPro_500Medium,
     BeVietnamPro_600SemiBold,
@@ -78,9 +82,9 @@ export default function Layout() {
     <SafeAreaProvider>
       <ThemeProvider>
         <PlanProvider>
-          <AssistantProvider>
+          <TravelProvider>
             <ThemedRootStack />
-          </AssistantProvider>
+          </TravelProvider>
         </PlanProvider>
       </ThemeProvider>
     </SafeAreaProvider>

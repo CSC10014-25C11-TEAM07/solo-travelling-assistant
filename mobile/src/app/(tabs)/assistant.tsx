@@ -1,5 +1,5 @@
-import { router, useFocusEffect } from 'expo-router';
-import { type ComponentRef, useCallback, useRef, useState } from 'react';
+import { router } from 'expo-router';
+import { type ComponentRef, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -12,816 +12,676 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
-import {
-  LiquidGlassCard,
-  LiquidGlassPressable,
-  SylvanScene,
-} from '@/components/glass/LiquidGlass';
+import { AddToTripSheet } from '@/components/travel/AddToTripSheet';
+import { PlaceCardV3 } from '@/components/travel/PlaceCardV3';
+import { SmartReplanSheet } from '@/components/travel/SmartReplanSheet';
+import { TripWizardModal } from '@/components/travel/TripWizardModal';
 import { AppIcon } from '@/components/ui/AppIcon';
-import { BadgePill, IconBadge } from '@/components/ui/travel-primitives';
-import { PlaceCard } from '@/components/v2/PlaceCard';
-import { PlanBuilderModal } from '@/components/v2/PlanBuilderModal';
+import { ActionButton, WeatherConditionIcon } from '@/components/ui/travel-primitives';
 import { SocialImportModal } from '@/components/v2/SocialImportModal';
-import { useAssistant } from '@/features/v2/context';
+import { useTravel } from '@/features/travel/context';
 import {
-  clearChatHistory,
-  completeOnboarding,
-  getChatHistory,
-  sendChatMessage,
-  type ChatMessage,
-} from '@/services/v2-api';
+  clearAssistantHistoryV3,
+  fetchAssistantHistoryV3,
+  formatCurrencyVnd,
+  sendAssistantChatV3,
+  type AssistantMessageV3,
+  type AssistantRichCardV3,
+  type PlaceV3,
+  type ReplanScenarioV3,
+} from '@/services/travel-api';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { fonts, radius, spacing } from '@/theme/highland';
 
-export default function AssistantScreen() {
-  const { profile, setProfile, setEnriched, setSelectedStay, selectedStayId } = useAssistant();
+export default function AssistantConciergeScreen() {
   const { theme } = useAppTheme();
-  const insets = useSafeAreaInsets();
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const { activeDestination, activeTrip, refreshTrips, setActiveTrip } = useTravel();
+
+  const [messages, setMessages] = useState<AssistantMessageV3[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
-  const [aiMode, setAiMode] = useState<string>('');
-  const [planOpen, setPlanOpen] = useState(false);
+
+  const [addTarget, setAddTarget] = useState<PlaceV3 | null>(null);
+  const [wizardOpen, setWizardOpen] = useState(false);
   const [socialOpen, setSocialOpen] = useState(false);
+  const [replanCtx, setReplanCtx] = useState<{
+    tripId: string;
+    scenario: ReplanScenarioV3;
+    note?: string;
+  } | null>(null);
+  const [toast, setToast] = useState('');
+
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const seqRef = useRef(0);
 
-  const loadHistory = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await getChatHistory();
-      setMessages(res.messages);
-      setProfile(res.profile);
-    } finally {
-      setLoading(false);
-    }
-  }, [setProfile]);
+  useEffect(() => {
+    fetchAssistantHistoryV3()
+      .then(list => setMessages(list))
+      .catch(() => setMessages([]))
+      .finally(() => setLoading(false));
+  }, []);
 
-  useFocusEffect(
-    useCallback(() => {
-      void loadHistory();
-    }, [loadHistory])
-  );
+  function showToast(msg: string) {
+    setToast(msg);
+    setTimeout(() => setToast(prev => (prev === msg ? '' : prev)), 3500);
+  }
 
-  async function handleSend(textOverride?: string) {
-    const text = (textOverride ?? input).trim();
+  async function handleSend(overrideText?: string) {
+    const text = (overrideText ?? input).trim();
     if (!text || sending) return;
-    setInput('');
-    const optimistic: ChatMessage = {
-      message_id: `tmp-${Date.now()}`,
+    if (!overrideText) setInput('');
+
+    seqRef.current += 1;
+    const optimisticUser: AssistantMessageV3 = {
+      message_id: `tmp-${seqRef.current}`,
       role: 'user',
       content: text,
       rich_cards: [],
       quick_replies: [],
-      created_at: new Date().toISOString(),
+      created_at: '',
     };
-    setMessages(prev => [...prev, optimistic]);
+    setMessages(prev => [...prev, optimisticUser]);
     setSending(true);
     setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
 
     try {
-      const res = await sendChatMessage(text);
-      setMessages(prev => [
-        ...prev.filter(m => m.message_id !== optimistic.message_id),
-        optimistic,
-        res.message,
-      ]);
-      setProfile(res.profile);
-      setAiMode(res.ai_mode);
-      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 120);
+      const res = await sendAssistantChatV3({
+        message: text,
+        destination_id: activeDestination.destination_id,
+        trip_id: activeTrip?.trip_id ?? null,
+      });
+      setMessages(prev => [...prev, res.message]);
+      if (res.intent === 'LOG_EXPENSE' && activeTrip) {
+        void refreshTrips(activeTrip.trip_id);
+      }
+      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100);
     } catch (e) {
-      setMessages(prev => [
-        ...prev,
-        {
-          message_id: `err-${Date.now()}`,
-          role: 'assistant',
-          content: e instanceof Error ? e.message : 'AI đang bận, bạn thử gửi lại nhé.',
-          rich_cards: [],
-          quick_replies: ['Thử lại'],
-          created_at: new Date().toISOString(),
-        },
-      ]);
+      seqRef.current += 1;
+      const errMsg: AssistantMessageV3 = {
+        message_id: `err-${seqRef.current}`,
+        role: 'assistant',
+        content: e instanceof Error ? e.message : 'Chưa kết nối được trợ lý. Vui lòng thử lại.',
+        rich_cards: [],
+        quick_replies: [],
+        created_at: '',
+      };
+      setMessages(prev => [...prev, errMsg]);
     } finally {
       setSending(false);
     }
   }
 
-  async function handleSkipOnboarding() {
+  async function handleClear() {
     try {
-      const updated = await completeOnboarding();
-      setProfile(updated);
+      await clearAssistantHistoryV3();
+      setMessages([]);
+      showToast('Đã làm mới cuộc trò chuyện.');
     } catch {
-      // navigate anyway
+      // ignore
     }
-    router.replace('/(tabs)');
   }
 
-  async function handleResetChat() {
-    await clearChatHistory();
-    await loadHistory();
-  }
+  const starterPrompts = [
+    `Gợi ý quán ăn địa phương ngon tại ${activeDestination.name}`,
+    `Thời tiết ${activeDestination.name} mấy ngày tới thế nào?`,
+    `Lên kế hoạch du lịch ${activeDestination.name} 3 ngày`,
+    activeTrip ? 'Tóm tắt lịch trình chuyến đi hiện tại của tôi' : `Quán cà phê view đẹp ở ${activeDestination.name}`,
+  ];
 
-  const latestQuickReplies =
-    [...messages].reverse().find(m => m.role === 'assistant' && m.quick_replies?.length > 0)
-      ?.quick_replies ?? [];
-  const dockClearance = Math.max(insets.bottom, Platform.OS === 'web' ? 12 : 10) + 74;
+  function renderRichCard(card: AssistantRichCardV3, idx: number) {
+    if (card.type === 'PLACE_LIST') {
+      return (
+        <View key={idx} style={{ gap: 8 }}>
+          <Text style={[styles.cardHeaderText, { color: theme.ink }]}>{card.title}</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
+            {card.places.map(p => (
+              <PlaceCardV3
+                key={p.place_id}
+                place={p}
+                compact
+                onPress={() => router.push(`/place/${encodeURIComponent(p.place_id)}`)}
+                onAddPress={() => setAddTarget(p)}
+              />
+            ))}
+          </ScrollView>
+        </View>
+      );
+    }
+
+    if (card.type === 'WEATHER_CARD') {
+      const w = card.weather;
+      return (
+        <View key={idx} style={[styles.richBox, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <View style={styles.weatherRow}>
+            <WeatherConditionIcon rawIcon={w.icon_code} rainProbPct={w.rain_prob_pct} size={28} />
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.richTitle, { color: theme.ink }]}>
+                {w.city_name}: {Math.round(w.current_temp_c)}°C · {w.condition}
+              </Text>
+              <Text style={[styles.richSub, { color: theme.muted }]}>
+                {Math.round(w.temp_min_c)}°–{Math.round(w.temp_max_c)}°C · Khả năng mưa {w.rain_prob_pct}%
+              </Text>
+            </View>
+          </View>
+          <Text style={[styles.richBody, { color: theme.inkSecondary }]}>{w.advisory}</Text>
+        </View>
+      );
+    }
+
+    if (card.type === 'TRIP_WIZARD_CTA') {
+      return (
+        <View key={idx} style={[styles.richBox, { backgroundColor: theme.primarySoft, borderColor: theme.primaryBorder }]}>
+          <Text style={[styles.richTitle, { color: theme.primary }]}>{card.title}</Text>
+          <Text style={[styles.richSub, { color: theme.inkSecondary }]}>{card.subtitle}</Text>
+          <ActionButton
+            label="Mở trình tạo chuyến đi"
+            icon="sparkle"
+            onPress={() => setWizardOpen(true)}
+          />
+        </View>
+      );
+    }
+
+    if (card.type === 'REPLAN_ACTION') {
+      return (
+        <View key={idx} style={[styles.richBox, { backgroundColor: theme.accentSoft, borderColor: theme.accentBorder }]}>
+          <Text style={[styles.richTitle, { color: theme.accent }]}>{card.title}</Text>
+          <Text style={[styles.richSub, { color: theme.inkSecondary }]}>{card.subtitle}</Text>
+          <ActionButton
+            label="Xem trước phương án điều chỉnh"
+            icon="sliders"
+            variant="accent"
+            onPress={() =>
+              setReplanCtx({
+                tripId: card.trip_id,
+                scenario: card.scenario,
+                note: card.user_note,
+              })
+            }
+          />
+        </View>
+      );
+    }
+
+    if (card.type === 'EXPENSE_LOGGED') {
+      return (
+        <View key={idx} style={[styles.richBox, { backgroundColor: theme.successSoft, borderColor: theme.successBorder }]}>
+          <View style={styles.weatherRow}>
+            <AppIcon name="checkCircle" size={20} color={theme.success} weight="fill" />
+            <Text style={[styles.richTitle, { color: theme.success, flex: 1 }]}>{card.title}</Text>
+          </View>
+          <Text style={[styles.richSub, { color: theme.inkSecondary }]}>
+            Tổng đã chi: {formatCurrencyVnd(card.total_spent_vnd)}
+            {card.budget_vnd ? ` / ${formatCurrencyVnd(card.budget_vnd)}` : ''}
+          </Text>
+        </View>
+      );
+    }
+
+    if (card.type === 'SOS_EMERGENCY') {
+      return (
+        <View key={idx} style={[styles.richBox, { backgroundColor: theme.dangerSoft, borderColor: theme.dangerBorder }]}>
+          <Text style={[styles.richTitle, { color: theme.danger }]}>{card.title}</Text>
+          <View style={styles.hotlineRow}>
+            {card.hotlines.map(h => (
+              <Pressable
+                key={h.phone}
+                onPress={() => void Linking.openURL(`tel:${h.phone}`)}
+                style={[styles.hotlineBtn, { backgroundColor: theme.dangerSolid }]}
+              >
+                <AppIcon name="phone" size={14} color="#FFFFFF" weight="fill" />
+                <Text style={styles.hotlineText}>
+                  {h.label}: {h.phone}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+          {card.emergency_contact?.phone ? (
+            <Pressable
+              onPress={() => void Linking.openURL(`tel:${card.emergency_contact!.phone}`)}
+              style={[styles.contactBtn, { backgroundColor: theme.surface, borderColor: theme.dangerBorder }]}
+            >
+              <AppIcon name="phone" size={15} color={theme.danger} weight="duotone" />
+              <Text style={[styles.richTitle, { color: theme.danger }]}>
+                Gọi người thân: {card.emergency_contact.name || card.emergency_contact.phone}
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+      );
+    }
+
+    return null;
+  }
 
   return (
-    <SylvanScene>
-      <SafeAreaView style={styles.screen} edges={['top']}>
-        <KeyboardAvoidingView
-          style={styles.container}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        >
-          {/* Liquid Glass Top Bar */}
-          <View style={styles.headerOuter}>
-            <LiquidGlassCard variant="surface" borderRadius={radius.xl} contentStyle={styles.header}>
-              <IconBadge name="sparkle" color={theme.accentDark} bg={theme.accentSoft} size="md" />
-              <View style={{ flex: 1, gap: 2 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                  <Text accessibilityRole="header" style={[styles.title, { color: theme.ink }]}>
-                    Trợ lý AI Co-Pilot
-                  </Text>
-                  {!!aiMode && (
-                    <BadgePill
-                      icon={aiMode === 'GEMINI' ? 'broadcast' : 'bolt'}
-                      label={aiMode === 'GEMINI' ? 'GEMINI LIVE' : 'SMART MODE'}
-                      mono
-                      color={theme.pine}
-                      bg={theme.pineSoft}
-                    />
-                  )}
-                </View>
-                <View style={styles.memoryRow}>
-                  <AppIcon name="cpu" size={12} color={theme.muted} weight="duotone" />
-                  <Text style={[styles.memoryBar, { color: theme.muted }]} numberOfLines={1}>
-                    {profile?.ai_memory_summary || 'Kể về xe máy & kinh nghiệm đổ đèo để AI nhớ nhé'}
-                  </Text>
-                </View>
-              </View>
-
-              <View style={styles.headerActions}>
-                <Pressable
-                  onPress={() => setSocialOpen(true)}
-                  accessibilityRole="button"
-                  accessibilityLabel="Dán bài review mạng xã hội"
-                  style={({ pressed }) => [
-                    styles.smallBtn,
-                    {
-                      backgroundColor: theme.glassInset,
-                      borderColor: theme.border,
-                      opacity: pressed ? 0.78 : 1,
-                    },
-                  ]}
-                >
-                  <AppIcon name="article" size={15} color={theme.ink} weight="duotone" />
-                  <Text style={[styles.smallBtnText, { color: theme.ink }]}>Review</Text>
-                </Pressable>
-
-                {profile && !profile.onboarding_completed ? (
-                  <Pressable
-                    onPress={() => void handleSkipOnboarding()}
-                    accessibilityRole="button"
-                    accessibilityLabel="Bỏ qua hướng dẫn ban đầu"
-                    style={({ pressed }) => [
-                      styles.smallBtn,
-                      {
-                        backgroundColor: theme.pineSoft,
-                        borderColor: theme.pineBorder,
-                        opacity: pressed ? 0.78 : 1,
-                      },
-                    ]}
-                  >
-                    <Text style={[styles.smallBtnText, { color: theme.pine }]}>Để sau</Text>
-                    <AppIcon name="caretRight" size={14} color={theme.pine} weight="bold" />
-                  </Pressable>
-                ) : (
-                  <Pressable
-                    onPress={() => void handleResetChat()}
-                    accessibilityRole="button"
-                    accessibilityLabel="Bắt đầu cuộc trò chuyện mới"
-                    style={({ pressed }) => [
-                      styles.iconOnlyBtn,
-                      {
-                        backgroundColor: theme.glassInset,
-                        borderColor: theme.border,
-                        opacity: pressed ? 0.78 : 1,
-                      },
-                    ]}
-                  >
-                    <AppIcon name="refresh" size={16} color={theme.ink} weight="bold" />
-                  </Pressable>
-                )}
-              </View>
-            </LiquidGlassCard>
+    <SafeAreaView edges={['top']} style={[styles.screen, { backgroundColor: theme.bg }]}>
+      {/* Clean Header */}
+      <View style={[styles.header, { backgroundColor: theme.surface, borderBottomColor: theme.border }]}>
+        <View style={styles.headerInner}>
+          <View style={[styles.aiAvatar, { backgroundColor: theme.primarySoft }]}>
+            <AppIcon name="sparkle" size={20} color={theme.primary} weight="duotone" />
           </View>
-
-          {/* Chat Stream */}
-          {loading ? (
-            <View style={styles.center}>
-              <ActivityIndicator color={theme.pine} size="large" />
-            </View>
-          ) : (
-            <ScrollView
-              ref={scrollRef}
-              contentContainerStyle={styles.chatList}
-              showsVerticalScrollIndicator={false}
-              onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: false })}
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.headerTitle, { color: theme.ink }]}>Trợ lý du lịch AI</Text>
+            <Text numberOfLines={1} style={[styles.headerSub, { color: theme.muted }]}>
+              {activeDestination.name}
+              {activeTrip ? ` · ${activeTrip.title}` : ' · Hỏi mọi điểm đến, thời tiết & lịch trình'}
+            </Text>
+          </View>
+          <Pressable
+            onPress={() => setSocialOpen(true)}
+            accessibilityLabel="Trích xuất địa điểm từ bài review"
+            style={[styles.iconBtn, { backgroundColor: theme.bg, borderColor: theme.border }]}
+          >
+            <AppIcon name="article" size={18} color={theme.primary} weight="duotone" />
+          </Pressable>
+          {messages.length > 0 && (
+            <Pressable
+              onPress={() => void handleClear()}
+              accessibilityLabel="Làm mới cuộc trò chuyện"
+              style={[styles.iconBtn, { backgroundColor: theme.bg, borderColor: theme.border }]}
             >
-              {messages.map(msg => {
-                const isUser = msg.role === 'user';
-                return (
-                  <View
-                    key={msg.message_id}
-                    style={[styles.msgGroup, isUser && { alignItems: 'flex-end' }]}
-                  >
-                    {isUser ? (
-                      <View
-                        style={[
-                          styles.bubble,
-                          styles.userBubble,
-                          { backgroundColor: theme.pine },
-                        ]}
-                      >
-                        <Text style={[styles.bubbleText, { color: theme.onPine }]}>
-                          {msg.content.replace(/\*\*/g, '')}
-                        </Text>
-                      </View>
-                    ) : (
-                      <LiquidGlassCard
-                        variant="surface"
-                        borderRadius={radius.xl}
-                        style={styles.aiBubbleWrap}
-                        contentStyle={styles.aiBubble}
-                      >
-                        <View style={styles.aiSpeakerRow}>
-                          <AppIcon name="sparkle" size={12} color={theme.accentDark} weight="fill" />
-                          <Text style={[styles.aiSpeaker, { color: theme.accentDark }]}>
-                            AI ĐÀ LẠT CO-PILOT
-                          </Text>
-                        </View>
-                        <Text style={[styles.bubbleText, { color: theme.ink }]}>
-                          {msg.content.replace(/\*\*/g, '')}
-                        </Text>
-                      </LiquidGlassCard>
-                    )}
-
-                    {/* Rich Interactive Cards from AI */}
-                    {!isUser &&
-                      msg.rich_cards?.map((card, cIdx) => {
-                        if (card.type === 'PROFILE_MEMORY') {
-                          return (
-                            <LiquidGlassCard
-                              key={cIdx}
-                              variant="tinted"
-                              tintBg={theme.successSoft}
-                              tintBorder={theme.successBorder}
-                              borderRadius={radius.md}
-                              style={styles.memoryCardOuter}
-                              contentStyle={styles.memoryCard}
-                            >
-                              <View style={styles.memoryCardHead}>
-                                <AppIcon name="cpu" size={14} color={theme.success} weight="duotone" />
-                                <Text style={[styles.memoryCardTitle, { color: theme.success }]}>
-                                  {card.title}
-                                </Text>
-                              </View>
-                              <Text style={[styles.memoryCardBody, { color: theme.ink }]}>
-                                {card.summary}
-                              </Text>
-                            </LiquidGlassCard>
-                          );
-                        }
-                        if (card.type === 'PLACE_LIST' && card.places.length > 0) {
-                          return (
-                            <View key={cIdx} style={{ width: '100%', gap: 8, marginTop: 4 }}>
-                              <Text style={[styles.cardListTitle, { color: theme.inkSecondary }]}>
-                                {card.title}
-                              </Text>
-                              <ScrollView
-                                horizontal
-                                showsHorizontalScrollIndicator={false}
-                                contentContainerStyle={{ gap: 10, paddingRight: 16 }}
-                              >
-                                {card.places.map(p => (
-                                  <PlaceCard
-                                    key={p.place_id}
-                                    place={p}
-                                    compact
-                                    selectedStay={selectedStayId === p.place_id}
-                                    onPress={() => p.place_id && router.push(`/place/${p.place_id}`)}
-                                    primaryAction={
-                                      p.category === 'STAY' && p.place_id
-                                        ? {
-                                            label:
-                                              selectedStayId === p.place_id
-                                                ? 'Đã chọn lưu trú'
-                                                : 'Chọn homestay này',
-                                            onPress: () => setSelectedStay(p.place_id!, p.name, p),
-                                          }
-                                        : undefined
-                                    }
-                                  />
-                                ))}
-                              </ScrollView>
-                            </View>
-                          );
-                        }
-                        if (card.type === 'SOS_EMERGENCY') {
-                          return (
-                            <LiquidGlassCard
-                              key={cIdx}
-                              variant="tinted"
-                              tintBg={theme.dangerSoft}
-                              tintBorder={theme.dangerBorder}
-                              borderRadius={radius.md}
-                              style={styles.memoryCardOuter}
-                              contentStyle={styles.memoryCard}
-                            >
-                              <View style={styles.memoryCardHead}>
-                                <AppIcon name="shield" size={15} color={theme.danger} weight="fill" />
-                                <Text style={[styles.memoryCardTitle, { color: theme.danger }]}>
-                                  {card.title}
-                                </Text>
-                              </View>
-                              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
-                                {card.hotlines.map(h => (
-                                  <Pressable
-                                    key={h.phone}
-                                    onPress={() => void Linking.openURL(`tel:${h.phone}`)}
-                                    accessibilityRole="button"
-                                    style={{
-                                      paddingHorizontal: 12,
-                                      paddingVertical: 8,
-                                      borderRadius: radius.pill,
-                                      backgroundColor: h.phone === '115' ? theme.dangerSolid : theme.surface,
-                                      borderWidth: 1,
-                                      borderColor: theme.dangerBorder,
-                                    }}
-                                  >
-                                    <Text
-                                      style={{
-                                        fontSize: 12.5,
-                                        fontFamily: fonts.sansBold,
-                                        color: h.phone === '115' ? theme.onDangerSolid : theme.danger,
-                                      }}
-                                    >
-                                      {h.label}
-                                    </Text>
-                                  </Pressable>
-                                ))}
-                                {card.emergency_contact?.phone ? (
-                                  <Pressable
-                                    onPress={() => void Linking.openURL(`tel:${card.emergency_contact!.phone}`)}
-                                    accessibilityRole="button"
-                                    style={{
-                                      paddingHorizontal: 12,
-                                      paddingVertical: 8,
-                                      borderRadius: radius.pill,
-                                      backgroundColor: theme.surface,
-                                      borderWidth: 1,
-                                      borderColor: theme.pineBorder,
-                                    }}
-                                  >
-                                    <Text style={{ fontSize: 12.5, fontFamily: fonts.sansBold, color: theme.pine }}>
-                                      Gọi {card.emergency_contact.name || 'Người thân'}
-                                    </Text>
-                                  </Pressable>
-                                ) : null}
-                              </View>
-                            </LiquidGlassCard>
-                          );
-                        }
-                        if (card.type === 'EXPENSE_LOGGED') {
-                          return (
-                            <LiquidGlassCard
-                              key={cIdx}
-                              variant="tinted"
-                              tintBg={theme.successSoft}
-                              tintBorder={theme.successBorder}
-                              borderRadius={radius.md}
-                              style={styles.memoryCardOuter}
-                              contentStyle={styles.memoryCard}
-                            >
-                              <View style={styles.memoryCardHead}>
-                                <AppIcon name="checkCircle" size={14} color={theme.success} weight="fill" />
-                                <Text style={[styles.memoryCardTitle, { color: theme.success }]}>
-                                  {card.title}
-                                </Text>
-                              </View>
-                              <Text style={[styles.memoryCardBody, { color: theme.ink }]}>
-                                Tổng đã chi: {card.total_spent_vnd.toLocaleString('vi-VN')} VNĐ
-                                {card.budget_vnd
-                                  ? ` · Còn lại ${(card.budget_vnd - card.total_spent_vnd).toLocaleString('vi-VN')} VNĐ`
-                                  : ''}
-                              </Text>
-                            </LiquidGlassCard>
-                          );
-                        }
-                        if (card.type === 'PLAN_ACTION' || card.type === 'PLAN_SHORTCUT') {
-                          return (
-                            <LiquidGlassPressable
-                              key={cIdx}
-                              onPress={() => setPlanOpen(true)}
-                              accessibilityRole="button"
-                              style={{ width: '92%' }}
-                            >
-                              <LiquidGlassCard
-                                variant="surface"
-                                tintBorder={theme.pine}
-                                contentStyle={styles.actionCard}
-                              >
-                                <Text style={[styles.actionCardTitle, { color: theme.pine }]}>
-                                  {card.title}
-                                </Text>
-                                <Text style={[styles.actionCardSub, { color: theme.muted }]}>
-                                  {card.subtitle}
-                                </Text>
-                                <View style={[styles.actionCta, { backgroundColor: theme.pine }]}>
-                                  <AppIcon name="sparkle" size={16} color={theme.onPine} weight="duotone" />
-                                  <Text style={[styles.actionCtaText, { color: theme.onPine }]}>
-                                    {card.cta_label || 'Mở Lập lịch thông minh'}
-                                  </Text>
-                                </View>
-                              </LiquidGlassCard>
-                            </LiquidGlassPressable>
-                          );
-                        }
-                        if (card.type === 'ADAPT_ACTION' || card.type === 'ADAPT_SHORTCUT') {
-                          return (
-                            <LiquidGlassPressable
-                              key={cIdx}
-                              onPress={() => router.push('/(tabs)/trip')}
-                              accessibilityRole="button"
-                              style={{ width: '92%' }}
-                            >
-                              <LiquidGlassCard
-                                variant="surface"
-                                tintBorder={theme.accent}
-                                contentStyle={styles.actionCard}
-                              >
-                                <Text style={[styles.actionCardTitle, { color: theme.accentDark }]}>
-                                  {card.title}
-                                </Text>
-                                <Text style={[styles.actionCardSub, { color: theme.muted }]}>
-                                  {card.subtitle}
-                                </Text>
-                                <View style={[styles.actionCta, { backgroundColor: theme.accent }]}>
-                                  <AppIcon name="bolt" size={16} color={theme.onAccent} weight="fill" />
-                                  <Text style={[styles.actionCtaText, { color: theme.onAccent }]}>
-                                    {card.cta_label || 'Mở Hành trình & Xem phương án ADAPT'}
-                                  </Text>
-                                </View>
-                              </LiquidGlassCard>
-                            </LiquidGlassPressable>
-                          );
-                        }
-                        if (card.type === 'CITATIONS' && card.items.length > 0) {
-                          return (
-                            <View
-                              key={cIdx}
-                              style={{
-                                width: '92%',
-                                flexDirection: 'row',
-                                flexWrap: 'wrap',
-                                gap: 6,
-                                marginTop: 2,
-                              }}
-                            >
-                              {card.items.map(item => (
-                                <View
-                                  key={item.doc_id}
-                                  style={{
-                                    paddingHorizontal: 9,
-                                    paddingVertical: 4,
-                                    borderRadius: radius.pill,
-                                    backgroundColor: theme.surfaceMuted,
-                                    borderWidth: StyleSheet.hairlineWidth,
-                                    borderColor: theme.border,
-                                  }}
-                                >
-                                  <Text
-                                    style={{
-                                      fontSize: 10.5,
-                                      fontFamily: fonts.sansMedium,
-                                      color: theme.muted,
-                                    }}
-                                  >
-                                    Nguồn: {item.source}
-                                  </Text>
-                                </View>
-                              ))}
-                            </View>
-                          );
-                        }
-                        return null;
-                      })}
-                  </View>
-                );
-              })}
-
-              {sending && (
-                <LiquidGlassCard
-                  variant="surface"
-                  borderRadius={radius.xl}
-                  contentStyle={styles.sendingBubble}
-                >
-                  <ActivityIndicator color={theme.pine} size="small" />
-                  <Text style={[styles.muted, { color: theme.muted }]}>
-                    AI đang phân tích & tra cứu kho Đà Lạt…
-                  </Text>
-                </LiquidGlassCard>
-              )}
-            </ScrollView>
+              <AppIcon name="trash" size={17} color={theme.muted} weight="regular" />
+            </Pressable>
           )}
+        </View>
+      </View>
 
-          {/* Quick Reply Chips */}
-          {latestQuickReplies.length > 0 && !sending && (
-            <View style={styles.quickWrap}>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.quickRow}
-              >
-                {latestQuickReplies.map(qr => (
+      {!!toast && (
+        <View style={[styles.toastBar, { backgroundColor: theme.successSoft, borderColor: theme.successBorder }]}>
+          <Text style={[styles.toastText, { color: theme.success }]}>{toast}</Text>
+        </View>
+      )}
+
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <ScrollView
+          ref={scrollRef}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.chatContent}
+        >
+          {loading ? (
+            <View style={styles.centerBox}>
+              <ActivityIndicator size="small" color={theme.primary} />
+            </View>
+          ) : messages.length === 0 ? (
+            <View style={styles.welcomeBox}>
+              <View style={[styles.welcomeIcon, { backgroundColor: theme.primarySoft }]}>
+                <AppIcon name="sparkle" size={30} color={theme.primary} weight="duotone" />
+              </View>
+              <Text style={[styles.welcomeTitle, { color: theme.ink }]}>
+                Bạn cần hỗ trợ gì cho chuyến đi?
+              </Text>
+              <Text style={[styles.welcomeSub, { color: theme.muted }]}>
+                Tìm địa điểm ăn uống, xem thời tiết trực tiếp, hỏi đáp về lịch trình, ghi nhanh
+                chi tiêu hoặc điều chỉnh khi trời mưa.
+              </Text>
+
+              <View style={styles.starterGrid}>
+                {starterPrompts.map(prompt => (
                   <Pressable
-                    key={qr}
-                    onPress={() => void handleSend(qr)}
-                    accessibilityRole="button"
-                    style={({ pressed }) => [
-                      styles.quickChip,
-                      {
-                        backgroundColor: theme.glassSurface,
-                        borderColor: theme.pineBorder,
-                        opacity: pressed ? 0.78 : 1,
-                      },
-                    ]}
+                    key={prompt}
+                    onPress={() => void handleSend(prompt)}
+                    style={[styles.starterChip, { backgroundColor: theme.surface, borderColor: theme.border }]}
                   >
-                    <Text style={[styles.quickText, { color: theme.pine }]}>{qr}</Text>
+                    <Text style={[styles.starterText, { color: theme.ink }]}>{prompt}</Text>
+                    <AppIcon name="arrowRight" size={14} color={theme.primary} weight="bold" />
                   </Pressable>
                 ))}
-              </ScrollView>
+              </View>
             </View>
+          ) : (
+            messages.map(msg => {
+              const isUser = msg.role === 'user';
+              return (
+                <View key={msg.message_id} style={[styles.msgGroup, isUser && styles.msgGroupUser]}>
+                  <View
+                    style={[
+                      styles.bubble,
+                      isUser
+                        ? { backgroundColor: theme.primary }
+                        : { backgroundColor: theme.surface, borderColor: theme.border, borderWidth: 1 },
+                    ]}
+                  >
+                    <Text style={[styles.bubbleText, { color: isUser ? theme.onPrimary : theme.ink }]}>
+                      {msg.content}
+                    </Text>
+                  </View>
+
+                  {!isUser && msg.rich_cards?.length > 0 && (
+                    <View style={styles.richStack}>
+                      {msg.rich_cards.map((card, i) => renderRichCard(card, i))}
+                    </View>
+                  )}
+
+                  {!isUser && msg.quick_replies?.length > 0 && (
+                    <View style={styles.quickRow}>
+                      {msg.quick_replies.map(q => (
+                        <Pressable
+                          key={q}
+                          onPress={() => void handleSend(q)}
+                          style={[styles.quickChip, { backgroundColor: theme.surface, borderColor: theme.primaryBorder }]}
+                        >
+                          <Text style={[styles.quickText, { color: theme.primary }]}>{q}</Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                  )}
+                </View>
+              );
+            })
           )}
 
-          {/* Floating Liquid Glass Composer sitting cleanly above Tab Dock */}
-          <View style={[styles.composerOuter, { marginBottom: dockClearance }]}>
-            <LiquidGlassCard
-              variant="clear"
-              borderRadius={radius.xl}
-              contentStyle={styles.composer}
-            >
-              <TextInput
-                value={input}
-                onChangeText={setInput}
-                accessibilityLabel="Nhập tin nhắn gửi Trợ lý AI"
-                placeholder="Hỏi tự do (VD: Đi trượt cỏ ở đâu? Vừa đổ xăng 70k, Thời tiết Đèo Bảo Lộc)…"
-                placeholderTextColor={theme.muted}
-                style={[
-                  styles.composerInput,
-                  {
-                    backgroundColor: theme.glassInset,
-                    borderColor: theme.border,
-                    color: theme.ink,
-                  },
-                ]}
-                onSubmitEditing={() => void handleSend()}
-                returnKeyType="send"
-              />
-              <LiquidGlassPressable
-                disabled={sending || !input.trim()}
-                onPress={() => void handleSend()}
-                accessibilityRole="button"
-                accessibilityLabel="Gửi tin nhắn"
-                style={[
-                  styles.sendBtn,
-                  {
-                    backgroundColor: theme.accent,
-                    opacity: !input.trim() || sending ? 0.45 : 1,
-                  },
-                ]}
-              >
-                <AppIcon name="send" size={18} color={theme.onAccent} weight="fill" />
-              </LiquidGlassPressable>
-            </LiquidGlassCard>
-          </View>
-        </KeyboardAvoidingView>
+          {sending && (
+            <View style={[styles.typingRow, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+              <ActivityIndicator size="small" color={theme.primary} />
+              <Text style={[styles.typingText, { color: theme.muted }]}>Đang tổng hợp gợi ý...</Text>
+            </View>
+          )}
+        </ScrollView>
 
-        <PlanBuilderModal
-          visible={planOpen}
-          onClose={() => setPlanOpen(false)}
-          onConfirmed={confirmed => {
-            setEnriched(confirmed);
-            router.push('/(tabs)/trip');
+        {/* Composer */}
+        <View style={[styles.composerWrap, { backgroundColor: theme.surface, borderTopColor: theme.border }]}>
+          <View style={styles.composerInner}>
+            <TextInput
+              value={input}
+              onChangeText={setInput}
+              placeholder={`Hỏi về ${activeDestination.name}, ghi chi tiêu, đổi lịch...`}
+              placeholderTextColor={theme.muted}
+              onSubmitEditing={() => void handleSend()}
+              style={[styles.composerInput, { backgroundColor: theme.bg, borderColor: theme.border, color: theme.ink }]}
+            />
+            <Pressable
+              disabled={sending || !input.trim()}
+              onPress={() => void handleSend()}
+              accessibilityRole="button"
+              accessibilityLabel="Gửi tin nhắn"
+              style={[
+                styles.sendBtn,
+                { backgroundColor: theme.primary, opacity: sending || !input.trim() ? 0.45 : 1 },
+              ]}
+            >
+              <AppIcon name="send" size={18} color="#FFFFFF" weight="fill" />
+            </Pressable>
+          </View>
+        </View>
+      </KeyboardAvoidingView>
+
+      <AddToTripSheet
+        visible={Boolean(addTarget)}
+        place={addTarget}
+        onClose={() => setAddTarget(null)}
+        onAdded={(_, msg) => showToast(msg)}
+        onRequestNewTrip={() => setWizardOpen(true)}
+      />
+
+      <TripWizardModal
+        visible={wizardOpen}
+        initialDestination={activeDestination}
+        onClose={() => setWizardOpen(false)}
+        onCreated={() => router.push('/(tabs)/trip')}
+      />
+
+      <SocialImportModal
+        visible={socialOpen}
+        onClose={() => setSocialOpen(false)}
+        onRequestNewTrip={() => setWizardOpen(true)}
+      />
+
+      {replanCtx && (
+        <SmartReplanSheet
+          visible
+          tripId={replanCtx.tripId}
+          dayNumber={1}
+          initialScenario={replanCtx.scenario}
+          initialNote={replanCtx.note}
+          onClose={() => setReplanCtx(null)}
+          onApplied={t => {
+            setActiveTrip(t);
+            showToast('Đã cập nhật lịch trình.');
           }}
         />
-
-        <SocialImportModal
-          visible={socialOpen}
-          onClose={() => setSocialOpen(false)}
-          onImported={() => void loadHistory()}
-        />
-      </SafeAreaView>
-    </SylvanScene>
+      )}
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  container: { flex: 1, width: '100%', maxWidth: 740, alignSelf: 'center' },
-  headerOuter: {
-    paddingHorizontal: spacing.md,
-    paddingTop: spacing.xs,
-  },
   header: {
+    borderBottomWidth: 1,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10,
+  },
+  headerInner: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 13,
-    paddingVertical: 11,
     gap: 10,
+    maxWidth: 760,
+    width: '100%',
+    alignSelf: 'center',
   },
-  title: {
-    fontSize: 18,
-    fontFamily: fonts.serifBold,
-    letterSpacing: -0.2,
-  },
-  memoryRow: {
-    flexDirection: 'row',
+  aiAvatar: {
+    width: 40,
+    height: 40,
+    borderRadius: radius.md,
     alignItems: 'center',
-    gap: 4,
+    justifyContent: 'center',
   },
-  memoryBar: {
-    flex: 1,
+  headerTitle: {
+    fontSize: 16.5,
+    fontFamily: fonts.sansBold,
+  },
+  headerSub: {
     fontSize: 12,
     fontFamily: fonts.sans,
   },
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  smallBtn: {
-    minHeight: 38,
-    paddingHorizontal: 10,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  smallBtnText: {
-    fontSize: 12,
-    fontFamily: fonts.sansBold,
-  },
-  iconOnlyBtn: {
+  iconBtn: {
     width: 38,
     height: 38,
-    borderRadius: radius.sm,
+    borderRadius: radius.md,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  chatList: {
+  toastBar: {
+    marginHorizontal: spacing.md,
+    marginTop: 8,
+    padding: 10,
+    borderRadius: radius.md,
+    borderWidth: 1,
+  },
+  toastText: {
+    fontSize: 12.5,
+    fontFamily: fonts.sansBold,
+  },
+  chatContent: {
     padding: spacing.md,
+    paddingBottom: 24,
     gap: 14,
-    paddingBottom: spacing.sm,
+    maxWidth: 760,
+    width: '100%',
+    alignSelf: 'center',
+  },
+  centerBox: {
+    paddingVertical: 40,
+    alignItems: 'center',
+  },
+  welcomeBox: {
+    alignItems: 'center',
+    paddingVertical: 20,
+    gap: 10,
+  },
+  welcomeIcon: {
+    width: 60,
+    height: 60,
+    borderRadius: radius.xl,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  welcomeTitle: {
+    fontSize: 19,
+    fontFamily: fonts.sansBold,
+    textAlign: 'center',
+  },
+  welcomeSub: {
+    fontSize: 13.5,
+    fontFamily: fonts.sans,
+    textAlign: 'center',
+    lineHeight: 20,
+    maxWidth: 420,
+  },
+  starterGrid: {
+    width: '100%',
+    gap: 8,
+    marginTop: 8,
+  },
+  starterChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: radius.md,
+    borderWidth: 1,
+  },
+  starterText: {
+    flex: 1,
+    fontSize: 13.5,
+    fontFamily: fonts.sansMedium,
   },
   msgGroup: {
-    gap: 8,
     alignItems: 'flex-start',
+    gap: 8,
+  },
+  msgGroupUser: {
+    alignItems: 'flex-end',
   },
   bubble: {
     maxWidth: '88%',
-    borderRadius: radius.xl,
-    paddingHorizontal: 15,
-    paddingVertical: 12,
-  },
-  userBubble: {
-    borderBottomRightRadius: 6,
-  },
-  aiBubbleWrap: {
-    maxWidth: '90%',
-  },
-  aiBubble: {
-    paddingHorizontal: 15,
-    paddingVertical: 12,
-    gap: 5,
-  },
-  sendingBubble: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 15,
-    paddingVertical: 12,
-    alignSelf: 'flex-start',
-  },
-  aiSpeakerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  aiSpeaker: {
-    fontSize: 10.5,
-    fontFamily: fonts.monoBold,
-    letterSpacing: 0.4,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderRadius: radius.lg,
   },
   bubbleText: {
     fontSize: 14,
     fontFamily: fonts.sans,
-    lineHeight: 22,
+    lineHeight: 21,
   },
-  muted: { fontSize: 13, fontFamily: fonts.sans },
-  memoryCardOuter: { maxWidth: '92%' },
-  memoryCard: {
-    padding: 12,
-    gap: 4,
+  richStack: {
+    width: '100%',
+    gap: 10,
   },
-  memoryCardHead: {
+  cardHeaderText: {
+    fontSize: 13.5,
+    fontFamily: fonts.sansBold,
+  },
+  richBox: {
+    padding: 13,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    gap: 8,
+  },
+  weatherRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 10,
   },
-  memoryCardTitle: {
-    fontSize: 12,
+  richTitle: {
+    fontSize: 14.5,
     fontFamily: fonts.sansBold,
   },
-  memoryCardBody: {
-    fontSize: 13,
-    fontFamily: fonts.sansSemiBold,
-    lineHeight: 19,
+  richSub: {
+    fontSize: 12.5,
+    fontFamily: fonts.sans,
+    lineHeight: 18,
   },
-  cardListTitle: {
-    fontSize: 12,
-    fontFamily: fonts.sansBold,
-    paddingLeft: 4,
-  },
-  actionCard: {
-    padding: 15,
-    gap: 7,
-  },
-  actionCardTitle: {
-    fontSize: 16,
-    fontFamily: fonts.serifBold,
-  },
-  actionCardSub: {
+  richBody: {
     fontSize: 13,
     fontFamily: fonts.sans,
     lineHeight: 19,
   },
-  actionCta: {
-    marginTop: 4,
-    minHeight: 44,
+  hotlineRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  hotlineBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     borderRadius: radius.md,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
+    gap: 5,
   },
-  actionCtaText: {
-    fontSize: 13,
+  hotlineText: {
+    color: '#FFFFFF',
+    fontSize: 12.5,
     fontFamily: fonts.sansBold,
   },
-  quickWrap: {
-    height: 46,
-    justifyContent: 'center',
+  contactBtn: {
+    padding: 10,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   quickRow: {
-    paddingHorizontal: 14,
-    gap: 8,
-    alignItems: 'center',
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 7,
   },
   quickChip: {
-    height: 36,
-    borderWidth: 1,
-    paddingHorizontal: 13,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
     borderRadius: radius.pill,
-    justifyContent: 'center',
+    borderWidth: 1,
   },
   quickText: {
     fontSize: 12,
-    fontFamily: fonts.sansBold,
+    fontFamily: fonts.sansSemiBold,
   },
-  composerOuter: {
-    paddingHorizontal: 14,
-    paddingTop: 6,
-  },
-  composer: {
+  typingRow: {
+    alignSelf: 'flex-start',
     flexDirection: 'row',
-    gap: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
     alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+  },
+  typingText: {
+    fontSize: 13,
+    fontFamily: fonts.sans,
+  },
+  composerWrap: {
+    borderTopWidth: 1,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10,
+  },
+  composerInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    maxWidth: 760,
+    width: '100%',
+    alignSelf: 'center',
   },
   composerInput: {
     flex: 1,
     minHeight: 44,
-    borderRadius: radius.lg,
+    borderRadius: radius.pill,
     borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
+    paddingHorizontal: 16,
     fontSize: 14,
     fontFamily: fonts.sans,
   },

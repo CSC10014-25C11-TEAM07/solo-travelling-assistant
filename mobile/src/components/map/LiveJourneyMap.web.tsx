@@ -53,7 +53,7 @@ export function LiveJourneyMap({
       ]}
     >
       <iframe
-        title="Da Lat Live Journey Map"
+        title="Solo Travelling Map"
         srcDoc={html}
         style={{ width: '100%', height: '100%', border: 'none' }}
       />

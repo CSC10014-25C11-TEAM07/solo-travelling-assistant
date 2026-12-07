@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 
 import auth
 import itinerary_store as store
+import travel_store as tstore
 import upgrade_store as ustore
 from itinerary_api import APIError, mock_plan, router as itinerary_router
 from places_api import router as places_router
@@ -20,6 +21,7 @@ from ai_assistant_api import router as ai_router
 from plan_v2 import router as plan_v2_router
 from adapt_v2 import router as adapt_v2_router
 from tracking_api import router as tracking_router
+from travel_api import router as travel_v3_router
 
 
 @asynccontextmanager
@@ -30,6 +32,7 @@ async def lifespan(app):
     from adapt_store import initialize
     initialize()
     ustore.initialize_upgrade_db()
+    tstore.initialize_travel_db()
     yield
 
 
@@ -57,6 +60,7 @@ def create_app(plan_provider=mock_plan, option_validator=None, *, catalog_provid
     app.include_router(plan_v2_router)
     app.include_router(adapt_v2_router)
     app.include_router(tracking_router)
+    app.include_router(travel_v3_router)
 
     @app.exception_handler(APIError)
     async def api_error(request: Request, error: APIError):

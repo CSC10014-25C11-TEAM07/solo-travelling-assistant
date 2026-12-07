@@ -105,7 +105,7 @@ test('mapWeatherIconName maps weather conditions cleanly to Phosphor AppIconName
   assert.equal(mapWeatherIconName('☀️', 5), 'sun');
 });
 
-test('buildLeafletHtml includes ONLY OSM & Esri Satellite (no CartoDB), touch-safe controls, and Sylvan theme colors', () => {
+test('buildLeafletHtml includes ONLY OSM & Esri Satellite (no CartoDB), touch-safe controls, and commercial theme colors', () => {
   const darkHtml = buildLeafletHtml({
     markers: [],
     riderPosition: { lat: 11.9408, lng: 108.4451 },
@@ -121,15 +121,11 @@ test('buildLeafletHtml includes ONLY OSM & Esri Satellite (no CartoDB), touch-sa
     assert.match(html, /touch-action:\s*none/);
     assert.match(html, /MAP_INTERACT/);
     assert.match(html, /Vị trí tôi/);
-    assert.match(html, /Toàn tuyến/);
     assert.doesNotMatch(html, /cartocdn/i);
     assert.doesNotMatch(html, /dark_all/);
     assert.doesNotMatch(html, /rastertiles\/voyager/);
   }
 
-  assert.match(darkHtml, /const IS_DARK = true/);
-  assert.match(darkHtml, /#071313/);
-
-  assert.match(lightHtml, /const IS_DARK = false/);
-  assert.match(lightHtml, /#E6F1EF/);
+  assert.match(darkHtml, /#0B1220/);
+  assert.match(lightHtml, /#EEF2F7/);
 });

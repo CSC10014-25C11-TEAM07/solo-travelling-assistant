@@ -1,111 +1,115 @@
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
-import {
-  LiquidGlassCard,
-  StaggerView,
-  SylvanScene,
-} from '@/components/glass/LiquidGlass';
+import { AddToTripSheet } from '@/components/travel/AddToTripSheet';
+import { PlaceCardV3 } from '@/components/travel/PlaceCardV3';
+import { TripWizardModal } from '@/components/travel/TripWizardModal';
 import { AppIcon } from '@/components/ui/AppIcon';
-import {
-  ActionButton,
-  SectionHeader,
-  ThemeModeSegmentedControl,
-} from '@/components/ui/travel-primitives';
+import { ActionButton, ThemeModeSegmentedControl } from '@/components/ui/travel-primitives';
 import { logout } from '@/features/plan/api';
 import { usePlan } from '@/features/plan/state';
-import { useAssistant } from '@/features/v2/context';
-import { updateProfile, type RiderProfile } from '@/services/v2-api';
-import { useAppTheme } from '@/theme/ThemeProvider';
+import { useTravel } from '@/features/travel/context';
 import {
-  BUDGET_LABELS,
-  EXPERIENCE_LABELS,
-  VEHICLE_LABELS,
-  fonts,
-  radius,
-  spacing,
-} from '@/theme/highland';
+  GROUP_LABELS,
+  INTEREST_OPTIONS,
+  TRANSPORT_LABELS,
+  updateProfileV3,
+  type PlaceV3,
+  type TransportMode,
+  type TravelGroup,
+} from '@/services/travel-api';
+import { useAppTheme } from '@/theme/ThemeProvider';
+import { fonts, radius, spacing } from '@/theme/highland';
 
-export default function ProfileScreen() {
-  const { clearSession } = usePlan();
+const BUDGET_TIERS: { id: 'BUDGET' | 'MODERATE' | 'COMFORT' | 'LUXURY'; label: string }[] = [
+  { id: 'BUDGET', label: 'Tiết kiệm' },
+  { id: 'MODERATE', label: 'Vừa phải' },
+  { id: 'COMFORT', label: 'Thoải mái' },
+  { id: 'LUXURY', label: 'Cao cấp' },
+];
+
+export default function SavedAndProfileScreen() {
   const { theme } = useAppTheme();
-  const insets = useSafeAreaInsets();
+  const { account, setAccount } = usePlan();
   const {
     profile,
     setProfile,
-    refreshProfile,
-    demoSimEnabled,
-    setDemoSimEnabled,
-    resetAssistantState,
-  } = useAssistant();
+    savedPlaces,
+    resetTravelState,
+    activeDestination,
+  } = useTravel();
 
-  const [displayName, setDisplayName] = useState(profile?.display_name || '');
-  const [vehicle, setVehicle] = useState<RiderProfile['vehicle_type']>(
-    profile?.vehicle_type || 'SCOOTER'
-  );
-  const [experience, setExperience] = useState<RiderProfile['experience_level']>(
-    profile?.experience_level || 'BEGINNER'
-  );
-  const [maxRide, setMaxRide] = useState(profile?.max_continuous_ride_minutes || 90);
-  const [avoidNight, setAvoidNight] = useState(profile?.avoid_night_riding ?? true);
-  const [budget, setBudget] = useState<RiderProfile['budget_tier']>(
-    profile?.budget_tier || 'MODERATE'
-  );
-  const [sosName, setSosName] = useState(profile?.emergency_contact_name || '');
-  const [sosPhone, setSosPhone] = useState(profile?.emergency_contact_phone || '');
+  const [section, setSection] = useState<'SAVED' | 'PROFILE'>('SAVED');
+  const [addTarget, setAddTarget] = useState<PlaceV3 | null>(null);
+  const [wizardOpen, setWizardOpen] = useState(false);
+
+  // Profile fields
+  const [displayName, setDisplayName] = useState('');
+  const [homeCity, setHomeCity] = useState('');
+  const [defaultTransport, setDefaultTransport] = useState<TransportMode>('FLIGHT');
+  const [defaultGroup, setDefaultGroup] = useState<TravelGroup>('SOLO');
+  const [budgetTier, setBudgetTier] = useState<'BUDGET' | 'MODERATE' | 'COMFORT' | 'LUXURY'>('MODERATE');
+  const [stylesList, setStylesList] = useState<string[]>(['nature', 'food', 'cafe']);
+  const [dietaryNotes, setDietaryNotes] = useState('');
+  const [emergencyName, setEmergencyName] = useState('');
+  const [emergencyPhone, setEmergencyPhone] = useState('');
+
   const [saving, setSaving] = useState(false);
-  const [savedMsg, setSavedMsg] = useState('');
+  const [toast, setToast] = useState('');
 
-  useEffect(() => {
-    let active = true;
-    void refreshProfile().then(loaded => {
-      if (!active || !loaded) return;
-      setDisplayName(loaded.display_name || '');
-      setVehicle(loaded.vehicle_type);
-      setExperience(loaded.experience_level);
-      setMaxRide(loaded.max_continuous_ride_minutes);
-      setAvoidNight(loaded.avoid_night_riding);
-      setBudget(loaded.budget_tier);
-      setSosName(loaded.emergency_contact_name || '');
-      setSosPhone(loaded.emergency_contact_phone || '');
-    });
-    return () => {
-      active = false;
-    };
-  }, [refreshProfile]);
+  const [hydratedProfileKey, setHydratedProfileKey] = useState<string>('');
+  const profileKey = profile ? `${profile.user_id}:${profile.updated_at || ''}` : '';
+  if (profile && profileKey !== hydratedProfileKey) {
+    setHydratedProfileKey(profileKey);
+    setDisplayName(profile.display_name || '');
+    setHomeCity(profile.home_city || '');
+    setDefaultTransport(profile.default_transport || 'FLIGHT');
+    setDefaultGroup(profile.default_group || 'SOLO');
+    setBudgetTier(profile.budget_tier || 'MODERATE');
+    setStylesList(profile.travel_styles?.length ? profile.travel_styles : ['nature', 'food', 'cafe']);
+    setDietaryNotes(profile.dietary_notes || '');
+    setEmergencyName(profile.emergency_contact_name || '');
+    setEmergencyPhone(profile.emergency_contact_phone || '');
+  }
 
-  async function handleSave() {
+  function showToast(msg: string) {
+    setToast(msg);
+    setTimeout(() => setToast(prev => (prev === msg ? '' : prev)), 3500);
+  }
+
+  function toggleStyle(id: string) {
+    setStylesList(prev =>
+      prev.includes(id) ? (prev.length > 1 ? prev.filter(x => x !== id) : prev) : [...prev, id]
+    );
+  }
+
+  async function handleSaveProfile() {
     setSaving(true);
-    setSavedMsg('');
     try {
-      const passComfort =
-        experience === 'EXPERIENCED' ? 'HIGH' : experience === 'INTERMEDIATE' ? 'MEDIUM' : 'LOW';
-      const updated = await updateProfile({
+      const updated = await updateProfileV3({
         display_name: displayName.trim(),
-        vehicle_type: vehicle,
-        experience_level: experience,
-        mountain_pass_comfort: passComfort,
-        max_continuous_ride_minutes: maxRide,
-        avoid_night_riding: avoidNight,
-        budget_tier: budget,
-        emergency_contact_name: sosName.trim(),
-        emergency_contact_phone: sosPhone.trim(),
-        onboarding_completed: true,
+        home_city: homeCity.trim(),
+        default_transport: defaultTransport,
+        default_group: defaultGroup,
+        budget_tier: budgetTier,
+        travel_styles: stylesList,
+        dietary_notes: dietaryNotes.trim(),
+        emergency_contact_name: emergencyName.trim(),
+        emergency_contact_phone: emergencyPhone.trim(),
       });
       setProfile(updated);
-      setSavedMsg('Đã cập nhật Hồ sơ Tay lái! Trợ lý AI sẽ áp dụng ngay cho mọi đề xuất.');
+      showToast('Đã lưu hồ sơ du lịch của bạn.');
     } catch (e) {
-      setSavedMsg(e instanceof Error ? e.message : 'Chưa lưu được hồ sơ.');
+      showToast(e instanceof Error ? e.message : 'Chưa lưu được hồ sơ.');
     } finally {
       setSaving(false);
     }
@@ -115,432 +119,482 @@ export default function ProfileScreen() {
     try {
       await logout();
     } catch {
-      // clear local session regardless
+      // ignore
     }
-    await clearSession();
-    resetAssistantState();
+    setAccount(null);
+    resetTravelState();
     router.replace('/login');
   }
 
-  const avatarInitial = (displayName || profile?.display_name || 'R').trim().charAt(0).toUpperCase();
-
   return (
-    <SylvanScene>
-      <SafeAreaView style={styles.screen} edges={['top']}>
-        <ScrollView
-          contentContainerStyle={[
-            styles.content,
-            { paddingBottom: Math.max(insets.bottom, 16) + 104 },
-          ]}
-          showsVerticalScrollIndicator={false}
-        >
-          {/* Rider Passport Canopy Glass Header */}
-          <StaggerView index={0}>
-            <LiquidGlassCard variant="canopy" contentStyle={styles.passportCard}>
-              <View style={styles.headerRow}>
-                <View
-                  style={[
-                    styles.avatar,
-                    { backgroundColor: theme.heroSurface, borderColor: theme.heroBorder },
-                  ]}
-                >
-                  <Text style={[styles.avatarText, { color: theme.heroInk }]}>{avatarInitial}</Text>
-                </View>
-                <View style={{ flex: 1, gap: 2 }}>
-                  <Text style={[styles.eyebrow, { color: theme.heroBadgeText }]}>
-                    RIDER PASSPORT · ĐÀ LẠT
-                  </Text>
-                  <Text accessibilityRole="header" style={[styles.title, { color: theme.heroInk }]}>
-                    {displayName || 'Hồ sơ Tay lái'}
-                  </Text>
-                </View>
-              </View>
-
-              {profile?.ai_memory_summary ? (
-                <View style={[styles.memoryInner, { backgroundColor: theme.heroSurface }]}>
-                  <View style={styles.memoryTitleRow}>
-                    <AppIcon name="cpu" size={14} color={theme.heroBadgeText} weight="duotone" />
-                    <Text style={[styles.memoryTitle, { color: theme.heroBadgeText }]}>
-                      BỘ NHỚ AI ĐANG ÁP DỤNG
-                    </Text>
-                  </View>
-                  <Text style={[styles.memoryVal, { color: theme.heroInk }]}>
-                    {profile.ai_memory_summary}
-                  </Text>
-                </View>
-              ) : null}
-            </LiquidGlassCard>
-          </StaggerView>
-
-          {/* Animated Liquid Glass Appearance Switcher (Light / Dark / System) */}
-          <StaggerView index={1}>
-            <LiquidGlassCard variant="surface" contentStyle={styles.card}>
-              <SectionHeader
-                icon="sun"
-                iconColor={theme.pine}
-                iconBg={theme.pineSoft}
-                title="Giao diện & Hiển thị"
-                subtitle="Chuyển mượt giữa Sương Sớm (Sáng), Đêm Thông (Tối) hoặc Tự động"
-                serif
+    <SafeAreaView edges={['top']} style={[styles.screen, { backgroundColor: theme.bg }]}>
+      <View style={[styles.header, { backgroundColor: theme.surface, borderBottomColor: theme.border }]}>
+        <View style={styles.headerInner}>
+          <Text accessibilityRole="header" style={[styles.headerTitle, { color: theme.ink }]}>
+            {section === 'SAVED' ? 'Địa điểm đã lưu' : 'Hồ sơ & Cài đặt'}
+          </Text>
+          <View style={[styles.segBar, { backgroundColor: theme.bg }]}>
+            <Pressable
+              onPress={() => setSection('SAVED')}
+              style={[
+                styles.segBtn,
+                section === 'SAVED' && { backgroundColor: theme.surface, borderColor: theme.border, borderWidth: 1 },
+              ]}
+            >
+              <AppIcon
+                name="heart"
+                size={15}
+                color={section === 'SAVED' ? theme.accent : theme.muted}
+                weight={section === 'SAVED' ? 'fill' : 'regular'}
               />
-              <ThemeModeSegmentedControl />
-            </LiquidGlassCard>
-          </StaggerView>
-
-          {/* Vehicle & Riding Skills */}
-          <StaggerView index={2}>
-            <LiquidGlassCard variant="surface" contentStyle={styles.card}>
-              <SectionHeader
-                icon="gauge"
-                iconColor={theme.pine}
-                iconBg={theme.pineSoft}
-                title="Phương tiện & Kỹ năng đổ đèo"
-                serif
-              />
-
-              <Text style={[styles.label, { color: theme.ink }]}>Tên gọi để AI xưng hô</Text>
-              <TextInput
-                value={displayName}
-                onChangeText={setDisplayName}
-                accessibilityLabel="Tên gọi để AI xưng hô"
-                placeholder="VD: Minh Nhật"
-                placeholderTextColor={theme.muted}
+              <Text
                 style={[
-                  styles.input,
-                  {
-                    backgroundColor: theme.glassInset,
-                    borderColor: theme.border,
-                    color: theme.ink,
-                  },
+                  styles.segText,
+                  { color: section === 'SAVED' ? theme.ink : theme.muted },
                 ]}
+              >
+                Đã lưu ({savedPlaces.length})
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => setSection('PROFILE')}
+              style={[
+                styles.segBtn,
+                section === 'PROFILE' && { backgroundColor: theme.surface, borderColor: theme.border, borderWidth: 1 },
+              ]}
+            >
+              <AppIcon
+                name="user"
+                size={15}
+                color={section === 'PROFILE' ? theme.primary : theme.muted}
+                weight={section === 'PROFILE' ? 'fill' : 'regular'}
               />
+              <Text
+                style={[
+                  styles.segText,
+                  { color: section === 'PROFILE' ? theme.ink : theme.muted },
+                ]}
+              >
+                Hồ sơ
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
 
-              <Text style={[styles.label, { color: theme.ink }]}>Loại xe máy của bạn</Text>
-              <View style={styles.row}>
-                {(['SCOOTER', 'UNDERBONE', 'MANUAL_CLUTCH'] as const).map(v => {
-                  const active = vehicle === v;
-                  return (
-                    <Pressable
-                      key={v}
-                      onPress={() => setVehicle(v)}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: active }}
-                      style={[
-                        styles.chip,
-                        {
-                          backgroundColor: active ? theme.pine : theme.glassInset,
-                          borderColor: active ? theme.pine : theme.border,
-                        },
-                      ]}
-                    >
-                      <Text style={[styles.chipText, { color: active ? theme.onPine : theme.ink }]}>
-                        {VEHICLE_LABELS[v]}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
+      {!!toast && (
+        <View style={[styles.toastBar, { backgroundColor: theme.successSoft, borderColor: theme.successBorder }]}>
+          <AppIcon name="checkCircle" size={16} color={theme.success} weight="fill" />
+          <Text style={[styles.toastText, { color: theme.success }]}>{toast}</Text>
+        </View>
+      )}
+
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
+        {section === 'SAVED' ? (
+          savedPlaces.length === 0 ? (
+            <View style={[styles.emptyCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+              <View style={[styles.emptyCircle, { backgroundColor: theme.accentSoft }]}>
+                <AppIcon name="heart" size={30} color={theme.accent} weight="duotone" />
+              </View>
+              <Text style={[styles.emptyTitle, { color: theme.ink }]}>
+                Chưa có địa điểm yêu thích nào
+              </Text>
+              <Text style={[styles.emptySub, { color: theme.muted }]}>
+                Nhấn biểu tượng trái tim trên bất kỳ khách sạn, quán ăn hay điểm tham quan nào để
+                lưu lại cho các chuyến đi sắp tới.
+              </Text>
+              <ActionButton
+                label="Khám phá địa điểm"
+                icon="compass"
+                onPress={() => router.push('/(tabs)/explore')}
+              />
+            </View>
+          ) : (
+            <View style={{ gap: 12 }}>
+              {savedPlaces.map(row =>
+                row.place ? (
+                  <PlaceCardV3
+                    key={row.place_id}
+                    place={row.place}
+                    horizontal
+                    onPress={() => router.push(`/place/${encodeURIComponent(row.place_id)}`)}
+                    onAddPress={() => setAddTarget(row.place)}
+                  />
+                ) : null
+              )}
+            </View>
+          )
+        ) : (
+          <View style={{ gap: 16 }}>
+            {/* Account Summary */}
+            <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+              <View style={styles.accountRow}>
+                <View style={[styles.avatar, { backgroundColor: theme.primarySoft }]}>
+                  <AppIcon name="user" size={24} color={theme.primary} weight="duotone" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.accountName, { color: theme.ink }]}>
+                    {displayName || account || 'Du khách Solo Travelling'}
+                  </Text>
+                  <Text style={[styles.accountMeta, { color: theme.muted }]}>
+                    {homeCity ? `Xuất phát thường xuyên từ ${homeCity}` : 'Cập nhật sở thích để gợi ý chuẩn xác hơn'}
+                  </Text>
+                </View>
+              </View>
+            </View>
+
+            {/* Preferences Form */}
+            <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+              <Text style={[styles.cardTitle, { color: theme.ink }]}>Hồ sơ & Sở thích du lịch</Text>
+
+              <View style={styles.fieldGroup}>
+                <Text style={[styles.label, { color: theme.ink }]}>Tên hiển thị</Text>
+                <TextInput
+                  value={displayName}
+                  onChangeText={setDisplayName}
+                  placeholder="Tên của bạn"
+                  placeholderTextColor={theme.muted}
+                  style={[styles.input, { backgroundColor: theme.bg, borderColor: theme.border, color: theme.ink }]}
+                />
               </View>
 
-              <Text style={[styles.label, { color: theme.ink }]}>
-                Kinh nghiệm chạy đường dài & đèo dốc
-              </Text>
-              <View style={styles.row}>
-                {(['BEGINNER', 'INTERMEDIATE', 'EXPERIENCED'] as const).map(exp => {
-                  const active = experience === exp;
-                  return (
-                    <Pressable
-                      key={exp}
-                      onPress={() => {
-                        setExperience(exp);
-                        setMaxRide(exp === 'BEGINNER' ? 75 : exp === 'INTERMEDIATE' ? 90 : 120);
-                      }}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: active }}
-                      style={[
-                        styles.chip,
-                        {
-                          backgroundColor: active ? theme.pine : theme.glassInset,
-                          borderColor: active ? theme.pine : theme.border,
-                        },
-                      ]}
-                    >
-                      <Text style={[styles.chipText, { color: active ? theme.onPine : theme.ink }]}>
-                        {EXPERIENCE_LABELS[exp]}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
+              <View style={styles.fieldGroup}>
+                <Text style={[styles.label, { color: theme.ink }]}>Thành phố xuất phát mặc định</Text>
+                <TextInput
+                  value={homeCity}
+                  onChangeText={setHomeCity}
+                  placeholder="VD: TP. Hồ Chí Minh, Hà Nội, Đà Nẵng..."
+                  placeholderTextColor={theme.muted}
+                  style={[styles.input, { backgroundColor: theme.bg, borderColor: theme.border, color: theme.ink }]}
+                />
               </View>
 
-              <Text style={[styles.label, { color: theme.ink }]}>
-                Thời gian chạy liên tục tối đa trước khi nghỉ
-              </Text>
-              <View style={styles.row}>
-                {[60, 75, 90, 120].map(mins => {
-                  const active = maxRide === mins;
-                  return (
-                    <Pressable
-                      key={mins}
-                      onPress={() => setMaxRide(mins)}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: active }}
-                      style={[
-                        styles.chip,
-                        {
-                          backgroundColor: active ? theme.pine : theme.glassInset,
-                          borderColor: active ? theme.pine : theme.border,
-                        },
-                      ]}
-                    >
-                      <Text
+              <View style={styles.fieldGroup}>
+                <Text style={[styles.label, { color: theme.ink }]}>Phương tiện di chuyển ưa thích</Text>
+                <View style={styles.chipRow}>
+                  {(Object.keys(TRANSPORT_LABELS) as TransportMode[]).map(t => {
+                    const active = defaultTransport === t;
+                    return (
+                      <Pressable
+                        key={t}
+                        onPress={() => setDefaultTransport(t)}
                         style={[
-                          styles.chipText,
-                          styles.monoChipText,
-                          { color: active ? theme.onPine : theme.ink },
+                          styles.chip,
+                          {
+                            backgroundColor: active ? theme.primary : theme.bg,
+                            borderColor: active ? theme.primary : theme.border,
+                          },
                         ]}
                       >
-                        {mins}p
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-
-              <Text style={[styles.label, { color: theme.ink }]}>Mức ngân sách chuyến đi</Text>
-              <View style={styles.row}>
-                {(['BUDGET', 'MODERATE', 'COMFORT'] as const).map(b => {
-                  const active = budget === b;
-                  return (
-                    <Pressable
-                      key={b}
-                      onPress={() => setBudget(b)}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: active }}
-                      style={[
-                        styles.chip,
-                        {
-                          backgroundColor: active ? theme.pine : theme.glassInset,
-                          borderColor: active ? theme.pine : theme.border,
-                        },
-                      ]}
-                    >
-                      <Text style={[styles.chipText, { color: active ? theme.onPine : theme.ink }]}>
-                        {BUDGET_LABELS[b]}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-
-              <View style={[styles.switchRow, { borderColor: theme.border }]}>
-                <View style={{ flex: 1, gap: 2 }}>
-                  <Text style={[styles.label, { color: theme.ink, marginTop: 0 }]}>
-                    Tuyệt đối tránh đổ đèo ban đêm
-                  </Text>
-                  <Text style={[styles.muted, { color: theme.muted }]}>
-                    Bật Safety-First Mode nếu độ trễ đẩy giờ qua đèo sau 18:30
-                  </Text>
+                        <Text style={[styles.chipText, { color: active ? '#FFFFFF' : theme.ink }]}>
+                          {TRANSPORT_LABELS[t]}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
                 </View>
-                <Switch
-                  value={avoidNight}
-                  onValueChange={setAvoidNight}
-                  trackColor={{ true: theme.pine, false: theme.borderStrong }}
-                  thumbColor={theme.white}
+              </View>
+
+              <View style={styles.fieldGroup}>
+                <Text style={[styles.label, { color: theme.ink }]}>Nhóm đi thường xuyên</Text>
+                <View style={styles.chipRow}>
+                  {(Object.keys(GROUP_LABELS) as TravelGroup[]).map(g => {
+                    const active = defaultGroup === g;
+                    return (
+                      <Pressable
+                        key={g}
+                        onPress={() => setDefaultGroup(g)}
+                        style={[
+                          styles.chip,
+                          {
+                            backgroundColor: active ? theme.primary : theme.bg,
+                            borderColor: active ? theme.primary : theme.border,
+                          },
+                        ]}
+                      >
+                        <Text style={[styles.chipText, { color: active ? '#FFFFFF' : theme.ink }]}>
+                          {GROUP_LABELS[g]}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+
+              <View style={styles.fieldGroup}>
+                <Text style={[styles.label, { color: theme.ink }]}>Mức ngân sách quen thuộc</Text>
+                <View style={styles.chipRow}>
+                  {BUDGET_TIERS.map(b => {
+                    const active = budgetTier === b.id;
+                    return (
+                      <Pressable
+                        key={b.id}
+                        onPress={() => setBudgetTier(b.id)}
+                        style={[
+                          styles.chip,
+                          {
+                            backgroundColor: active ? theme.primary : theme.bg,
+                            borderColor: active ? theme.primary : theme.border,
+                          },
+                        ]}
+                      >
+                        <Text style={[styles.chipText, { color: active ? '#FFFFFF' : theme.ink }]}>
+                          {b.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+
+              <View style={styles.fieldGroup}>
+                <Text style={[styles.label, { color: theme.ink }]}>Sở thích du lịch</Text>
+                <View style={styles.chipRow}>
+                  {INTEREST_OPTIONS.map(opt => {
+                    const active = stylesList.includes(opt.id);
+                    return (
+                      <Pressable
+                        key={opt.id}
+                        onPress={() => toggleStyle(opt.id)}
+                        style={[
+                          styles.chip,
+                          {
+                            backgroundColor: active ? theme.primarySoft : theme.bg,
+                            borderColor: active ? theme.primary : theme.border,
+                          },
+                        ]}
+                      >
+                        <Text style={[styles.chipText, { color: active ? theme.primary : theme.ink }]}>
+                          {opt.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+
+              <View style={styles.fieldGroup}>
+                <Text style={[styles.label, { color: theme.ink }]}>Ghi chú ăn uống / lưu ý riêng</Text>
+                <TextInput
+                  value={dietaryNotes}
+                  onChangeText={setDietaryNotes}
+                  placeholder="VD: Ăn chay, không ăn hải sản, thích chỗ yên tĩnh..."
+                  placeholderTextColor={theme.muted}
+                  style={[styles.input, { backgroundColor: theme.bg, borderColor: theme.border, color: theme.ink }]}
                 />
               </View>
-            </LiquidGlassCard>
-          </StaggerView>
 
-          {/* Solo Safety Emergency Contact */}
-          <StaggerView index={3}>
-            <LiquidGlassCard variant="surface" contentStyle={styles.card}>
-              <SectionHeader
-                icon="shield"
-                iconColor={theme.success}
-                iconBg={theme.successSoft}
-                title="Người liên hệ khẩn cấp (Solo Safety)"
-              />
-              <TextInput
-                value={sosName}
-                onChangeText={setSosName}
-                accessibilityLabel="Tên người liên hệ khẩn cấp"
-                placeholder="Tên người thân (VD: Mẹ / Anh Hai)"
-                placeholderTextColor={theme.muted}
-                style={[
-                  styles.input,
-                  {
-                    backgroundColor: theme.glassInset,
-                    borderColor: theme.border,
-                    color: theme.ink,
-                  },
-                ]}
-              />
-              <TextInput
-                value={sosPhone}
-                onChangeText={setSosPhone}
-                accessibilityLabel="Số điện thoại khẩn cấp"
-                placeholder="Số điện thoại (VD: 0909123456)"
-                placeholderTextColor={theme.muted}
-                keyboardType="phone-pad"
-                style={[
-                  styles.input,
-                  {
-                    backgroundColor: theme.glassInset,
-                    borderColor: theme.border,
-                    color: theme.ink,
-                  },
-                ]}
-              />
-            </LiquidGlassCard>
-          </StaggerView>
-
-          {/* Demo Simulator Mode */}
-          <StaggerView index={4}>
-            <LiquidGlassCard variant="surface" contentStyle={styles.card}>
-              <View style={styles.switchRowNoBorder}>
-                <View style={{ flex: 1, gap: 3 }}>
-                  <SectionHeader
-                    icon="gamepad"
-                    iconColor={theme.accentDark}
-                    iconBg={theme.accentSoft}
-                    title="Chế độ Mô phỏng Demo"
+              <View style={styles.fieldGroup}>
+                <Text style={[styles.label, { color: theme.ink }]}>Liên hệ khẩn cấp (tùy chọn)</Text>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <TextInput
+                    value={emergencyName}
+                    onChangeText={setEmergencyName}
+                    placeholder="Tên người thân"
+                    placeholderTextColor={theme.muted}
+                    style={[styles.input, { flex: 1, backgroundColor: theme.bg, borderColor: theme.border, color: theme.ink }]}
                   />
-                  <Text style={[styles.muted, { color: theme.muted }]}>
-                    Hiển thị thanh tua xe chạy & giả lập Mưa/Kẹt xe trên Bản đồ Live để thuyết trình
-                  </Text>
+                  <TextInput
+                    value={emergencyPhone}
+                    onChangeText={setEmergencyPhone}
+                    keyboardType="phone-pad"
+                    placeholder="Số điện thoại"
+                    placeholderTextColor={theme.muted}
+                    style={[styles.input, { flex: 1, backgroundColor: theme.bg, borderColor: theme.border, color: theme.ink }]}
+                  />
                 </View>
-                <Switch
-                  value={demoSimEnabled}
-                  onValueChange={setDemoSimEnabled}
-                  trackColor={{ true: theme.accent, false: theme.borderStrong }}
-                  thumbColor={theme.white}
-                />
               </View>
-            </LiquidGlassCard>
-          </StaggerView>
 
-          {!!savedMsg && (
-            <LiquidGlassCard
-              variant="tinted"
-              tintBg={theme.successSoft}
-              tintBorder={theme.successBorder}
-              borderRadius={radius.md}
-              contentStyle={styles.savedBanner}
-            >
-              <AppIcon name="checkCircle" size={18} color={theme.success} weight="fill" />
-              <Text style={[styles.savedBannerText, { color: theme.success }]}>{savedMsg}</Text>
-            </LiquidGlassCard>
-          )}
+              <ActionButton
+                label={saving ? 'Đang lưu...' : 'Lưu hồ sơ du lịch'}
+                icon="checkCircle"
+                loading={saving}
+                onPress={() => void handleSaveProfile()}
+              />
+            </View>
 
-          <ActionButton
-            label={saving ? 'Đang lưu hồ sơ…' : 'Lưu Hồ sơ Tay lái & Đồng bộ AI'}
-            icon="checkCircle"
-            variant="primary"
-            loading={saving}
-            onPress={() => void handleSave()}
-          />
+            {/* Appearance */}
+            <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+              <Text style={[styles.cardTitle, { color: theme.ink }]}>Giao diện hiển thị</Text>
+              <ThemeModeSegmentedControl />
+            </View>
 
-          <ActionButton
-            label="Đăng xuất"
-            icon="logout"
-            variant="danger"
-            onPress={() => void handleLogout()}
-          />
-        </ScrollView>
-      </SafeAreaView>
-    </SylvanScene>
+            {/* Sign out */}
+            <ActionButton
+              label="Đăng xuất tài khoản"
+              icon="logout"
+              variant="danger"
+              onPress={() => void handleLogout()}
+            />
+          </View>
+        )}
+      </ScrollView>
+
+      <AddToTripSheet
+        visible={Boolean(addTarget)}
+        place={addTarget}
+        onClose={() => setAddTarget(null)}
+        onAdded={(_, msg) => showToast(msg)}
+        onRequestNewTrip={() => setWizardOpen(true)}
+      />
+
+      <TripWizardModal
+        visible={wizardOpen}
+        initialDestination={activeDestination}
+        onClose={() => setWizardOpen(false)}
+        onCreated={() => router.push('/(tabs)/trip')}
+      />
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  content: {
-    padding: spacing.md,
-    gap: 14,
+  header: {
+    borderBottomWidth: 1,
+    paddingHorizontal: spacing.md,
+    paddingTop: 12,
+    paddingBottom: 10,
+  },
+  headerInner: {
+    gap: 10,
+    maxWidth: 760,
     width: '100%',
-    maxWidth: 740,
     alignSelf: 'center',
   },
-  passportCard: {
-    padding: spacing.lg,
-    gap: 14,
+  headerTitle: {
+    fontSize: 21,
+    fontFamily: fonts.sansExtraBold,
+    letterSpacing: -0.3,
   },
-  headerRow: {
+  segBar: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 13,
+    padding: 3,
+    borderRadius: radius.md,
+    gap: 4,
   },
-  avatar: {
-    width: 56,
-    height: 56,
-    borderRadius: 20,
-    borderWidth: 1,
+  segBtn: {
+    flex: 1,
+    minHeight: 38,
+    borderRadius: radius.sm,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 6,
   },
-  avatarText: {
-    fontSize: 24,
-    fontFamily: fonts.serifBold,
+  segText: {
+    fontSize: 13,
+    fontFamily: fonts.sansBold,
   },
-  eyebrow: { fontSize: 10.5, fontFamily: fonts.monoBold, letterSpacing: 0.7 },
-  title: { fontSize: 25, fontFamily: fonts.serifBold, letterSpacing: -0.3 },
-  muted: { fontSize: 13, fontFamily: fonts.sans, lineHeight: 19 },
-  memoryInner: {
-    borderRadius: radius.lg,
-    padding: 13,
-    gap: 5,
-  },
-  memoryTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  memoryTitle: { fontSize: 10.5, fontFamily: fonts.monoBold, letterSpacing: 0.5 },
-  memoryVal: { fontSize: 14, fontFamily: fonts.sansSemiBold, lineHeight: 20 },
-  card: {
-    padding: spacing.md,
-    gap: 10,
-  },
-  label: { fontSize: 13, fontFamily: fonts.sansBold, marginTop: 4 },
-  input: {
-    borderWidth: 1,
-    borderRadius: radius.md,
-    paddingHorizontal: 13,
-    paddingVertical: 11,
-    fontSize: 14,
-    fontFamily: fonts.sans,
-    minHeight: 46,
-  },
-  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: {
-    minHeight: 42,
-    paddingHorizontal: 13,
-    paddingVertical: 8,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    justifyContent: 'center',
-  },
-  chipText: { fontSize: 13, fontFamily: fonts.sansSemiBold },
-  monoChipText: { fontFamily: fonts.monoBold, fontVariant: ['tabular-nums'] },
-  switchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    marginTop: 6,
-    paddingTop: 12,
-    borderTopWidth: StyleSheet.hairlineWidth,
-  },
-  switchRowNoBorder: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  savedBanner: {
+  toastBar: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    padding: 12,
+    marginHorizontal: spacing.md,
+    marginTop: 8,
+    padding: 11,
+    borderRadius: radius.md,
+    borderWidth: 1,
   },
-  savedBannerText: {
+  toastText: {
     flex: 1,
+    fontSize: 12.5,
+    fontFamily: fonts.sansBold,
+  },
+  content: {
+    padding: spacing.md,
+    paddingBottom: 32,
+    maxWidth: 760,
+    width: '100%',
+    alignSelf: 'center',
+  },
+  emptyCard: {
+    padding: 28,
+    borderRadius: radius.xl,
+    borderWidth: 1,
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 12,
+  },
+  emptyCircle: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emptyTitle: {
+    fontSize: 17,
+    fontFamily: fonts.sansBold,
+  },
+  emptySub: {
+    fontSize: 13.5,
+    fontFamily: fonts.sans,
+    textAlign: 'center',
+    lineHeight: 20,
+    marginBottom: 6,
+  },
+  card: {
+    padding: 16,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    gap: 14,
+  },
+  accountRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  avatar: {
+    width: 50,
+    height: 50,
+    borderRadius: 25,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  accountName: {
+    fontSize: 17,
+    fontFamily: fonts.sansBold,
+  },
+  accountMeta: {
+    fontSize: 12.5,
+    fontFamily: fonts.sans,
+    marginTop: 2,
+  },
+  cardTitle: {
+    fontSize: 16,
+    fontFamily: fonts.sansBold,
+  },
+  fieldGroup: {
+    gap: 6,
+  },
+  label: {
     fontSize: 13,
     fontFamily: fonts.sansBold,
-    lineHeight: 19,
+  },
+  input: {
+    minHeight: 44,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    fontSize: 14,
+    fontFamily: fonts.sans,
+  },
+  chipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 7,
+  },
+  chip: {
+    minHeight: 34,
+    paddingHorizontal: 11,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    justifyContent: 'center',
+  },
+  chipText: {
+    fontSize: 12.5,
+    fontFamily: fonts.sansSemiBold,
   },
 });

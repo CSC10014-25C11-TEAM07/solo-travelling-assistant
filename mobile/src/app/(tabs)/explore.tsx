@@ -8,628 +8,556 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
-import {
-  LiquidGlassCard,
-  LiquidGlassPressable,
-  SylvanScene,
-} from '@/components/glass/LiquidGlass';
 import { LiveJourneyMap } from '@/components/map/LiveJourneyMap';
+import type { MapRenderMarker } from '@/components/map/leaflet-html';
+import { AddToTripSheet } from '@/components/travel/AddToTripSheet';
+import { DestinationPickerModal } from '@/components/travel/DestinationPickerModal';
+import { PlaceCardV3 } from '@/components/travel/PlaceCardV3';
+import { TripWizardModal } from '@/components/travel/TripWizardModal';
 import { AppIcon } from '@/components/ui/AppIcon';
+import { useTravel } from '@/features/travel/context';
 import {
-  IconBadge,
-  RefreshPillButton,
-} from '@/components/ui/travel-primitives';
-import { PlaceCard } from '@/components/v2/PlaceCard';
-import { PlanBuilderModal } from '@/components/v2/PlanBuilderModal';
-import { SocialImportModal } from '@/components/v2/SocialImportModal';
-import { useAssistant } from '@/features/v2/context';
-import { fetchRichPlaces, type RichPlace } from '@/services/v2-api';
+  explorePlacesV3,
+  type PlaceV3,
+} from '@/services/travel-api';
 import { useAppTheme } from '@/theme/ThemeProvider';
-import { fonts, radius, spacing, type AppIconName } from '@/theme/highland';
+import { fonts, radius, spacing } from '@/theme/highland';
 
-const CATEGORIES: { id: string; label: string; icon: AppIconName }[] = [
-  { id: '', label: 'Tất cả', icon: 'grid' },
-  { id: 'STAY', label: 'Lưu trú', icon: 'home' },
-  { id: 'COFFEE', label: 'Cafe', icon: 'coffee' },
-  { id: 'FOOD', label: 'Ẩm thực', icon: 'food' },
-  { id: 'SIGHTSEEING', label: 'Tham quan', icon: 'pine' },
-  { id: 'EN_ROUTE_REST', label: 'Trạm QL20', icon: 'signpost' },
-  { id: 'UTILITY', label: 'Y tế & Cứu hộ', icon: 'wrench' },
+const CATEGORY_TABS = [
+  { id: 'ALL', label: 'Tất cả' },
+  { id: 'STAY', label: 'Lưu trú' },
+  { id: 'FOOD', label: 'Ẩm thực' },
+  { id: 'CAFE', label: 'Cà phê' },
+  { id: 'SIGHTSEEING', label: 'Tham quan' },
+  { id: 'UTILITY', label: 'Tiện ích' },
 ];
 
-function deterministicShuffle<T>(items: T[], seed: number): T[] {
-  if (seed === 0 || items.length <= 1) return items;
-  const copy = [...items];
-  let s = seed * 2654435761;
-  for (let i = copy.length - 1; i > 0; i--) {
-    s = (s ^ (s << 13)) >>> 0;
-    s = (s ^ (s >>> 17)) >>> 0;
-    s = (s ^ (s << 5)) >>> 0;
-    const j = s % (i + 1);
-    const tmp = copy[i];
-    copy[i] = copy[j];
-    copy[j] = tmp;
-  }
-  return copy;
-}
+type SortKey = 'recommended' | 'rating' | 'price_asc' | 'distance';
+const SORT_LABELS: Record<SortKey, string> = {
+  recommended: 'Đề xuất',
+  rating: 'Đánh giá cao',
+  price_asc: 'Giá thấp → cao',
+  distance: 'Gần trung tâm',
+};
+const SORT_ORDER: SortKey[] = ['recommended', 'rating', 'price_asc', 'distance'];
 
-export default function ExploreScreen() {
-  const params = useLocalSearchParams<{ cat?: string }>();
-  const { selectedStayId, selectedStayName, setSelectedStay, setEnriched } = useAssistant();
+export default function ExploreMapScreen() {
+  const params = useLocalSearchParams<{ category?: string; q?: string }>();
   const { theme } = useAppTheme();
-  const insets = useSafeAreaInsets();
-  const [pickedCat, setPickedCat] = useState<{ param: string | undefined; value: string } | null>(null);
-  const category =
-    pickedCat && pickedCat.param === params.cat
-      ? pickedCat.value
-      : params.cat
-        ? String(params.cat)
-        : '';
-  const setCategory = (value: string) => setPickedCat({ param: params.cat, value });
-  const [search, setSearch] = useState('');
-  const [indoorOnly, setIndoorOnly] = useState(false);
-  const [easyOnly, setEasyOnly] = useState(false);
-  const [viewMode, setViewMode] = useState<'LIST' | 'MAP'>('LIST');
-  const [places, setPlaces] = useState<RichPlace[]>([]);
-  const [shuffleSeed, setShuffleSeed] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [socialOpen, setSocialOpen] = useState(false);
-  const [planOpen, setPlanOpen] = useState(false);
-  const [stayNotice, setStayNotice] = useState('');
+  const { height: winHeight } = useWindowDimensions();
+  const { activeDestination, setActiveDestination } = useTravel();
 
-  const load = useCallback(async () => {
+  const [viewMode, setViewMode] = useState<'LIST' | 'MAP'>('MAP');
+  const [category, setCategory] = useState<string>(params.category || 'ALL');
+  const [query, setQuery] = useState<string>(params.q || '');
+  const [openNowOnly, setOpenNowOnly] = useState(false);
+  const [indoorOnly, setIndoorOnly] = useState(false);
+  const [budgetFriendly, setBudgetFriendly] = useState(false);
+  const [sortBy, setSortBy] = useState<SortKey>('recommended');
+
+  const [places, setPlaces] = useState<PlaceV3[]>([]);
+  const [sourceMode, setSourceMode] = useState('CURATED');
+  const [loading, setLoading] = useState(true);
+  const [selectedPlaceId, setSelectedPlaceId] = useState<string | null>(null);
+
+  const [destModalOpen, setDestModalOpen] = useState(false);
+  const [addTarget, setAddTarget] = useState<PlaceV3 | null>(null);
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [toast, setToast] = useState('');
+
+  const [prevCatParam, setPrevCatParam] = useState(params.category);
+  const [prevQParam, setPrevQParam] = useState(params.q);
+  if (params.category !== prevCatParam) {
+    setPrevCatParam(params.category);
+    if (params.category) {
+      setCategory(params.category);
+      setViewMode('LIST');
+    }
+  }
+  if (params.q !== prevQParam) {
+    setPrevQParam(params.q);
+    if (params.q) setQuery(params.q);
+  }
+
+  const fetchPlaces = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetchRichPlaces({
-        category: category || undefined,
-        q: search.trim() || undefined,
+      const res = await explorePlacesV3({
+        destination_id: activeDestination.destination_id,
+        category: category === 'ALL' ? undefined : category,
+        q: query.trim() || undefined,
+        open_now: openNowOnly || undefined,
         environment: indoorOnly ? 'INDOOR' : undefined,
-        road_difficulty: easyOnly ? 'EASY' : undefined,
-        limit: 200,
+        max_price: budgetFriendly ? 150_000 : undefined,
+        sort: sortBy,
+        lat: activeDestination.center_lat || activeDestination.lat,
+        lng: activeDestination.center_lng || activeDestination.lng,
+        limit: 40,
       });
       setPlaces(res.places);
+      setSourceMode(res.source_mode);
+      if (res.places.length > 0) {
+        setSelectedPlaceId(prev =>
+          prev && res.places.some(p => p.place_id === prev) ? prev : res.places[0].place_id
+        );
+      } else {
+        setSelectedPlaceId(null);
+      }
     } catch {
       setPlaces([]);
     } finally {
       setLoading(false);
     }
-  }, [category, search, indoorOnly, easyOnly]);
+  }, [
+    activeDestination,
+    category,
+    query,
+    openNowOnly,
+    indoorOnly,
+    budgetFriendly,
+    sortBy,
+  ]);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      void load();
-    }, 180);
-    return () => clearTimeout(timer);
-  }, [load]);
+    const t = setTimeout(() => void fetchPlaces(), 220);
+    return () => clearTimeout(t);
+  }, [fetchPlaces]);
 
-  const displayPlaces = useMemo(
-    () => deterministicShuffle(places, shuffleSeed),
-    [places, shuffleSeed]
+  const mapMarkers: MapRenderMarker[] = useMemo(
+    () =>
+      places
+        .filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lng) && (p.lat !== 0 || p.lng !== 0))
+        .map(p => ({
+          id: p.place_id,
+          name: p.name,
+          lat: p.lat,
+          lng: p.lng,
+          category: p.category,
+          subtitle: p.address,
+        })),
+    [places]
   );
 
-  const hasFilters = Boolean(category || search.trim() || indoorOnly || easyOnly);
+  const selectedPlace = useMemo(
+    () => places.find(p => p.place_id === selectedPlaceId) ?? null,
+    [places, selectedPlaceId]
+  );
+
+  function cycleSort() {
+    const idx = SORT_ORDER.indexOf(sortBy);
+    setSortBy(SORT_ORDER[(idx + 1) % SORT_ORDER.length]);
+  }
+
+  function showToast(msg: string) {
+    setToast(msg);
+    setTimeout(() => setToast(prev => (prev === msg ? '' : prev)), 3600);
+  }
+
+  const mapHeight = Math.max(380, winHeight - 285);
 
   return (
-    <SylvanScene>
-      <SafeAreaView style={styles.screen} edges={['top']}>
-        <View style={styles.container}>
-          {/* Editorial Header */}
-          <View style={styles.topHeader}>
-            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-              <Text style={[styles.eyebrow, { color: theme.pine }]} numberOfLines={1}>
-                KHO DỮ LIỆU ĐÀ LẠT & QL20
-              </Text>
-              <View style={styles.titleRow}>
-                <Text
-                  accessibilityRole="header"
-                  style={[styles.title, { color: theme.ink }]}
-                  numberOfLines={1}
-                >
-                  Khám phá
-                </Text>
-                <View style={[styles.countPill, { backgroundColor: theme.pineSoft, borderColor: theme.pineBorder }]}>
-                  <Text style={[styles.countText, { color: theme.pine }]}>{places.length}</Text>
-                </View>
-              </View>
-            </View>
-            <View style={styles.headerActions}>
-              <RefreshPillButton
-                compact
-                label="Làm mới"
-                onPress={() => setShuffleSeed(s => s + 1)}
-              />
-              <LiquidGlassPressable
-                onPress={() => setSocialOpen(true)}
-                accessibilityRole="button"
-                accessibilityLabel="Dán bài review mạng xã hội"
-              >
-                <LiquidGlassCard
-                  variant="tinted"
-                  tintBg={theme.accentSoft}
-                  tintBorder={theme.accentBorder}
-                  borderRadius={radius.pill}
-                  contentStyle={styles.importBtn}
-                >
-                  <AppIcon name="article" size={14} color={theme.accentDark} weight="duotone" />
-                  <Text style={[styles.importText, { color: theme.accentDark }]}>Review</Text>
-                </LiquidGlassCard>
-              </LiquidGlassPressable>
-            </View>
+    <SafeAreaView edges={['top']} style={[styles.screen, { backgroundColor: theme.bg }]}>
+      {/* Sticky Top Control Bar */}
+      <View style={[styles.topControls, { backgroundColor: theme.surface, borderBottomColor: theme.border }]}>
+        <View style={styles.searchRow}>
+          <Pressable
+            onPress={() => setDestModalOpen(true)}
+            style={[styles.destBtn, { backgroundColor: theme.primarySoft, borderColor: theme.primaryBorder }]}
+          >
+            <AppIcon name="pin" size={14} color={theme.primary} weight="fill" />
+            <Text style={[styles.destBtnText, { color: theme.primary }]} numberOfLines={1}>
+              {activeDestination.name}
+            </Text>
+            <AppIcon name="caretDown" size={12} color={theme.primary} weight="bold" />
+          </Pressable>
+
+          <View style={[styles.searchInputWrap, { backgroundColor: theme.bg, borderColor: theme.border }]}>
+            <AppIcon name="search" size={16} color={theme.muted} weight="bold" />
+            <TextInput
+              value={query}
+              onChangeText={setQuery}
+              placeholder="Tìm tên quán, địa điểm..."
+              placeholderTextColor={theme.muted}
+              style={[styles.searchInput, { color: theme.ink }]}
+            />
+            {!!query && (
+              <Pressable onPress={() => setQuery('')} hitSlop={6}>
+                <AppIcon name="close" size={15} color={theme.muted} weight="bold" />
+              </Pressable>
+            )}
           </View>
 
-          {/* Liquid Glass Search & View Switcher Bar */}
-          <View style={styles.searchRow}>
-            <LiquidGlassCard
-              variant="surface"
-              borderRadius={radius.md}
-              style={{ flex: 1 }}
-              contentStyle={styles.searchShell}
-            >
-              <AppIcon name="search" size={18} color={theme.muted} weight="duotone" />
-              <TextInput
-                value={search}
-                onChangeText={setSearch}
-                accessibilityLabel="Tìm kiếm địa điểm Đà Lạt"
-                placeholder="Tìm homestay, cafe săn mây, lẩu gà lá é…"
-                placeholderTextColor={theme.muted}
-                style={[styles.searchInput, { color: theme.ink }]}
-              />
-              {search.length > 0 && (
-                <Pressable
-                  onPress={() => setSearch('')}
-                  accessibilityRole="button"
-                  accessibilityLabel="Xóa từ khóa tìm kiếm"
-                  hitSlop={8}
-                >
-                  <AppIcon name="close" size={16} color={theme.muted} weight="bold" />
-                </Pressable>
-              )}
-            </LiquidGlassCard>
-
-            <LiquidGlassPressable
-              onPress={() => setViewMode(v => (v === 'LIST' ? 'MAP' : 'LIST'))}
-              accessibilityRole="button"
-              accessibilityLabel={viewMode === 'LIST' ? 'Chuyển sang xem bản đồ' : 'Chuyển sang xem danh sách'}
-              style={[styles.modeToggle, { backgroundColor: theme.pine }]}
-            >
-              <AppIcon
-                name={viewMode === 'LIST' ? 'map' : 'list'}
-                size={17}
-                color={theme.onPine}
-                weight="duotone"
-              />
-              <Text style={[styles.modeToggleText, { color: theme.onPine }]}>
-                {viewMode === 'LIST' ? 'Bản đồ' : 'Danh sách'}
-              </Text>
-            </LiquidGlassPressable>
-          </View>
-
-          {/* Category Filter Chips — Fixed non-shrinking wrapper prevents web clipping! */}
-          <View style={styles.chipsWrap}>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.chipsRow}
-            >
-              {CATEGORIES.map(c => {
-                const active = category === c.id;
-                return (
-                  <Pressable
-                    key={c.id || 'ALL'}
-                    onPress={() => setCategory(c.id)}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: active }}
-                    style={({ pressed }) => [
-                      styles.chip,
-                      {
-                        backgroundColor: active ? theme.pine : theme.glassSurface,
-                        borderColor: active ? theme.pine : theme.border,
-                        opacity: pressed ? 0.82 : 1,
-                      },
-                    ]}
-                  >
-                    <AppIcon
-                      name={c.icon}
-                      size={15}
-                      color={active ? theme.onPine : theme.pine}
-                      weight={active ? 'fill' : 'duotone'}
-                    />
-                    <Text
-                      style={[
-                        styles.chipText,
-                        { color: active ? theme.onPine : theme.ink },
-                      ]}
-                    >
-                      {c.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-          </View>
-
-          {/* Smart secondary toggles */}
-          <View style={styles.togglesRow}>
-            <Pressable
-              onPress={() => setIndoorOnly(v => !v)}
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: indoorOnly }}
-              style={({ pressed }) => [
-                styles.filterToggle,
-                {
-                  backgroundColor: indoorOnly ? theme.pineSoft : theme.glassSurface,
-                  borderColor: indoorOnly ? theme.pine : theme.border,
-                  opacity: pressed ? 0.82 : 1,
-                },
-              ]}
-            >
-              <AppIcon
-                name={indoorOnly ? 'checkCircle' : 'umbrella'}
-                size={15}
-                color={indoorOnly ? theme.pine : theme.muted}
-                weight={indoorOnly ? 'fill' : 'duotone'}
-              />
-              <Text
-                style={[
-                  styles.filterToggleText,
-                  { color: indoorOnly ? theme.pine : theme.inkSecondary },
-                ]}
-              >
-                Trong nhà (tránh mưa)
-              </Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => setEasyOnly(v => !v)}
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: easyOnly }}
-              style={({ pressed }) => [
-                styles.filterToggle,
-                {
-                  backgroundColor: easyOnly ? theme.pineSoft : theme.glassSurface,
-                  borderColor: easyOnly ? theme.pine : theme.border,
-                  opacity: pressed ? 0.82 : 1,
-                },
-              ]}
-            >
-              <AppIcon
-                name={easyOnly ? 'checkCircle' : 'shield'}
-                size={15}
-                color={easyOnly ? theme.pine : theme.muted}
-                weight={easyOnly ? 'fill' : 'duotone'}
-              />
-              <Text
-                style={[
-                  styles.filterToggleText,
-                  { color: easyOnly ? theme.pine : theme.inkSecondary },
-                ]}
-              >
-                Đường dễ (tay lái mới)
-              </Text>
-            </Pressable>
-          </View>
-
-          {/* Persistent Selected Stay Confirmation Banner (Feedback #3) */}
-          {(stayNotice || (category === 'STAY' && selectedStayName)) && (
-            <View style={{ paddingHorizontal: spacing.md, marginBottom: 8 }}>
-              <LiquidGlassCard
-                variant="tinted"
-                tintBg={theme.pineSoft}
-                tintBorder={theme.pineBorder}
-                borderRadius={radius.md}
-                contentStyle={styles.stayBanner}
-              >
-                <AppIcon name="checkCircle" size={18} color={theme.pine} weight="fill" />
-                <Text style={[styles.stayBannerText, { color: theme.ink }]} numberOfLines={2}>
-                  {stayNotice || `Đã chọn lưu trú: ${selectedStayName} (tự điền sẵn khi tạo lịch)`}
-                </Text>
-                <Pressable
-                  onPress={() => setPlanOpen(true)}
-                  style={[styles.stayPlanBtn, { backgroundColor: theme.pine }]}
-                >
-                  <Text style={[styles.stayPlanBtnText, { color: theme.onPine }]}>Lập lịch</Text>
-                </Pressable>
-              </LiquidGlassCard>
-            </View>
-          )}
-
-          {loading ? (
-            <View style={styles.center}>
-              <ActivityIndicator color={theme.pine} size="large" />
-            </View>
-          ) : viewMode === 'MAP' ? (
-            <View style={{ flex: 1, paddingHorizontal: spacing.md, paddingBottom: Math.max(insets.bottom, 16) + 90 }}>
-              <LiveJourneyMap
-                height={470}
-                markers={displayPlaces.slice(0, 60).map(p => ({
-                  id: p.place_id,
-                  name: p.name,
-                  lat: p.lat,
-                  lng: p.lng,
-                  category: p.category,
-                  subtitle: `${p.address} · ★ ${p.rating}`,
-                }))}
-                onSelectMarker={id => router.push(`/place/${id}`)}
-              />
-            </View>
-          ) : (
-            <ScrollView
-              contentContainerStyle={[
-                styles.listBody,
-                { paddingBottom: Math.max(insets.bottom, 16) + 102 },
-              ]}
-              showsVerticalScrollIndicator={false}
-            >
-              {displayPlaces.length === 0 ? (
-                <LiquidGlassCard variant="surface" contentStyle={styles.emptyBox}>
-                  <IconBadge name="search" color={theme.muted} bg={theme.surfaceMuted} size="lg" />
-                  <Text style={[styles.emptyTitle, { color: theme.ink }]}>
-                    Không tìm thấy địa điểm phù hợp
-                  </Text>
-                  <Text style={[styles.emptyText, { color: theme.muted }]}>
-                    Thử bỏ bớt bộ lọc hoặc đổi từ khóa để xem thêm gợi ý tại Đà Lạt.
-                  </Text>
-                  {hasFilters && (
-                    <Pressable
-                      onPress={() => {
-                        setCategory('');
-                        setSearch('');
-                        setIndoorOnly(false);
-                        setEasyOnly(false);
-                      }}
-                      accessibilityRole="button"
-                      style={[
-                        styles.resetBtn,
-                        { backgroundColor: theme.pineSoft, borderColor: theme.pineBorder },
-                      ]}
-                    >
-                      <Text style={[styles.resetBtnText, { color: theme.pine }]}>Đặt lại bộ lọc</Text>
-                    </Pressable>
-                  )}
-                </LiquidGlassCard>
-              ) : (
-                displayPlaces.map(item => (
-                  <PlaceCard
-                    key={item.place_id}
-                    place={item}
-                    selectedStay={selectedStayId === item.place_id}
-                    onPress={() => router.push(`/place/${item.place_id}`)}
-                    primaryAction={
-                      item.category === 'STAY'
-                        ? {
-                            label:
-                              selectedStayId === item.place_id
-                                ? 'Đang chọn làm điểm lưu trú'
-                                : 'Chọn làm Homestay cho chuyến đi',
-                            onPress: () => {
-                              setSelectedStay(item.place_id, item.name, item);
-                              setStayNotice(
-                                `Đã chọn "${item.name}" — tự động điền sẵn trong Studio Lập Kế Hoạch!`
-                              );
-                            },
-                          }
-                        : undefined
-                    }
-                  />
-                ))
-              )}
-            </ScrollView>
-          )}
+          <Pressable
+            onPress={() => setViewMode(m => (m === 'MAP' ? 'LIST' : 'MAP'))}
+            accessibilityRole="button"
+            accessibilityLabel={viewMode === 'MAP' ? 'Xem dạng danh sách' : 'Xem dạng bản đồ'}
+            style={[styles.modeBtn, { backgroundColor: theme.primary }]}
+          >
+            <AppIcon name={viewMode === 'MAP' ? 'list' : 'map'} size={17} color="#FFFFFF" weight="bold" />
+          </Pressable>
         </View>
 
-        <SocialImportModal
-          visible={socialOpen}
-          onClose={() => setSocialOpen(false)}
-          onImported={() => void load()}
-        />
+        {/* Category Pills */}
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+          {CATEGORY_TABS.map(tab => {
+            const active = category === tab.id;
+            return (
+              <Pressable
+                key={tab.id}
+                onPress={() => setCategory(tab.id)}
+                style={[
+                  styles.catChip,
+                  {
+                    backgroundColor: active ? theme.primary : theme.bg,
+                    borderColor: active ? theme.primary : theme.border,
+                  },
+                ]}
+              >
+                <Text style={[styles.catChipText, { color: active ? theme.onPrimary : theme.ink }]}>
+                  {tab.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
 
-        <PlanBuilderModal
-          visible={planOpen}
-          onClose={() => setPlanOpen(false)}
-          onConfirmed={confirmed => {
-            setEnriched(confirmed);
-            router.push('/(tabs)/trip');
-          }}
-        />
-      </SafeAreaView>
-    </SylvanScene>
+        {/* Filter & Sort Pills */}
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+          <Pressable
+            onPress={cycleSort}
+            style={[styles.filterChip, { backgroundColor: theme.bg, borderColor: theme.border }]}
+          >
+            <AppIcon name="sliders" size={13} color={theme.primary} weight="duotone" />
+            <Text style={[styles.filterChipText, { color: theme.ink }]}>{SORT_LABELS[sortBy]}</Text>
+          </Pressable>
+
+          <Pressable
+            onPress={() => setOpenNowOnly(v => !v)}
+            style={[
+              styles.filterChip,
+              {
+                backgroundColor: openNowOnly ? theme.primarySoft : theme.bg,
+                borderColor: openNowOnly ? theme.primary : theme.border,
+              },
+            ]}
+          >
+            <AppIcon name="clock" size={13} color={openNowOnly ? theme.primary : theme.muted} weight="duotone" />
+            <Text style={[styles.filterChipText, { color: openNowOnly ? theme.primary : theme.ink }]}>
+              Đang mở cửa
+            </Text>
+          </Pressable>
+
+          <Pressable
+            onPress={() => setIndoorOnly(v => !v)}
+            style={[
+              styles.filterChip,
+              {
+                backgroundColor: indoorOnly ? theme.primarySoft : theme.bg,
+                borderColor: indoorOnly ? theme.primary : theme.border,
+              },
+            ]}
+          >
+            <AppIcon name="umbrella" size={13} color={indoorOnly ? theme.primary : theme.muted} weight="duotone" />
+            <Text style={[styles.filterChipText, { color: indoorOnly ? theme.primary : theme.ink }]}>
+              Trong nhà
+            </Text>
+          </Pressable>
+
+          <Pressable
+            onPress={() => setBudgetFriendly(v => !v)}
+            style={[
+              styles.filterChip,
+              {
+                backgroundColor: budgetFriendly ? theme.primarySoft : theme.bg,
+                borderColor: budgetFriendly ? theme.primary : theme.border,
+              },
+            ]}
+          >
+            <AppIcon name="tag" size={13} color={budgetFriendly ? theme.primary : theme.muted} weight="duotone" />
+            <Text style={[styles.filterChipText, { color: budgetFriendly ? theme.primary : theme.ink }]}>
+              ≤ 150k
+            </Text>
+          </Pressable>
+        </ScrollView>
+      </View>
+
+      {!!toast && (
+        <View style={[styles.toastBar, { backgroundColor: theme.successSoft, borderColor: theme.successBorder }]}>
+          <AppIcon name="checkCircle" size={16} color={theme.success} weight="fill" />
+          <Text style={[styles.toastText, { color: theme.success }]}>{toast}</Text>
+        </View>
+      )}
+
+      {viewMode === 'MAP' ? (
+        <View style={styles.mapContainer}>
+          <LiveJourneyMap
+            height={mapHeight}
+            center={{
+              lat: activeDestination.center_lat || activeDestination.lat,
+              lng: activeDestination.center_lng || activeDestination.lng,
+            }}
+            markers={mapMarkers}
+            selectedId={selectedPlaceId}
+            onSelectMarker={id => setSelectedPlaceId(id)}
+          />
+
+          {/* Floating Result Pill */}
+          <View style={[styles.mapCountPill, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+            {loading ? (
+              <ActivityIndicator size="small" color={theme.primary} />
+            ) : (
+              <Text style={[styles.mapCountText, { color: theme.ink }]}>
+                {places.length} địa điểm · {sourceMode === 'CURATED' ? 'Tuyển chọn' : 'Trực tuyến OSM'}
+              </Text>
+            )}
+          </View>
+
+          {/* Native Google Maps-style Bottom Preview Card */}
+          {selectedPlace && (
+            <View style={styles.bottomCardHost}>
+              <PlaceCardV3
+                place={selectedPlace}
+                horizontal
+                selected
+                onPress={() => router.push(`/place/${encodeURIComponent(selectedPlace.place_id)}`)}
+                onAddPress={() => setAddTarget(selectedPlace)}
+              />
+            </View>
+          )}
+        </View>
+      ) : (
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.listContent}
+        >
+          <View style={styles.listMetaRow}>
+            <Text style={[styles.listCount, { color: theme.ink }]}>
+              {loading ? 'Đang tìm kiếm...' : `${places.length} địa điểm tại ${activeDestination.name}`}
+            </Text>
+            <Text style={[styles.sourceTag, { color: theme.muted }]}>
+              {sourceMode === 'CURATED' ? 'Dữ liệu tuyển chọn' : 'Khám phá trực tuyến'}
+            </Text>
+          </View>
+
+          {loading ? (
+            <View style={styles.centerBox}>
+              <ActivityIndicator size="small" color={theme.primary} />
+            </View>
+          ) : places.length === 0 ? (
+            <View style={[styles.emptyCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+              <AppIcon name="search" size={30} color={theme.muted} weight="duotone" />
+              <Text style={[styles.emptyTitle, { color: theme.ink }]}>
+                Chưa có địa điểm khớp bộ lọc
+              </Text>
+              <Text style={[styles.emptySub, { color: theme.muted }]}>
+                Thử bỏ bớt bộ lọc Đang mở cửa / Trong nhà hoặc đổi từ khóa tìm kiếm.
+              </Text>
+            </View>
+          ) : (
+            places.map(place => (
+              <PlaceCardV3
+                key={place.place_id}
+                place={place}
+                onPress={() => router.push(`/place/${encodeURIComponent(place.place_id)}`)}
+                onAddPress={() => setAddTarget(place)}
+              />
+            ))
+          )}
+        </ScrollView>
+      )}
+
+      <DestinationPickerModal
+        visible={destModalOpen}
+        selectedId={activeDestination.destination_id}
+        onSelect={d => setActiveDestination(d)}
+        onClose={() => setDestModalOpen(false)}
+      />
+
+      <AddToTripSheet
+        visible={Boolean(addTarget)}
+        place={addTarget}
+        onClose={() => setAddTarget(null)}
+        onAdded={(_, msg) => showToast(msg)}
+        onRequestNewTrip={() => setWizardOpen(true)}
+      />
+
+      <TripWizardModal
+        visible={wizardOpen}
+        initialDestination={activeDestination}
+        onClose={() => setWizardOpen(false)}
+        onCreated={() => router.push('/(tabs)/trip')}
+      />
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  container: { flex: 1, width: '100%', maxWidth: 740, alignSelf: 'center' },
-  topHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  topControls: {
+    borderBottomWidth: 1,
     paddingHorizontal: spacing.md,
-    paddingTop: spacing.sm,
-    paddingBottom: spacing.xs,
+    paddingTop: 10,
+    paddingBottom: 10,
     gap: 8,
-  },
-  eyebrow: {
-    fontSize: 10.5,
-    fontFamily: fonts.monoBold,
-    letterSpacing: 0.8,
-  },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  title: {
-    fontSize: 23,
-    fontFamily: fonts.serifBold,
-    letterSpacing: -0.4,
-    flexShrink: 1,
-  },
-  countPill: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-  },
-  countText: {
-    fontSize: 11.5,
-    fontFamily: fonts.monoBold,
-    fontVariant: ['tabular-nums'],
-  },
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    flexShrink: 0,
-  },
-  importBtn: {
-    minHeight: 32,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  importText: {
-    fontSize: 12,
-    fontFamily: fonts.sansBold,
   },
   searchRow: {
     flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
-    paddingHorizontal: spacing.md,
-    marginBottom: 10,
+    maxWidth: 760,
+    width: '100%',
+    alignSelf: 'center',
   },
-  searchShell: {
-    minHeight: 46,
-    paddingHorizontal: 12,
+  destBtn: {
+    minHeight: 42,
+    paddingHorizontal: 10,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    maxWidth: 128,
+  },
+  destBtnText: {
+    fontSize: 12.5,
+    fontFamily: fonts.sansBold,
+  },
+  searchInputWrap: {
+    flex: 1,
+    minHeight: 42,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    paddingHorizontal: 11,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
   searchInput: {
     flex: 1,
-    fontSize: 14,
+    fontSize: 13.5,
     fontFamily: fonts.sans,
-    paddingVertical: 10,
+    paddingVertical: 8,
   },
-  modeToggle: {
-    minHeight: 46,
-    paddingHorizontal: 14,
+  modeBtn: {
+    width: 42,
+    height: 42,
     borderRadius: radius.md,
-    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
   },
-  modeToggleText: {
-    fontSize: 13,
-    fontFamily: fonts.sansBold,
+  chipRow: {
+    gap: 7,
+    paddingRight: 8,
   },
-  chipsWrap: {
-    height: 48,
-    flexShrink: 0,
+  catChip: {
+    minHeight: 33,
+    paddingHorizontal: 12,
+    borderRadius: radius.pill,
+    borderWidth: 1,
     justifyContent: 'center',
-    marginBottom: 4,
   },
-  chipsRow: {
-    paddingHorizontal: spacing.md,
-    gap: 8,
-    alignItems: 'center',
+  catChipText: {
+    fontSize: 12.5,
+    fontFamily: fonts.sansSemiBold,
   },
-  chip: {
-    height: 40,
-    paddingHorizontal: 13,
+  filterChip: {
+    minHeight: 31,
+    paddingHorizontal: 10,
     borderRadius: radius.pill,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
   },
-  chipText: {
-    fontSize: 13,
+  filterChipText: {
+    fontSize: 12,
     fontFamily: fonts.sansSemiBold,
   },
-  togglesRow: {
+  toastBar: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
+    alignItems: 'center',
     gap: 8,
-    paddingHorizontal: spacing.md,
-    paddingBottom: 10,
-    flexShrink: 0,
-  },
-  filterToggle: {
-    minHeight: 38,
-    paddingHorizontal: 11,
-    paddingVertical: 7,
-    borderRadius: radius.sm,
+    marginHorizontal: spacing.md,
+    marginTop: 8,
+    padding: 11,
+    borderRadius: radius.md,
     borderWidth: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
   },
-  filterToggleText: {
-    fontSize: 12,
-    fontFamily: fonts.sansSemiBold,
-  },
-  stayBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    gap: 8,
-  },
-  stayBannerText: {
+  toastText: {
     flex: 1,
-    fontSize: 12,
-    fontFamily: fonts.sansSemiBold,
-    lineHeight: 17,
+    fontSize: 12.5,
+    fontFamily: fonts.sansBold,
   },
-  stayPlanBtn: {
-    paddingHorizontal: 11,
-    paddingVertical: 7,
-    borderRadius: radius.sm,
+  mapContainer: {
+    flex: 1,
+    padding: spacing.sm,
+    position: 'relative',
   },
-  stayPlanBtnText: {
+  mapCountPill: {
+    position: 'absolute',
+    top: 18,
+    left: 20,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+  },
+  mapCountText: {
     fontSize: 12,
     fontFamily: fonts.sansBold,
   },
-  center: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+  bottomCardHost: {
+    position: 'absolute',
+    left: spacing.md,
+    right: spacing.md,
+    bottom: spacing.md,
+    maxWidth: 640,
+    alignSelf: 'center',
   },
-  listBody: {
-    paddingHorizontal: spacing.md,
-    gap: 14,
+  listContent: {
+    padding: spacing.md,
+    paddingBottom: 28,
+    gap: 12,
+    maxWidth: 760,
+    width: '100%',
+    alignSelf: 'center',
   },
-  emptyBox: {
-    padding: spacing.xl,
+  listMetaRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    marginTop: spacing.xs,
+    justifyContent: 'space-between',
+  },
+  listCount: {
+    fontSize: 13.5,
+    fontFamily: fonts.sansBold,
+  },
+  sourceTag: {
+    fontSize: 12,
+    fontFamily: fonts.sans,
+  },
+  centerBox: {
+    paddingVertical: 40,
+    alignItems: 'center',
+  },
+  emptyCard: {
+    padding: 28,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    alignItems: 'center',
+    gap: 8,
   },
   emptyTitle: {
-    fontSize: 16,
+    fontSize: 15,
     fontFamily: fonts.sansBold,
   },
-  emptyText: {
+  emptySub: {
     fontSize: 13,
     fontFamily: fonts.sans,
     textAlign: 'center',
     lineHeight: 19,
-  },
-  resetBtn: {
-    marginTop: 4,
-    minHeight: 42,
-    paddingHorizontal: 16,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    justifyContent: 'center',
-  },
-  resetBtnText: {
-    fontSize: 13,
-    fontFamily: fonts.sansBold,
   },
 });

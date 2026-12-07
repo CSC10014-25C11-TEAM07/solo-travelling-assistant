@@ -176,10 +176,10 @@ export function ThemeModeSegmentedControl() {
       </View>
       <Text style={[styles.modeHint, { color: theme.muted }]}>
         {mode === 'system'
-          ? `Đang đồng bộ theo thiết bị (hiện tại: ${isDark ? 'Đêm Rừng Thông Sương · Tối' : 'Sương Sớm Rừng Thông · Sáng'}).`
+          ? `Đang đồng bộ theo giao diện hệ thống (hiện tại: ${isDark ? 'Chế độ Tối' : 'Chế độ Sáng'}).`
           : isDark
-            ? 'Đêm Rừng Thông Sương (Tối) — ánh kính dịu mắt khi chạy đèo buổi tối và tiết kiệm pin OLED.'
-            : 'Sương Sớm Rừng Thông (Sáng) — sắc sương lạnh trong trẻo, độ tương phản cao ngoài trời.'}
+            ? 'Chế độ Tối — dịu mắt khi xem bản đồ và lịch trình vào buổi tối.'
+            : 'Chế độ Sáng — sắc nét, độ tương phản cao khi di chuyển ngoài trời.'}
       </Text>
     </View>
   );

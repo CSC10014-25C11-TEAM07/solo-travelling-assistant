@@ -1,0 +1,856 @@
+/**
+ * Typed API Client for Solo Travelling v3 Commercial Platform (/api/v3).
+ */
+
+import * as SecureStore from 'expo-secure-store';
+import { Platform } from 'react-native';
+
+import { request } from '@/features/plan/api';
+
+async function persistToken(tokenValue: string) {
+  if (Platform.OS === 'web') {
+    if (typeof localStorage !== 'undefined') localStorage.setItem('access_token', tokenValue);
+  } else {
+    await SecureStore.setItemAsync('access_token', tokenValue);
+  }
+}
+
+export async function quickGuestLogin(): Promise<{
+  access_token: string;
+  user: { user_id: string; username: string };
+}> {
+  const data = await request('/api/v1/auth/demo-login', { method: 'POST' }, false);
+  await persistToken(data.access_token);
+  return data;
+}
+
+export type TransportMode = 'FLIGHT' | 'CAR' | 'BUS' | 'TRAIN' | 'MOTORBIKE' | 'LOCAL_ONLY';
+export type TravelGroup = 'SOLO' | 'COUPLE' | 'FRIENDS' | 'FAMILY';
+export type TripPace = 'RELAXED' | 'BALANCED' | 'PACKED';
+export type PlaceCategory = 'STAY' | 'FOOD' | 'CAFE' | 'SIGHTSEEING' | 'EXPERIENCE' | 'UTILITY';
+export type ExpenseCategoryV3 = 'STAY' | 'TRANSPORT' | 'FOOD' | 'ACTIVITIES' | 'SHOPPING' | 'OTHER';
+export type BookingTypeV3 = 'STAY' | 'FLIGHT' | 'BUS' | 'TRAIN' | 'CAR_RENTAL' | 'TICKET' | 'OTHER';
+export type ReplanScenarioV3 =
+  | 'WEATHER_RAIN'
+  | 'RUNNING_LATE'
+  | 'LIGHTEN_DAY'
+  | 'SWAP_PLACE'
+  | 'NEARBY_ESSENTIAL'
+  | 'FREEFORM_AI';
+
+export type Destination = {
+  destination_id: string;
+  slug: string;
+  name: string;
+  region: string;
+  country: string;
+  tagline: string;
+  description?: string;
+  lat: number;
+  lng: number;
+  center_lat: number;
+  center_lng: number;
+  hero_image_url: string;
+  catalog_status: 'CURATED' | 'LIVE_DISCOVERY';
+  avg_daily_budget_vnd?: number;
+  highlights?: string[];
+  places_count?: number;
+};
+
+export type PlaceV3 = {
+  place_id: string;
+  destination_id: string;
+  name: string;
+  category: PlaceCategory;
+  area: string;
+  address: string;
+  lat: number;
+  lng: number;
+  dist_to_center_km?: number | null;
+  distance_km?: number;
+  eta_minutes?: number;
+  environment: 'INDOOR' | 'OUTDOOR' | 'MIXED';
+  rating: number;
+  price_min_vnd: number;
+  price_max_vnd: number;
+  price_level?: number;
+  interests: string[];
+  visit_duration_minutes?: number;
+  opening_hours?: { open: string; close: string };
+  highlights: string[];
+  tips: string;
+  warnings: string[];
+  image_url: string;
+  google_maps_url: string;
+  website_url?: string;
+  fanpage_url?: string;
+  phone?: string;
+  source?: string;
+  is_open_now?: boolean;
+  is_saved?: boolean;
+};
+
+export type WeatherDay = {
+  date: string;
+  temp_min_c: number;
+  temp_max_c: number;
+  rain_prob_pct: number;
+  condition: string;
+  icon_code: string;
+};
+
+export type DestinationWeather = {
+  source: string;
+  city_name: string;
+  lat: number;
+  lng: number;
+  current_temp_c: number;
+  temp_min_c: number;
+  temp_max_c: number;
+  rain_prob_pct: number;
+  condition: string;
+  icon_code: string;
+  has_rain_risk: boolean;
+  summary: string;
+  advisory: string;
+  daily: WeatherDay[];
+};
+
+export type TransitLeg = {
+  distance_km: number;
+  duration_minutes: number;
+  mode: string;
+  google_maps_url: string;
+};
+
+export type TripItemV3 = {
+  item_id: string;
+  day_id: string;
+  sort_order: number;
+  item_type: 'SIGHTSEEING' | 'FOOD' | 'CAFE' | 'STAY' | 'TRANSPORT' | 'ACTIVITY' | 'NOTE';
+  place_id: string | null;
+  title: string;
+  address: string;
+  lat: number | null;
+  lng: number | null;
+  start_time: string;
+  end_time: string;
+  duration_minutes: number;
+  estimated_cost_vnd: number;
+  booking_code: string;
+  notes: string;
+  status: 'PLANNED' | 'VISITED' | 'SKIPPED';
+  image_url: string;
+  environment: string;
+  opening_hours?: { open?: string; close?: string };
+  transit_from_prev?: TransitLeg | null;
+};
+
+export type TripDayV3 = {
+  day_id: string;
+  day_number: number;
+  date: string;
+  title: string;
+  zone_label: string;
+  notes: string;
+  total_distance_km?: number;
+  total_transit_minutes?: number;
+  stops_count?: number;
+  visited_count?: number;
+  google_maps_dir_url?: string;
+  weather?: WeatherDay | null;
+  items: TripItemV3[];
+};
+
+export type TripBookingV3 = {
+  booking_id: string;
+  booking_type: BookingTypeV3;
+  provider_name: string;
+  title: string;
+  confirmation_code: string;
+  check_in_date: string;
+  check_out_date: string;
+  cost_vnd: number;
+  address: string;
+  notes: string;
+  status: 'PLANNED' | 'CONFIRMED' | 'CANCELLED';
+};
+
+export type TripExpenseV3 = {
+  expense_id: string;
+  day_number: number | null;
+  category: ExpenseCategoryV3;
+  title: string;
+  amount_vnd: number;
+  note: string;
+  spent_at: string;
+  created_at: string;
+};
+
+export type TripChecklistV3 = {
+  item_id: string;
+  category: 'DOCUMENTS' | 'CLOTHING' | 'TECH' | 'HEALTH' | 'TRANSPORT' | 'OTHER';
+  title: string;
+  reason: string;
+  is_checked: boolean;
+  sort_order: number;
+};
+
+export type TripStay = {
+  place_id?: string | null;
+  name: string;
+  address: string;
+  lat: number;
+  lng: number;
+  price_per_night_vnd: number;
+  image_url?: string;
+  rating?: number;
+  confirmation_code?: string;
+  provider_name?: string;
+};
+
+export type TripSummaryV3 = {
+  trip_id: string;
+  destination_id: string;
+  destination_name: string;
+  destination_lat: number;
+  destination_lng: number;
+  title: string;
+  cover_image_url: string;
+  start_date: string;
+  end_date: string;
+  arrival_time: string;
+  departure_time: string;
+  transport_mode: TransportMode;
+  travel_group: TravelGroup;
+  pace: TripPace;
+  budget_vnd: number | null;
+  interests: string[];
+  stay: TripStay | null;
+  status: 'PLANNING' | 'ACTIVE' | 'COMPLETED' | 'ARCHIVED';
+  is_active: boolean;
+  ai_summary: string;
+  days_count?: number;
+  total_items?: number;
+  visited_items?: number;
+  actual_spent_vnd?: number;
+};
+
+export type TripDetailV3 = TripSummaryV3 & {
+  days: TripDayV3[];
+  bookings: TripBookingV3[];
+  expenses: TripExpenseV3[];
+  checklist: TripChecklistV3[];
+  weather?: DestinationWeather | null;
+  warnings?: {
+    code: string;
+    severity: string;
+    day_number: number | null;
+    title: string;
+    detail: string;
+    can_auto_fix: boolean;
+  }[];
+  budget_summary: {
+    nights: number;
+    stay_estimated_vnd: number;
+    transport_estimated_vnd: number;
+    food_estimated_vnd: number;
+    activities_estimated_vnd: number;
+    total_estimated_vnd: number;
+    budget_vnd: number | null;
+    actual_spent_vnd: number;
+    remaining_budget_vnd: number | null;
+    estimated_remaining_vnd: number | null;
+    utilization_pct: number | null;
+    actual_utilization_pct: number | null;
+    status: 'OK' | 'NEAR_LIMIT' | 'OVER_BUDGET';
+    actual_by_category: Record<ExpenseCategoryV3, number>;
+    total_distance_km: number;
+  };
+};
+
+export type DayRouteMapV3 = {
+  trip_id: string;
+  day_number: number;
+  date: string;
+  title: string;
+  center: { lat: number; lng: number };
+  markers: {
+    id: string;
+    item_id: string | null;
+    order: number;
+    name: string;
+    address: string;
+    lat: number;
+    lng: number;
+    category: string;
+    status: string;
+    time: string;
+  }[];
+  route: {
+    source: string;
+    coordinates: [number, number][];
+    distance_km: number;
+    duration_minutes: number;
+  };
+  google_maps_dir_url: string;
+};
+
+export type ReplanOptionV3 = {
+  option_id: string;
+  badge: string;
+  title: string;
+  summary: string;
+  tradeoff: string;
+  estimated_end_time: string;
+  diff_items: { label: string; detail: string }[];
+  highlight_place?: { place_id: string; name: string; lat: number; lng: number } | null;
+};
+
+export type ReplanProposalV3 = {
+  proposal_id: string;
+  trip_id: string;
+  day_number: number;
+  scenario: ReplanScenarioV3;
+  headline: string;
+  advice: string;
+  options: ReplanOptionV3[];
+};
+
+export type SavedPlaceRow = {
+  place_id: string;
+  destination_id: string;
+  collection_name: string;
+  created_at: string;
+  place: PlaceV3 | null;
+};
+
+export type TravelerProfileV3 = {
+  user_id: string;
+  display_name: string;
+  home_city: string;
+  default_transport: TransportMode;
+  default_group: TravelGroup;
+  budget_tier: 'BUDGET' | 'MODERATE' | 'COMFORT' | 'LUXURY';
+  travel_styles: string[];
+  preferred_stay_style: string;
+  dietary_notes: string;
+  emergency_contact_name: string;
+  emergency_contact_phone: string;
+  ai_memory_summary: string;
+  updated_at: string | null;
+};
+
+export type AssistantRichCardV3 =
+  | { type: 'PLACE_LIST'; title: string; places: PlaceV3[] }
+  | { type: 'WEATHER_CARD'; weather: DestinationWeather }
+  | { type: 'TRIP_WIZARD_CTA'; title: string; subtitle: string; destination_id?: string }
+  | { type: 'REPLAN_ACTION'; title: string; subtitle: string; trip_id: string; scenario: ReplanScenarioV3; user_note?: string }
+  | { type: 'EXPENSE_LOGGED'; title: string; total_spent_vnd: number; budget_vnd?: number | null }
+  | {
+      type: 'SOS_EMERGENCY';
+      title: string;
+      hotlines: { label: string; phone: string }[];
+      emergency_contact?: { name: string; phone: string } | null;
+    };
+
+export type AssistantMessageV3 = {
+  message_id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  rich_cards: AssistantRichCardV3[];
+  quick_replies: string[];
+  created_at: string;
+};
+
+// ==================== DESTINATIONS & EXPLORE ====================
+
+export async function fetchDestinations(): Promise<Destination[]> {
+  const res = await request('/api/v3/destinations');
+  return res.destinations;
+}
+
+export async function searchDestinations(q: string): Promise<Destination[]> {
+  const res = await request(`/api/v3/destinations/search?q=${encodeURIComponent(q)}`);
+  return res.destinations;
+}
+
+export async function explorePlacesV3(params: {
+  destination_id?: string;
+  category?: string;
+  q?: string;
+  min_price?: number;
+  max_price?: number;
+  min_rating?: number;
+  environment?: string;
+  open_now?: boolean;
+  sort?: 'recommended' | 'rating' | 'price_asc' | 'price_desc' | 'distance';
+  lat?: number;
+  lng?: number;
+  radius_km?: number;
+  limit?: number;
+} = {}): Promise<{ total: number; source_mode: string; places: PlaceV3[] }> {
+  const qs = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && v !== '' && v !== false) {
+      qs.set(k, String(v));
+    }
+  });
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  return request(`/api/v3/explore/places${suffix}`);
+}
+
+export async function fetchPlaceDetailV3(placeId: string): Promise<{ place: PlaceV3; nearby: PlaceV3[] }> {
+  return request(`/api/v3/explore/places/${encodeURIComponent(placeId)}`);
+}
+
+export async function fetchNearbyEssentialsV3(
+  lat: number,
+  lng: number,
+  kind: 'HOSPITAL' | 'PHARMACY' | 'ATM' | 'FUEL' | 'PARKING',
+  destinationId = 'dalat'
+): Promise<{ kind: string; places: PlaceV3[] }> {
+  return request(
+    `/api/v3/explore/nearby-essentials?lat=${lat}&lng=${lng}&kind=${kind}&destination_id=${encodeURIComponent(destinationId)}`
+  );
+}
+
+export async function fetchWeatherV3(params: {
+  destination_id?: string;
+  lat?: number;
+  lng?: number;
+  city_name?: string;
+  days?: number;
+}): Promise<DestinationWeather> {
+  const qs = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && v !== '') qs.set(k, String(v));
+  });
+  return request(`/api/v3/weather?${qs.toString()}`);
+}
+
+export async function geocodeV3(q: string, lat?: number, lng?: number) {
+  const qs = new URLSearchParams({ q });
+  if (lat !== undefined && lng !== undefined) {
+    qs.set('lat', String(lat));
+    qs.set('lng', String(lng));
+  }
+  return request(`/api/v3/geocode?${qs.toString()}`) as Promise<{
+    results: { place_id: string; name: string; address: string; lat: number; lng: number; google_maps_url: string }[];
+  }>;
+}
+
+// ==================== SAVED PLACES (WISHLIST) ====================
+
+export async function fetchSavedPlaces(destinationId?: string): Promise<SavedPlaceRow[]> {
+  const qs = destinationId ? `?destination_id=${encodeURIComponent(destinationId)}` : '';
+  const res = await request(`/api/v3/saved${qs}`);
+  return res.saved;
+}
+
+export async function saveBookmarkV3(place: Partial<PlaceV3> & { place_id: string }) {
+  return request(`/api/v3/saved/${encodeURIComponent(place.place_id)}`, {
+    method: 'POST',
+    body: JSON.stringify({
+      destination_id: place.destination_id || 'dalat',
+      place_snapshot: place,
+    }),
+  });
+}
+
+export async function removeBookmarkV3(placeId: string) {
+  return request(`/api/v3/saved/${encodeURIComponent(placeId)}`, { method: 'DELETE' });
+}
+
+// ==================== MULTI-TRIP & DIRECT EDITING ====================
+
+export async function fetchTripsV3(): Promise<TripSummaryV3[]> {
+  const res = await request('/api/v3/trips');
+  return res.trips;
+}
+
+export async function generateTripV3(input: {
+  destination_id: string;
+  destination_name?: string;
+  destination_lat?: number;
+  destination_lng?: number;
+  title?: string;
+  start_date: string;
+  end_date: string;
+  arrival_time?: string;
+  departure_time?: string;
+  transport_mode: TransportMode;
+  travel_group: TravelGroup;
+  pace: TripPace;
+  interests: string[];
+  budget_vnd?: number | null;
+  stay_place_id?: string | null;
+  custom_stay?: { name: string; address: string; lat?: number; lng?: number; price_per_night_vnd: number } | null;
+  must_include_place_ids?: string[];
+  origin?: { name: string; lat: number; lng: number } | null;
+  include_road_trip_leg?: boolean;
+}): Promise<TripDetailV3> {
+  const res = await request('/api/v3/trips/generate', { method: 'POST', body: JSON.stringify(input) }, true, 30000);
+  return res.trip;
+}
+
+export async function createManualTripV3(input: {
+  destination_id: string;
+  destination_name?: string;
+  destination_lat?: number;
+  destination_lng?: number;
+  title?: string;
+  start_date: string;
+  end_date: string;
+  arrival_time?: string;
+  departure_time?: string;
+  transport_mode: TransportMode;
+  travel_group: TravelGroup;
+  budget_vnd?: number | null;
+  stay_place_id?: string | null;
+}): Promise<TripDetailV3> {
+  const res = await request('/api/v3/trips', { method: 'POST', body: JSON.stringify(input) });
+  return res.trip;
+}
+
+export async function fetchTripDetailV3(tripId: string): Promise<TripDetailV3> {
+  const res = await request(`/api/v3/trips/${encodeURIComponent(tripId)}`);
+  return res.trip;
+}
+
+export async function patchTripV3(
+  tripId: string,
+  updates: Partial<{
+    title: string;
+    status: TripSummaryV3['status'];
+    is_active: boolean;
+    budget_vnd: number;
+    pace: TripPace;
+    transport_mode: TransportMode;
+    travel_group: TravelGroup;
+    stay: TripStay | null;
+  }>
+): Promise<TripDetailV3> {
+  const res = await request(`/api/v3/trips/${encodeURIComponent(tripId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(updates),
+  });
+  return res.trip;
+}
+
+export async function deleteTripV3(tripId: string): Promise<void> {
+  await request(`/api/v3/trips/${encodeURIComponent(tripId)}`, { method: 'DELETE' });
+}
+
+export async function addItemToDayV3(
+  tripId: string,
+  dayNumber: number,
+  payload: {
+    place_id?: string | null;
+    place_snapshot?: Partial<PlaceV3> | null;
+    item_type?: TripItemV3['item_type'];
+    title?: string;
+    address?: string;
+    lat?: number | null;
+    lng?: number | null;
+    start_time?: string;
+    duration_minutes?: number;
+    estimated_cost_vnd?: number;
+    booking_code?: string;
+    notes?: string;
+  }
+): Promise<{ trip: TripDetailV3; stay_updated?: boolean }> {
+  return request(`/api/v3/trips/${encodeURIComponent(tripId)}/days/${dayNumber}/items`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function patchTripItemV3(
+  tripId: string,
+  itemId: string,
+  updates: Partial<{
+    day_number: number;
+    title: string;
+    start_time: string;
+    duration_minutes: number;
+    estimated_cost_vnd: number;
+    booking_code: string;
+    notes: string;
+    status: 'PLANNED' | 'VISITED' | 'SKIPPED';
+    swap_place_id: string;
+  }>
+): Promise<TripDetailV3> {
+  const res = await request(`/api/v3/trips/${encodeURIComponent(tripId)}/items/${encodeURIComponent(itemId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(updates),
+  });
+  return res.trip;
+}
+
+export async function deleteTripItemV3(tripId: string, itemId: string): Promise<TripDetailV3> {
+  const res = await request(`/api/v3/trips/${encodeURIComponent(tripId)}/items/${encodeURIComponent(itemId)}`, {
+    method: 'DELETE',
+  });
+  return res.trip;
+}
+
+export async function reorderDayV3(tripId: string, dayNumber: number, itemIds: string[]): Promise<TripDetailV3> {
+  const res = await request(`/api/v3/trips/${encodeURIComponent(tripId)}/days/${dayNumber}/reorder`, {
+    method: 'POST',
+    body: JSON.stringify({ item_ids: itemIds }),
+  });
+  return res.trip;
+}
+
+export async function optimizeDayRouteV3(tripId: string, dayNumber: number): Promise<TripDetailV3> {
+  const res = await request(`/api/v3/trips/${encodeURIComponent(tripId)}/days/${dayNumber}/optimize-route`, {
+    method: 'POST',
+  });
+  return res.trip;
+}
+
+export async function fetchItemAlternativesV3(tripId: string, itemId: string): Promise<PlaceV3[]> {
+  const res = await request(`/api/v3/trips/${encodeURIComponent(tripId)}/items/${encodeURIComponent(itemId)}/alternatives`);
+  return res.alternatives;
+}
+
+export async function fetchDayRouteMapV3(tripId: string, dayNumber: number): Promise<DayRouteMapV3> {
+  return request(`/api/v3/trips/${encodeURIComponent(tripId)}/days/${dayNumber}/map`);
+}
+
+// ==================== SMART REPLAN ====================
+
+export async function proposeReplanV3(
+  tripId: string,
+  payload: {
+    day_number: number;
+    scenario: ReplanScenarioV3;
+    delay_minutes?: number;
+    target_item_id?: string | null;
+    essential_kind?: 'HOSPITAL' | 'PHARMACY' | 'ATM' | 'FUEL' | 'PARKING';
+    user_lat?: number | null;
+    user_lng?: number | null;
+    user_note?: string;
+  }
+): Promise<ReplanProposalV3> {
+  return request(
+    `/api/v3/trips/${encodeURIComponent(tripId)}/replan/propose`,
+    { method: 'POST', body: JSON.stringify(payload) },
+    true,
+    20000
+  );
+}
+
+export async function applyReplanV3(
+  tripId: string,
+  proposalId: string,
+  decision: 'ACCEPT' | 'REJECT',
+  optionId?: string
+): Promise<{ decision: string; trip: TripDetailV3 }> {
+  return request(
+    `/api/v3/trips/${encodeURIComponent(tripId)}/replan/${encodeURIComponent(proposalId)}/apply`,
+    { method: 'POST', body: JSON.stringify({ decision, option_id: optionId ?? null }) }
+  );
+}
+
+// ==================== BOOKINGS, EXPENSES & CHECKLIST ====================
+
+export async function addBookingV3(
+  tripId: string,
+  payload: {
+    booking_type: BookingTypeV3;
+    provider_name?: string;
+    title: string;
+    confirmation_code?: string;
+    check_in_date?: string;
+    check_out_date?: string;
+    cost_vnd: number;
+    address?: string;
+    notes?: string;
+    status?: 'PLANNED' | 'CONFIRMED' | 'CANCELLED';
+  }
+): Promise<TripDetailV3> {
+  const res = await request(`/api/v3/trips/${encodeURIComponent(tripId)}/bookings`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  return res.trip;
+}
+
+export async function deleteBookingV3(tripId: string, bookingId: string): Promise<TripDetailV3> {
+  const res = await request(`/api/v3/trips/${encodeURIComponent(tripId)}/bookings/${encodeURIComponent(bookingId)}`, {
+    method: 'DELETE',
+  });
+  return res.trip;
+}
+
+export async function addExpenseV3(
+  tripId: string,
+  payload: {
+    category: ExpenseCategoryV3;
+    title: string;
+    amount_vnd: number;
+    day_number?: number | null;
+    note?: string;
+  }
+): Promise<TripDetailV3> {
+  const res = await request(`/api/v3/trips/${encodeURIComponent(tripId)}/expenses`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  return res.trip;
+}
+
+export async function deleteExpenseV3(tripId: string, expenseId: string): Promise<TripDetailV3> {
+  const res = await request(`/api/v3/trips/${encodeURIComponent(tripId)}/expenses/${encodeURIComponent(expenseId)}`, {
+    method: 'DELETE',
+  });
+  return res.trip;
+}
+
+export async function addChecklistV3(
+  tripId: string,
+  title: string,
+  category: TripChecklistV3['category'] = 'OTHER',
+  reason = ''
+): Promise<TripChecklistV3> {
+  const res = await request(`/api/v3/trips/${encodeURIComponent(tripId)}/checklist`, {
+    method: 'POST',
+    body: JSON.stringify({ title, category, reason }),
+  });
+  return res.item;
+}
+
+export async function toggleChecklistV3(tripId: string, itemId: string, isChecked: boolean): Promise<TripChecklistV3> {
+  const res = await request(`/api/v3/trips/${encodeURIComponent(tripId)}/checklist/${encodeURIComponent(itemId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ is_checked: isChecked }),
+  });
+  return res.item;
+}
+
+export async function deleteChecklistV3(tripId: string, itemId: string): Promise<void> {
+  await request(`/api/v3/trips/${encodeURIComponent(tripId)}/checklist/${encodeURIComponent(itemId)}`, {
+    method: 'DELETE',
+  });
+}
+
+// ==================== AI CONCIERGE & PROFILE ====================
+
+export async function fetchAssistantHistoryV3(): Promise<AssistantMessageV3[]> {
+  const res = await request('/api/v3/assistant/history');
+  return res.messages;
+}
+
+export async function sendAssistantChatV3(payload: {
+  message: string;
+  destination_id?: string;
+  trip_id?: string | null;
+  current_lat?: number | null;
+  current_lng?: number | null;
+}): Promise<{ message: AssistantMessageV3; intent: string }> {
+  return request('/api/v3/assistant/chat', { method: 'POST', body: JSON.stringify(payload) }, true, 30000);
+}
+
+export async function clearAssistantHistoryV3(): Promise<void> {
+  await request('/api/v3/assistant/history', { method: 'DELETE' });
+}
+
+export async function importSocialReviewV3(
+  rawText: string,
+  platform: 'FACEBOOK' | 'THREADS' | 'TIKTOK' | 'INSTAGRAM' | 'OTHER',
+  destinationId?: string
+): Promise<{ matched_existing: boolean; place: PlaceV3; recommended_time_slot: string; summary: string }> {
+  return request(
+    '/api/v3/assistant/import-social',
+    { method: 'POST', body: JSON.stringify({ raw_text: rawText, platform, destination_id: destinationId }) },
+    true,
+    25000
+  );
+}
+
+export async function fetchProfileV3(): Promise<TravelerProfileV3> {
+  const res = await request('/api/v3/profile');
+  return res.profile;
+}
+
+export async function updateProfileV3(updates: Partial<TravelerProfileV3>): Promise<TravelerProfileV3> {
+  const res = await request('/api/v3/profile', { method: 'PUT', body: JSON.stringify(updates) });
+  return res.profile;
+}
+
+// ==================== DISPLAY HELPERS ====================
+
+export function formatCurrencyVnd(amount?: number | null): string {
+  if (!amount || amount <= 0) return 'Miễn phí';
+  return `${Math.round(amount).toLocaleString('vi-VN')}đ`;
+}
+
+export function formatCompactVnd(amount?: number | null): string {
+  if (!amount || amount <= 0) return 'Miễn phí';
+  if (amount >= 1_000_000) {
+    const m = amount / 1_000_000;
+    return `${m % 1 === 0 ? m.toFixed(0) : m.toFixed(1)}tr`;
+  }
+  return `${Math.round(amount / 1000)}k`;
+}
+
+export function formatPriceRangeV3(min?: number, max?: number, suffix = ''): string {
+  if ((!min || min === 0) && (!max || max === 0)) return 'Miễn phí';
+  if (!max || max === min) return `${formatCompactVnd(min)}${suffix}`;
+  if (!min || min === 0) return `Đến ${formatCompactVnd(max)}${suffix}`;
+  return `${formatCompactVnd(min)} – ${formatCompactVnd(max)}${suffix}`;
+}
+
+export const TRANSPORT_LABELS: Record<TransportMode, string> = {
+  FLIGHT: 'Máy bay',
+  CAR: 'Ô tô',
+  BUS: 'Xe khách',
+  TRAIN: 'Tàu hỏa',
+  MOTORBIKE: 'Xe máy',
+  LOCAL_ONLY: 'Tự túc tại nơi đến',
+};
+
+export const GROUP_LABELS: Record<TravelGroup, string> = {
+  SOLO: 'Một mình',
+  COUPLE: 'Cặp đôi',
+  FRIENDS: 'Nhóm bạn',
+  FAMILY: 'Gia đình',
+};
+
+export const PACE_LABELS: Record<TripPace, { label: string; desc: string }> = {
+  RELAXED: { label: 'Thong thả', desc: '4–5 điểm/ngày, nhiều thời gian thư giãn' },
+  BALANCED: { label: 'Cân bằng', desc: '5–6 điểm/ngày, hài hòa tham quan & ẩm thực' },
+  PACKED: { label: 'Khám phá nhiều', desc: '6–7 điểm/ngày, tối đa trải nghiệm' },
+};
+
+export const EXPENSE_CAT_LABELS: Record<ExpenseCategoryV3, string> = {
+  STAY: 'Lưu trú',
+  TRANSPORT: 'Di chuyển',
+  FOOD: 'Ăn uống',
+  ACTIVITIES: 'Vé & Hoạt động',
+  SHOPPING: 'Mua sắm',
+  OTHER: 'Khác',
+};
+
+export const BOOKING_TYPE_LABELS: Record<BookingTypeV3, string> = {
+  STAY: 'Khách sạn / Homestay',
+  FLIGHT: 'Vé máy bay',
+  BUS: 'Vé xe khách',
+  TRAIN: 'Vé tàu hỏa',
+  CAR_RENTAL: 'Thuê xe',
+  TICKET: 'Vé tham quan',
+  OTHER: 'Đặt chỗ khác',
+};
+
+export const INTEREST_OPTIONS: { id: string; label: string }[] = [
+  { id: 'nature', label: 'Thiên nhiên' },
+  { id: 'cafe', label: 'Cà phê đẹp' },
+  { id: 'food', label: 'Ẩm thực bản địa' },
+  { id: 'checkin', label: 'Chụp ảnh' },
+  { id: 'culture', label: 'Văn hóa & Kiến trúc' },
+  { id: 'relax', label: 'Thư giãn' },
+  { id: 'nightlife', label: 'Chợ đêm & Phố tối' },
+  { id: 'cloud_hunting', label: 'Săn mây & Bình minh' },
+];

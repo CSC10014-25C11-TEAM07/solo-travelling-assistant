@@ -1,0 +1,22 @@
+# Engineering & Quality Guardrails
+
+## 1. Market-Ready Product Standards
+
+- Design features, copy, and workflows for real travelers — benchmarked against Agoda, Traveloka, Google Maps, and Wanderlog.
+- Keep system logic, schemas, prompts, and UI **destination-agnostic** and **transport-agnostic**. Never hardcode a single city, route, vehicle type, or student-demo artifact (such as demo simulators, internal DB version numbers, or course codes) into user-facing flows.
+- Generated itineraries must satisfy real-world travel sanity: valid opening hours, realistic travel times (OSRM/road-based), geographic zone clustering per day, logical meal/activity cadence, arrival/departure & check-in/check-out awareness, and no artificial dead gaps.
+- Always let users preview schedule-wide AI adjustments before applying, and never overwrite completed/visited items unexpectedly.
+
+## 2. Security & Data Integrity
+
+- Never commit, log, or expose API keys, bearer tokens, passwords, or private user data in source files, docs, tests, or mobile `EXPO_PUBLIC_*` variables.
+- Backend secrets (`GEMINI_API_KEY`, `GEMINI_MODEL`, etc.) stay exclusively in local `backend/.env` (gitignored) or host environment variables.
+- Always use parameterized SQL (`?`), `PRAGMA foreign_keys = ON`, and atomic SQLite transactions (`BEGIN IMMEDIATE` for concurrent mutations).
+- Return stable error codes and clear Vietnamese user-facing messages; never leak raw stack traces, SQL errors, or provider internals to clients.
+- Schema changes must be additive and safe for existing SQLite databases (`CREATE TABLE IF NOT EXISTS` / guarded `ALTER TABLE`).
+
+## 3. Verification & Honesty
+
+- Before touching code, check `git status` and preserve uncommitted work.
+- Add automated regression tests for core scheduling, editing, replanning, and API invariants using isolated test databases (never mutate `backend/app.sqlite3` in tests).
+- Run relevant backend tests (`unittest`) and mobile checks (`tsc --noEmit`, `npm run lint`) before claiming completion, and report exact commands and limitations honestly.
