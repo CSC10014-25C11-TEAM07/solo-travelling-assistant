@@ -469,6 +469,44 @@ export async function fetchTripsV3(): Promise<TripSummaryV3[]> {
   return res.trips;
 }
 
+export type TripBudgetEstimateV3 = {
+  destination_id: string;
+  destination_name: string;
+  days_count: number;
+  nights: number;
+  recommended_budget_vnd: number;
+  range_min_vnd: number;
+  range_max_vnd: number;
+  breakdown: {
+    stay_vnd: number;
+    transport_vnd: number;
+    food_vnd: number;
+    activities_vnd: number;
+    buffer_vnd: number;
+  };
+  recommended_stay: TripStay | null;
+  explanation: string;
+  source: string;
+};
+
+export async function estimateTripBudgetV3(input: {
+  destination_id: string;
+  destination_name?: string;
+  destination_lat?: number;
+  destination_lng?: number;
+  start_date: string;
+  end_date: string;
+  transport_mode: TransportMode;
+  travel_group: TravelGroup;
+  pace: TripPace;
+  interests: string[];
+  stay_place_id?: string | null;
+  custom_stay?: { name: string; address: string; lat?: number; lng?: number; price_per_night_vnd: number } | null;
+}): Promise<TripBudgetEstimateV3> {
+  const res = await request('/api/v3/trips/estimate-budget', { method: 'POST', body: JSON.stringify(input) });
+  return res.estimate;
+}
+
 export async function generateTripV3(input: {
   destination_id: string;
   destination_name?: string;
@@ -484,6 +522,7 @@ export async function generateTripV3(input: {
   pace: TripPace;
   interests: string[];
   budget_vnd?: number | null;
+  ai_suggested_budget?: boolean;
   stay_place_id?: string | null;
   custom_stay?: { name: string; address: string; lat?: number; lng?: number; price_per_night_vnd: number } | null;
   must_include_place_ids?: string[];
@@ -508,6 +547,7 @@ export async function createManualTripV3(input: {
   travel_group: TravelGroup;
   budget_vnd?: number | null;
   stay_place_id?: string | null;
+  custom_stay?: { name: string; address: string; lat?: number; lng?: number; price_per_night_vnd: number } | null;
 }): Promise<TripDetailV3> {
   const res = await request('/api/v3/trips', { method: 'POST', body: JSON.stringify(input) });
   return res.trip;

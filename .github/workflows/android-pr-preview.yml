@@ -3,7 +3,7 @@ name: Android PR preview
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    paths: ['mobile/**', 'backend/**', 'requirements.txt']
+    paths: ['mobile/**', 'backend/**', 'requirements.txt', '.github/workflows/android-pr-preview.yml']
 
 concurrency:
   group: android-preview-${{ github.event.pull_request.number }}
@@ -34,6 +34,17 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install backend dependencies and run tests
+        working-directory: .
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          pip install -r requirements.txt
+          python -m unittest discover -s backend/tests
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -53,9 +64,14 @@ jobs:
         run: |
           set -euo pipefail
           changed="$(git diff --name-only "$BASE_SHA...$HEAD_SHA" -- ../backend ../requirements.txt \
-            ':(top,exclude,literal)backend/scripts/deploy_pythonanywhere.py')"
+            ':(top,exclude,literal)backend/scripts/deploy_pythonanywhere.py' \
+            ':(top,exclude)backend/tests')"
           if [[ -n "$changed" ]]; then
-            : "${QA_API_URL:?Set ANDROID_QA_API_URL for backend changes}"
+            qa_api_url="${QA_API_URL:-}"
+            if [[ -z "${qa_api_url//[[:space:]]/}" ]]; then
+              echo "::notice::Skipping Android PR preview because this PR modifies backend runtime files and ANDROID_QA_API_URL is not configured in the android-preview environment."
+              exit 0
+            fi
             node -e '
               const qa = new URL(process.env.QA_API_URL);
               const main = new URL(process.env.MAIN_API_URL);

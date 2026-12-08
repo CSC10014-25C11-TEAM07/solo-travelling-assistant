@@ -24,7 +24,7 @@ Mỗi PR trong repo có thay đổi ứng dụng hoặc backend sẽ nhận hai 
 
 1. Tạo GitHub Environment `android-preview` và lưu token Expo của dự án trong secret `EXPO_TOKEN`. Chỉ cho phép thành viên tin cậy của nhóm chạy nhánh kiểm thử với token này. PR từ fork và PR nháp bị bỏ qua.
 2. Thiết lập chứng chỉ ký cho package `vn.team07.solotravellingassistant.preview` trong EAS trước khi chạy build không tương tác lần đầu.
-3. Với PR sửa backend hoặc dữ liệu, đặt biến `ANDROID_QA_API_URL` trong environment thành URL HTTPS của máy chủ thử. Triển khai commit cần test vào máy chủ đó và trả SHA đầy đủ trong header `X-STA-Release` tại `/health`. Mỗi lần dùng một backend QA chung, kiểm tra lại SHA trước khi thử một PR khác.
+3. Với PR sửa backend hoặc dữ liệu, đặt biến `ANDROID_QA_API_URL` trong environment thành URL HTTPS của máy chủ thử. Triển khai commit cần test vào máy chủ đó và trả SHA đầy đủ trong header `X-STA-Release` tại `/health`. Mỗi lần dùng một backend QA chung, kiểm tra lại SHA trước khi thử một PR khác. Nếu chưa cấu hình `ANDROID_QA_API_URL`, workflow vẫn chạy kiểm thử backend và mobile nhưng bỏ qua bước phát hành bản thử Android thay vì báo lỗi.
 4. Với PR chỉ sửa ứng dụng, dùng tài khoản QA riêng khi thử trên backend hiện tại.
 
 ## Phát hành từ main

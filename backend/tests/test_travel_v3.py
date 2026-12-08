@@ -297,6 +297,134 @@ class TravelV3CommercialTests(unittest.TestCase):
         self.assertIn("google.com/maps", map_res.json()["google_maps_dir_url"])
         self.assertGreaterEqual(len(map_res.json()["markers"]), 2)
 
+    def test_ai_budget_estimation_and_ai_handover_trip_generation(self):
+        # 1. Estimate budget for a 3-day Đà Lạt flight trip
+        est_res = self.client.post(
+            "/api/v3/trips/estimate-budget",
+            headers=self.headers,
+            json={
+                "destination_id": "dalat",
+                "start_date": "2026-12-10",
+                "end_date": "2026-12-12",
+                "transport_mode": "FLIGHT",
+                "travel_group": "SOLO",
+                "pace": "BALANCED",
+                "interests": ["nature", "food", "coffee"],
+            },
+        )
+        self.assertEqual(est_res.status_code, 200)
+        est = est_res.json()["estimate"]
+        self.assertEqual(est["days_count"], 3)
+        self.assertEqual(est["nights"], 2)
+        self.assertGreater(est["recommended_budget_vnd"], 1_000_000)
+        self.assertLess(est["range_min_vnd"], est["recommended_budget_vnd"])
+        self.assertGreater(est["range_max_vnd"], est["recommended_budget_vnd"])
+        bd = est["breakdown"]
+        self.assertGreater(bd["stay_vnd"], 0)
+        self.assertGreater(bd["transport_vnd"], 0)
+        self.assertGreater(bd["food_vnd"], 0)
+        self.assertGreater(bd["activities_vnd"], 0)
+        self.assertGreater(bd["buffer_vnd"], 0)
+        self.assertIsNotNone(est["recommended_stay"])
+        self.assertIn("Đà Lạt", est["explanation"])
+
+        # 2. Estimate for 1-day trip has zero nights & zero stay cost
+        est_1d = self.client.post(
+            "/api/v3/trips/estimate-budget",
+            headers=self.headers,
+            json={
+                "destination_id": "dalat",
+                "start_date": "2026-12-10",
+                "end_date": "2026-12-10",
+                "transport_mode": "LOCAL_ONLY",
+                "travel_group": "SOLO",
+                "pace": "RELAXED",
+            },
+        )
+        self.assertEqual(est_1d.status_code, 200)
+        self.assertEqual(est_1d.json()["estimate"]["breakdown"]["stay_vnd"], 0)
+        self.assertIsNone(est_1d.json()["estimate"]["recommended_stay"])
+
+        # 3. Estimate for non-curated city (Đà Nẵng) works cleanly offline
+        est_dn = self.client.post(
+            "/api/v3/trips/estimate-budget",
+            headers=self.headers,
+            json={
+                "destination_id": "danang",
+                "start_date": "2027-01-10",
+                "end_date": "2027-01-12",
+                "transport_mode": "BUS",
+                "travel_group": "COUPLE",
+                "pace": "PACKED",
+            },
+        )
+        self.assertEqual(est_dn.status_code, 200)
+        self.assertEqual(est_dn.json()["estimate"]["destination_name"], "Đà Nẵng")
+        self.assertGreater(est_dn.json()["estimate"]["recommended_budget_vnd"], 1_000_000)
+
+        # 4. Span > 14 days rejected cleanly
+        bad_span = self.client.post(
+            "/api/v3/trips/estimate-budget",
+            headers=self.headers,
+            json={
+                "destination_id": "dalat",
+                "start_date": "2026-12-01",
+                "end_date": "2026-12-20",
+                "transport_mode": "BUS",
+            },
+        )
+        self.assertEqual(bad_span.status_code, 422)
+
+        # 5. Full AI hand-off generation persists AI-recommended budget & stays within budget
+        ai_gen = self.client.post(
+            "/api/v3/trips/generate",
+            headers=self.headers,
+            json={
+                "destination_id": "dalat",
+                "start_date": "2026-12-10",
+                "end_date": "2026-12-12",
+                "transport_mode": "FLIGHT",
+                "travel_group": "SOLO",
+                "pace": "BALANCED",
+                "ai_suggested_budget": True,
+                "custom_stay": {"name": "Should Be Ignored In Full AI Mode", "price_per_night_vnd": 9_000_000},
+            },
+        )
+        self.assertEqual(ai_gen.status_code, 201)
+        ai_trip = ai_gen.json()["trip"]
+        self.assertEqual(ai_trip["budget_vnd"], est["recommended_budget_vnd"])
+        self.assertNotEqual(ai_trip["stay"]["name"], "Should Be Ignored In Full AI Mode")
+        self.assertNotEqual(ai_trip["budget_summary"]["status"], "OVER_BUDGET")
+
+        # 6. Manual budget + preferred must-visit location is honored
+        sights = self.client.get(
+            "/api/v3/explore/places?destination_id=dalat&category=SIGHTSEEING&limit=5",
+            headers=self.headers,
+        ).json()["places"]
+        self.assertGreaterEqual(len(sights), 1)
+        pinned_id = sights[0]["place_id"]
+        custom_gen = self.client.post(
+            "/api/v3/trips/generate",
+            headers=self.headers,
+            json={
+                "destination_id": "dalat",
+                "start_date": "2026-12-14",
+                "end_date": "2026-12-16",
+                "transport_mode": "BUS",
+                "travel_group": "SOLO",
+                "pace": "BALANCED",
+                "budget_vnd": 4_200_000,
+                "must_include_place_ids": [pinned_id],
+            },
+        )
+        self.assertEqual(custom_gen.status_code, 201)
+        all_place_ids = {
+            it.get("place_id")
+            for d in custom_gen.json()["trip"]["days"]
+            for it in d["items"]
+        }
+        self.assertIn(pinned_id, all_place_ids)
+
 
 if __name__ == "__main__":
     unittest.main()
