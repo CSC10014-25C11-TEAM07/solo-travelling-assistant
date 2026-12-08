@@ -383,6 +383,8 @@ def search_destinations(
             item = dict(d)
             if str(item.get("hero_image_url") or "").startswith("/"):
                 item["hero_image_url"] = f"{origin}{item['hero_image_url']}"
+            curated_places = tstore.load_curated_places(item["destination_id"], include_en_route=False)
+            item["places_count"] = len(curated_places)
             matches.append(item)
     if len(matches) < 5:
         for h in ext.search_places_global(q, country_codes="vn", limit=5):
@@ -422,12 +424,12 @@ def explore_places(
     lng: float | None = Query(default=None),
     radius_km: float | None = Query(default=None, gt=0),
     include_live_osm: bool = Query(default=True),
-    limit: int = Query(default=80, ge=1, le=200),
+    limit: int = Query(default=500, ge=1, le=1000),
     user_id: Annotated[str, Depends(current_user)] = "",
 ):
     origin = _request_origin(request)
     saved_ids = tstore.list_saved_place_ids(user_id)
-    places = tstore.query_places(
+    all_matched = tstore.query_places(
         user_id=user_id,
         destination_id=destination_id,
         category=category,
@@ -442,8 +444,10 @@ def explore_places(
         radius_km=radius_km,
         sort=sort,
         include_en_route=False,
-        limit=limit,
+        limit=10000,
     )
+    total_matched = len(all_matched)
+    places = all_matched[:limit]
 
     # Live OSM discovery fallback for expandable cities (e.g. Đà Nẵng, Phú Quốc, Hà Nội)
     source_mode = "CURATED"
@@ -492,7 +496,8 @@ def explore_places(
         resolved = _resolve_place_photos(p, origin)
         resolved["is_saved"] = resolved["place_id"] in saved_ids
         out.append(resolved)
-    return {"total": len(out), "source_mode": source_mode, "places": out}
+    true_total = total_matched if source_mode == "CURATED" else len(out)
+    return {"total": true_total, "returned": len(out), "source_mode": source_mode, "places": out}
 
 
 @router.get("/explore/places/{place_id}")

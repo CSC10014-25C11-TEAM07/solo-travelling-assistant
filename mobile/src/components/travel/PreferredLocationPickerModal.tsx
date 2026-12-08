@@ -142,7 +142,7 @@ export function PreferredLocationPickerModal({
         category: 'STAY',
         q: trimmed || undefined,
         sort: 'rating',
-        limit: 24,
+        limit: 150,
       })
         .then(r => r.places)
         .catch(() => [] as PlaceV3[]);
@@ -194,7 +194,7 @@ export function PreferredLocationPickerModal({
         category: placeFilter === 'ALL' ? undefined : placeFilter,
         q: trimmed || undefined,
         sort: 'rating',
-        limit: 30,
+        limit: 450,
       })
         .then(res => {
           if (cancelled) return;

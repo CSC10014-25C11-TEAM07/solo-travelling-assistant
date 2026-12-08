@@ -59,6 +59,7 @@ export default function ExploreMapScreen() {
   const [sortBy, setSortBy] = useState<SortKey>('recommended');
 
   const [places, setPlaces] = useState<PlaceV3[]>([]);
+  const [totalCount, setTotalCount] = useState(0);
   const [sourceMode, setSourceMode] = useState('CURATED');
   const [loading, setLoading] = useState(true);
   const [selectedPlaceId, setSelectedPlaceId] = useState<string | null>(null);
@@ -95,9 +96,10 @@ export default function ExploreMapScreen() {
         sort: sortBy,
         lat: activeDestination.center_lat || activeDestination.lat,
         lng: activeDestination.center_lng || activeDestination.lng,
-        limit: 40,
+        limit: 1000,
       });
       setPlaces(res.places);
+      setTotalCount(typeof res.total === 'number' ? res.total : res.places.length);
       setSourceMode(res.source_mode);
       if (res.places.length > 0) {
         setSelectedPlaceId(prev =>
@@ -108,6 +110,7 @@ export default function ExploreMapScreen() {
       }
     } catch {
       setPlaces([]);
+      setTotalCount(0);
     } finally {
       setLoading(false);
     }
@@ -324,7 +327,7 @@ export default function ExploreMapScreen() {
               <ActivityIndicator size="small" color={theme.primary} />
             ) : (
               <Text style={[styles.mapCountText, { color: theme.ink }]}>
-                {places.length} địa điểm · {sourceMode === 'CURATED' ? 'Tuyển chọn' : 'Trực tuyến OSM'}
+                {totalCount} địa điểm · {sourceMode === 'CURATED' ? 'Tuyển chọn' : 'Trực tuyến OSM'}
               </Text>
             )}
           </View>
@@ -349,7 +352,7 @@ export default function ExploreMapScreen() {
         >
           <View style={styles.listMetaRow}>
             <Text style={[styles.listCount, { color: theme.ink }]}>
-              {loading ? 'Đang tìm kiếm...' : `${places.length} địa điểm tại ${activeDestination.name}`}
+              {loading ? 'Đang tìm kiếm...' : `${totalCount} địa điểm tại ${activeDestination.name}`}
             </Text>
             <Text style={[styles.sourceTag, { color: theme.muted }]}>
               {sourceMode === 'CURATED' ? 'Dữ liệu tuyển chọn' : 'Khám phá trực tuyến'}
