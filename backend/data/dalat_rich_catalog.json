@@ -4906,5 +4906,5227 @@
     "fanpage_url": null,
     "phone": "0251 3851 115",
     "verified_source": "OpenStreetMap / Google Maps Reference"
+  },
+  {
+    "place_id": "DL-FD-021",
+    "name": "TỤT NƯỚNG: Tiệm nướng Đà Lạt",
+    "category": "FOOD",
+    "area": "DALAT_CENTER",
+    "address": "4 Trần Khánh Dư, Đà Lạt, Lâm Đồng",
+    "lat": 11.958639,
+    "lng": 108.439699,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.9,
+    "price_min_vnd": 120000,
+    "price_max_vnd": 260000,
+    "interests": [
+      "food"
+    ],
+    "best_time_of_day": [
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 50,
+    "opening_hours": {
+      "open": "10:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.9★ trên Google Maps từ 1,046 lượt khách (Nhà hàng món nướng).",
+      "Phù hợp ăn tối trời lạnh Đà Lạt với món nướng/lẩu nóng hổi."
+    ],
+    "solo_tips": "Quán thường đông vào giờ cao điểm cuối tuần; nên ghé sớm hơn 20–30 phút và đậu xe máy gọn theo hướng dẫn.",
+    "warnings": [
+      "Điểm rất nổi tiếng, dễ đông vào khung giờ cao điểm cuối tuần"
+    ],
+    "image_url": "/api/v1/places/photos/dl-fd-021.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 1.8,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=T%E1%BB%A4T%20N%C6%AF%E1%BB%9ANG%3A%20Ti%E1%BB%87m%20n%C6%B0%E1%BB%9Bng%20%C4%90%C3%A0%20L%E1%BA%A1t&query_place_id=ChIJEye-SV4TcTERJT0cFnu62zk",
+    "website_url": "https://tut.com.vn/",
+    "fanpage_url": "",
+    "phone": "+84 972 005 097",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-FD-022",
+    "name": "Quán ăn Chiêng - ẩm thực Tây Nguyên",
+    "category": "FOOD",
+    "area": "DALAT_CENTER",
+    "address": "232 Đường Phù Đổng Thiên Vương, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.969686,
+    "lng": 108.443745,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.7,
+    "price_min_vnd": 60000,
+    "price_max_vnd": 160000,
+    "interests": [
+      "food"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "LUNCH",
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 50,
+    "opening_hours": {
+      "open": "10:00",
+      "close": "22:30"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.7★ trên Google Maps từ 737 lượt khách (Nhà hàng ẩm thực đồng quê).",
+      "Quán địa phương được đánh giá cao, thuận tiện ghé ăn trong lịch trình Đà Lạt."
+    ],
+    "solo_tips": "Quán thường đông vào giờ cao điểm cuối tuần; nên ghé sớm hơn 20–30 phút và đậu xe máy gọn theo hướng dẫn.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-fd-022.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 3.1,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Qu%C3%A1n%20%C4%83n%20Chi%C3%AAng%20-%20%E1%BA%A9m%20th%E1%BB%B1c%20T%C3%A2y%20Nguy%C3%AAn&query_place_id=ChIJ0d93bDATcTERPXytyXAPgkU",
+    "website_url": "",
+    "fanpage_url": "https://www.facebook.com/diemhentaynguyen",
+    "phone": "+84 263 6516 179",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-FD-023",
+    "name": "Tiệm Nướng Ú Nu",
+    "category": "FOOD",
+    "area": "DALAT_SUBURB",
+    "address": "39 Đường Trần Đại Nghĩa, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.972111,
+    "lng": 108.451507,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.9,
+    "price_min_vnd": 120000,
+    "price_max_vnd": 260000,
+    "interests": [
+      "food"
+    ],
+    "best_time_of_day": [
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 50,
+    "opening_hours": {
+      "open": "10:00",
+      "close": "23:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.9★ trên Google Maps từ 1,175 lượt khách (Quán ăn nhỏ).",
+      "Phù hợp ăn tối trời lạnh Đà Lạt với món nướng/lẩu nóng hổi."
+    ],
+    "solo_tips": "Quán thường đông vào giờ cao điểm cuối tuần; nên ghé sớm hơn 20–30 phút và đậu xe máy gọn theo hướng dẫn.",
+    "warnings": [
+      "Điểm rất nổi tiếng, dễ đông vào khung giờ cao điểm cuối tuần"
+    ],
+    "image_url": "/api/v1/places/photos/dl-fd-023.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 3.6,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Ti%E1%BB%87m%20N%C6%B0%E1%BB%9Bng%20%C3%9A%20Nu&query_place_id=ChIJe8uUqQATcTERn1LE8uC_XvM",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": null,
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-FD-024",
+    "name": "Tiệm gà Túk Túk - Gà nướng sốt tiêu xanh chính gốc Đà Lạt",
+    "category": "FOOD",
+    "area": "DALAT_SUBURB",
+    "address": "39 Đường Trần Đại Nghĩa, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.972013,
+    "lng": 108.451511,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.8,
+    "price_min_vnd": 120000,
+    "price_max_vnd": 260000,
+    "interests": [
+      "food"
+    ],
+    "best_time_of_day": [
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 50,
+    "opening_hours": {
+      "open": "10:00",
+      "close": "23:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.8★ trên Google Maps từ 11,358 lượt khách (Nhà hàng).",
+      "Phù hợp ăn tối trời lạnh Đà Lạt với món nướng/lẩu nóng hổi."
+    ],
+    "solo_tips": "Quán thường đông vào giờ cao điểm cuối tuần; nên ghé sớm hơn 20–30 phút và đậu xe máy gọn theo hướng dẫn.",
+    "warnings": [
+      "Điểm rất nổi tiếng, dễ đông vào khung giờ cao điểm cuối tuần"
+    ],
+    "image_url": "/api/v1/places/photos/dl-fd-024.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 3.6,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Ti%E1%BB%87m%20g%C3%A0%20T%C3%BAk%20T%C3%BAk%20-%20G%C3%A0%20n%C6%B0%E1%BB%9Bng%20s%E1%BB%91t%20ti%C3%AAu%20xanh%20ch%C3%ADnh%20g%E1%BB%91c%20%C4%90%C3%A0%20L%E1%BA%A1t&query_place_id=ChIJG5d8D2wTcTERDzOyPSdLx04",
+    "website_url": "http://1phutdalat.vn/",
+    "fanpage_url": "",
+    "phone": "+84 814 302 507",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-FD-025",
+    "name": "Đôi Đũa",
+    "category": "FOOD",
+    "area": "DALAT_CENTER",
+    "address": "96 Đường Phù Đổng Thiên Vương, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.961399,
+    "lng": 108.442921,
+    "environment": "OUTDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.8,
+    "price_min_vnd": 60000,
+    "price_max_vnd": 160000,
+    "interests": [
+      "food",
+      "nature"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "LUNCH",
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 50,
+    "opening_hours": {
+      "open": "10:00",
+      "close": "21:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.8★ trên Google Maps từ 2,504 lượt khách (Quán ăn nhỏ).",
+      "Quán địa phương được đánh giá cao, thuận tiện ghé ăn trong lịch trình Đà Lạt."
+    ],
+    "solo_tips": "Quán thường đông vào giờ cao điểm cuối tuần; nên ghé sớm hơn 20–30 phút và đậu xe máy gọn theo hướng dẫn.",
+    "warnings": [
+      "Điểm rất nổi tiếng, dễ đông vào khung giờ cao điểm cuối tuần"
+    ],
+    "image_url": "/api/v1/places/photos/dl-fd-025.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.2,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=%C4%90%C3%B4i%20%C4%90%C5%A9a&query_place_id=ChIJIb-5IywTcTERuR8T7aCBCLk",
+    "website_url": "",
+    "fanpage_url": "https://www.facebook.com/doiduadalat",
+    "phone": "+84 847 969 796",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-FD-026",
+    "name": "Chợ Phiên Quán",
+    "category": "FOOD",
+    "area": "DALAT_CENTER",
+    "address": "118 Vạn Hạnh, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.964966,
+    "lng": 108.446005,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.2,
+    "price_min_vnd": 60000,
+    "price_max_vnd": 160000,
+    "interests": [
+      "food",
+      "nature"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "LUNCH",
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 50,
+    "opening_hours": {
+      "open": "07:00",
+      "close": "21:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.2★ trên Google Maps từ 936 lượt khách (Nhà hàng).",
+      "Quán địa phương được đánh giá cao, thuận tiện ghé ăn trong lịch trình Đà Lạt."
+    ],
+    "solo_tips": "Quán thường đông vào giờ cao điểm cuối tuần; nên ghé sớm hơn 20–30 phút và đậu xe máy gọn theo hướng dẫn.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-fd-026.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.7,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Ch%E1%BB%A3%20Phi%C3%AAn%20Qu%C3%A1n&query_place_id=ChIJiaTmaGMTcTERClF6wl4kdG4",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 766 355 699",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-FD-027",
+    "name": "Mì Bò Hầm Cay - Góc Riêng Quán Đà Lạt",
+    "category": "FOOD",
+    "area": "DALAT_CENTER",
+    "address": "210/9 Đường Phù Đổng Thiên Vương, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.968646,
+    "lng": 108.445494,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.7,
+    "price_min_vnd": 45000,
+    "price_max_vnd": 90000,
+    "interests": [
+      "food"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "LUNCH"
+    ],
+    "visit_duration_minutes": 50,
+    "opening_hours": {
+      "open": "07:00",
+      "close": "14:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.7★ trên Google Maps từ 272 lượt khách (Quán ăn nhỏ).",
+      "Quán địa phương được đánh giá cao, thuận tiện ghé ăn trong lịch trình Đà Lạt."
+    ],
+    "solo_tips": "Quán thường đông vào giờ cao điểm cuối tuần; nên ghé sớm hơn 20–30 phút và đậu xe máy gọn theo hướng dẫn.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-fd-027.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 3.0,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=M%C3%AC%20B%C3%B2%20H%E1%BA%A7m%20Cay%20-%20G%C3%B3c%20Ri%C3%AAng%20Qu%C3%A1n%20%C4%90%C3%A0%20L%E1%BA%A1t&query_place_id=ChIJ7TfpRgATcTERq8wncOTNWRA",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 867 339 970",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-FD-028",
+    "name": "Hoàng hôn 3000",
+    "category": "FOOD",
+    "area": "DALAT_SUBURB",
+    "address": "37 Đường Trần Đại Nghĩa, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.971984,
+    "lng": 108.451467,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.9,
+    "price_min_vnd": 60000,
+    "price_max_vnd": 160000,
+    "interests": [
+      "food",
+      "chill"
+    ],
+    "best_time_of_day": [
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 50,
+    "opening_hours": {
+      "open": "10:00",
+      "close": "23:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.9★ trên Google Maps từ 1,540 lượt khách (Nhà hàng món nướng).",
+      "Quán địa phương được đánh giá cao, thuận tiện ghé ăn trong lịch trình Đà Lạt."
+    ],
+    "solo_tips": "Quán thường đông vào giờ cao điểm cuối tuần; nên ghé sớm hơn 20–30 phút và đậu xe máy gọn theo hướng dẫn.",
+    "warnings": [
+      "Điểm rất nổi tiếng, dễ đông vào khung giờ cao điểm cuối tuần"
+    ],
+    "image_url": "/api/v1/places/photos/dl-fd-028.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 3.6,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Ho%C3%A0ng%20h%C3%B4n%203000&query_place_id=ChIJK8avtI0TcTERF7wrBIoH7sU",
+    "website_url": "http://1phutdalat.vn/",
+    "fanpage_url": "",
+    "phone": "+84 383 877 895",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-FD-029",
+    "name": "Lạc Xiên Nướng - Xiên nướng tự xoay Đà Lạt",
+    "category": "FOOD",
+    "area": "DALAT_CENTER",
+    "address": "36 Đường Phù Đổng Thiên Vương, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.958851,
+    "lng": 108.442696,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.9,
+    "price_min_vnd": 120000,
+    "price_max_vnd": 260000,
+    "interests": [
+      "food"
+    ],
+    "best_time_of_day": [
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 50,
+    "opening_hours": {
+      "open": "11:00",
+      "close": "23:30"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.9★ trên Google Maps từ 285 lượt khách (Nhà hàng món nướng).",
+      "Phù hợp ăn tối trời lạnh Đà Lạt với món nướng/lẩu nóng hổi."
+    ],
+    "solo_tips": "Quán thường đông vào giờ cao điểm cuối tuần; nên ghé sớm hơn 20–30 phút và đậu xe máy gọn theo hướng dẫn.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-fd-029.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 1.9,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=L%E1%BA%A1c%20Xi%C3%AAn%20N%C6%B0%E1%BB%9Bng%20-%20Xi%C3%AAn%20n%C6%B0%E1%BB%9Bng%20t%E1%BB%B1%20xoay%20%C4%90%C3%A0%20L%E1%BA%A1t&query_place_id=ChIJk604HgATcTERlSqFlxzZyRI",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 909 322 460",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-FD-030",
+    "name": "Lẩu chay Hằng Thiện Đà Lạt",
+    "category": "FOOD",
+    "area": "DALAT_CENTER",
+    "address": "129 Nguyễn Công Trứ, Xuân Hương - Đà Lạt, Lâm Đồng",
+    "lat": 11.956522,
+    "lng": 108.438335,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.9,
+    "price_min_vnd": 120000,
+    "price_max_vnd": 260000,
+    "interests": [
+      "food"
+    ],
+    "best_time_of_day": [
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 50,
+    "opening_hours": {
+      "open": "06:30",
+      "close": "22:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.9★ trên Google Maps từ 798 lượt khách (Nhà hàng món chay).",
+      "Phù hợp ăn tối trời lạnh Đà Lạt với món nướng/lẩu nóng hổi."
+    ],
+    "solo_tips": "Quán thường đông vào giờ cao điểm cuối tuần; nên ghé sớm hơn 20–30 phút và đậu xe máy gọn theo hướng dẫn.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-fd-030.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 1.6,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=L%E1%BA%A9u%20chay%20H%E1%BA%B1ng%20Thi%E1%BB%87n%20%C4%90%C3%A0%20L%E1%BA%A1t&query_place_id=ChIJsTSx5y0TcTER85bfU2UZgOU",
+    "website_url": "",
+    "fanpage_url": "https://www.facebook.com/share/1ChFHALMMT/?mibextid=wwXIfr",
+    "phone": "+84 338 224 379",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-FD-031",
+    "name": "Lẩu Cá Tầm Tuyên 1 Đà Lạt",
+    "category": "FOOD",
+    "area": "DALAT_CENTER",
+    "address": "97 Đường Thông Thiên Học, Xuân Hương - Đà Lạt, Lâm Đồng",
+    "lat": 11.955165,
+    "lng": 108.436533,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.7,
+    "price_min_vnd": 120000,
+    "price_max_vnd": 260000,
+    "interests": [
+      "food"
+    ],
+    "best_time_of_day": [
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 50,
+    "opening_hours": {
+      "open": "10:00",
+      "close": "22:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.7★ trên Google Maps từ 1,451 lượt khách (Nhà hàng).",
+      "Phù hợp ăn tối trời lạnh Đà Lạt với món nướng/lẩu nóng hổi."
+    ],
+    "solo_tips": "Quán thường đông vào giờ cao điểm cuối tuần; nên ghé sớm hơn 20–30 phút và đậu xe máy gọn theo hướng dẫn.",
+    "warnings": [
+      "Điểm rất nổi tiếng, dễ đông vào khung giờ cao điểm cuối tuần"
+    ],
+    "image_url": "/api/v1/places/photos/dl-fd-031.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 1.4,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=L%E1%BA%A9u%20C%C3%A1%20T%E1%BA%A7m%20Tuy%C3%AAn%201%20%C4%90%C3%A0%20L%E1%BA%A1t&query_place_id=ChIJE4-NKdEScTERRlSbNlZTYB0",
+    "website_url": "",
+    "fanpage_url": "https://www.facebook.com/laucatamdalat",
+    "phone": "+84 977 764 309",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-FD-032",
+    "name": "Quán cơm Minh Hiền",
+    "category": "FOOD",
+    "area": "DALAT_CENTER",
+    "address": "12/11 Đường Phù Đổng Thiên Vương, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.958323,
+    "lng": 108.443033,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.9,
+    "price_min_vnd": 45000,
+    "price_max_vnd": 90000,
+    "interests": [
+      "food"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "LUNCH",
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 50,
+    "opening_hours": {
+      "open": "10:00",
+      "close": "20:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.9★ trên Google Maps từ 238 lượt khách (Nhà hàng).",
+      "Cơm Việt nóng hổi, phù hợp ăn trưa hoặc ăn tối nạp sức sau chặng xe máy."
+    ],
+    "solo_tips": "Quán thường đông vào giờ cao điểm cuối tuần; nên ghé sớm hơn 20–30 phút và đậu xe máy gọn theo hướng dẫn.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-fd-032.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 1.9,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Qu%C3%A1n%20c%C6%A1m%20Minh%20Hi%E1%BB%81n&query_place_id=ChIJabnY_WsTcTERzQfN2HgZEPA",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 944 725 591",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-FD-033",
+    "name": "Thôn Yang Kỳ - Đà Lạt",
+    "category": "FOOD",
+    "area": "DALAT_CENTER",
+    "address": "168 Nguyễn Công Trứ, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.956878,
+    "lng": 108.437377,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.9,
+    "price_min_vnd": 60000,
+    "price_max_vnd": 160000,
+    "interests": [
+      "food"
+    ],
+    "best_time_of_day": [
+      "LUNCH",
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 50,
+    "opening_hours": {
+      "open": "11:00",
+      "close": "23:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.9★ trên Google Maps từ 1,211 lượt khách (Nhà hàng).",
+      "Quán địa phương được đánh giá cao, thuận tiện ghé ăn trong lịch trình Đà Lạt."
+    ],
+    "solo_tips": "Quán thường đông vào giờ cao điểm cuối tuần; nên ghé sớm hơn 20–30 phút và đậu xe máy gọn theo hướng dẫn.",
+    "warnings": [
+      "Điểm rất nổi tiếng, dễ đông vào khung giờ cao điểm cuối tuần"
+    ],
+    "image_url": "/api/v1/places/photos/dl-fd-033.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 1.6,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Th%C3%B4n%20Yang%20K%E1%BB%B3%20-%20%C4%90%C3%A0%20L%E1%BA%A1t&query_place_id=ChIJ5T9TFAATcTER3NnkTYmT8qA",
+    "website_url": "http://thonyangky.vn/",
+    "fanpage_url": "",
+    "phone": "+84 969 716 677",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-FD-034",
+    "name": "Chill Garden Buffet Đà Lạt",
+    "category": "FOOD",
+    "area": "DALAT_CENTER",
+    "address": "2c Đường Vạn Kiếp, Lang Biang - Đà Lạt, Lâm Đồng",
+    "lat": 11.962019,
+    "lng": 108.434229,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.9,
+    "price_min_vnd": 120000,
+    "price_max_vnd": 260000,
+    "interests": [
+      "food",
+      "chill"
+    ],
+    "best_time_of_day": [
+      "EVENING"
+    ],
+    "visit_duration_minutes": 50,
+    "opening_hours": {
+      "open": "16:30",
+      "close": "22:30"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.9★ trên Google Maps từ 3,758 lượt khách (Nhà hàng).",
+      "Quán địa phương được đánh giá cao, thuận tiện ghé ăn trong lịch trình Đà Lạt."
+    ],
+    "solo_tips": "Quán thường đông vào giờ cao điểm cuối tuần; nên ghé sớm hơn 20–30 phút và đậu xe máy gọn theo hướng dẫn.",
+    "warnings": [
+      "Điểm rất nổi tiếng, dễ đông vào khung giờ cao điểm cuối tuần"
+    ],
+    "image_url": "/api/v1/places/photos/dl-fd-034.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.2,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Chill%20Garden%20Buffet%20%C4%90%C3%A0%20L%E1%BA%A1t&query_place_id=ChIJf90HRsoTcTERbkIVW7Czh5g",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 362 664 762",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-FD-035",
+    "name": "Bánh ướt lòng gà GÓC PHỐ ĐÀ LẠT",
+    "category": "FOOD",
+    "area": "DALAT_CENTER",
+    "address": "94 Xô Viết Nghệ Tĩnh, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.95945,
+    "lng": 108.434903,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.8,
+    "price_min_vnd": 45000,
+    "price_max_vnd": 90000,
+    "interests": [
+      "food",
+      "nature"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "LUNCH",
+      "AFTERNOON"
+    ],
+    "visit_duration_minutes": 50,
+    "opening_hours": {
+      "open": "07:00",
+      "close": "17:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.8★ trên Google Maps từ 167 lượt khách (Quán ăn nhỏ).",
+      "Quán địa phương được đánh giá cao, thuận tiện ghé ăn trong lịch trình Đà Lạt."
+    ],
+    "solo_tips": "Quán thường đông vào giờ cao điểm cuối tuần; nên ghé sớm hơn 20–30 phút và đậu xe máy gọn theo hướng dẫn.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-fd-035.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 1.9,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=B%C3%A1nh%20%C6%B0%E1%BB%9Bt%20l%C3%B2ng%20g%C3%A0%20G%C3%93C%20PH%E1%BB%90%20%C4%90%C3%80%20L%E1%BA%A0T&query_place_id=ChIJBy1GAgATcTERCak0VQckiUk",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 392 839 919",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-FD-036",
+    "name": "Mận Chill Garden- Nhà hàng cơm niêu và lẩu nướng",
+    "category": "FOOD",
+    "area": "DALAT_CENTER",
+    "address": "268 Đường Nguyên Tử Lực, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.96999,
+    "lng": 108.452445,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.9,
+    "price_min_vnd": 120000,
+    "price_max_vnd": 260000,
+    "interests": [
+      "food",
+      "chill"
+    ],
+    "best_time_of_day": [
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 50,
+    "opening_hours": {
+      "open": "09:00",
+      "close": "22:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.9★ trên Google Maps từ 324 lượt khách (Nhà hàng).",
+      "Phù hợp ăn tối trời lạnh Đà Lạt với món nướng/lẩu nóng hổi."
+    ],
+    "solo_tips": "Quán thường đông vào giờ cao điểm cuối tuần; nên ghé sớm hơn 20–30 phút và đậu xe máy gọn theo hướng dẫn.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-fd-036.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 3.5,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=M%E1%BA%ADn%20Chill%20Garden-%20Nh%C3%A0%20h%C3%A0ng%20c%C6%A1m%20ni%C3%AAu%20v%C3%A0%20l%E1%BA%A9u%20n%C6%B0%E1%BB%9Bng&query_place_id=ChIJDy2RfAATcTERCXH96Xb0BP8",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": null,
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-FD-037",
+    "name": "Quán cơm Linh Đà Lạt - Sương Nguyệt Anh",
+    "category": "FOOD",
+    "area": "DALAT_CENTER",
+    "address": "23 D. Sương Nguyệt Anh, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.950164,
+    "lng": 108.45525,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.8,
+    "price_min_vnd": 45000,
+    "price_max_vnd": 90000,
+    "interests": [
+      "food"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "LUNCH",
+      "AFTERNOON"
+    ],
+    "visit_duration_minutes": 50,
+    "opening_hours": {
+      "open": "10:30",
+      "close": "19:30"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.8★ trên Google Maps từ 1,578 lượt khách (Nhà hàng cơm).",
+      "Cơm Việt nóng hổi, phù hợp ăn trưa hoặc ăn tối nạp sức sau chặng xe máy."
+    ],
+    "solo_tips": "Quán thường đông vào giờ cao điểm cuối tuần; nên ghé sớm hơn 20–30 phút và đậu xe máy gọn theo hướng dẫn.",
+    "warnings": [
+      "Điểm rất nổi tiếng, dễ đông vào khung giờ cao điểm cuối tuần"
+    ],
+    "image_url": "/api/v1/places/photos/dl-fd-037.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.1,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Qu%C3%A1n%20c%C6%A1m%20Linh%20%C4%90%C3%A0%20L%E1%BA%A1t%20-%20S%C6%B0%C6%A1ng%20Nguy%E1%BB%87t%20Anh&query_place_id=ChIJiW-diXETcTERQJeyxSe59Rc",
+    "website_url": "https://quancomlinhdalat.com/",
+    "fanpage_url": "",
+    "phone": "+84 943 858 234",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-FD-038",
+    "name": "KHÓI - Lẩu & Nướng",
+    "category": "FOOD",
+    "area": "DALAT_CENTER",
+    "address": "206 Xô Viết Nghệ Tĩnh, Lang Biang - Đà Lạt, Lâm Đồng",
+    "lat": 11.965199,
+    "lng": 108.432582,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.8,
+    "price_min_vnd": 120000,
+    "price_max_vnd": 260000,
+    "interests": [
+      "food"
+    ],
+    "best_time_of_day": [
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 50,
+    "opening_hours": {
+      "open": "11:00",
+      "close": "23:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.8★ trên Google Maps từ 226 lượt khách (Nhà hàng).",
+      "Phù hợp ăn tối trời lạnh Đà Lạt với món nướng/lẩu nóng hổi."
+    ],
+    "solo_tips": "Quán thường đông vào giờ cao điểm cuối tuần; nên ghé sớm hơn 20–30 phút và đậu xe máy gọn theo hướng dẫn.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-fd-038.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.6,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=KH%C3%93I%20-%20L%E1%BA%A9u%20%26%20N%C6%B0%E1%BB%9Bng&query_place_id=ChIJF9sZ8KUTcTERettDIWm7JRM",
+    "website_url": "https://khoidalat.com/",
+    "fanpage_url": "",
+    "phone": "+84 978 228 193",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-FD-039",
+    "name": "Lẩu Bò Mắm Ruốc 8 Còn Đà Lạt",
+    "category": "FOOD",
+    "area": "DALAT_CENTER",
+    "address": "116 Vạn Hạnh, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.965122,
+    "lng": 108.445989,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.6,
+    "price_min_vnd": 120000,
+    "price_max_vnd": 260000,
+    "interests": [
+      "food",
+      "culture"
+    ],
+    "best_time_of_day": [
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 50,
+    "opening_hours": {
+      "open": "11:00",
+      "close": "21:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.6★ trên Google Maps từ 82 lượt khách (Nhà hàng gia đình).",
+      "Phù hợp ăn tối trời lạnh Đà Lạt với món nướng/lẩu nóng hổi."
+    ],
+    "solo_tips": "Quán thường đông vào giờ cao điểm cuối tuần; nên ghé sớm hơn 20–30 phút và đậu xe máy gọn theo hướng dẫn.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-fd-039.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.7,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=L%E1%BA%A9u%20B%C3%B2%20M%E1%BA%AFm%20Ru%E1%BB%91c%208%20C%C3%B2n%20%C4%90%C3%A0%20L%E1%BA%A1t&query_place_id=ChIJrTyYBwATcTERBPfo7MTGYKM",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 768 682 134",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-FD-040",
+    "name": "Quán nướng Mít Heo",
+    "category": "FOOD",
+    "area": "DALAT_CENTER",
+    "address": "214 Đường Phù Đổng Thiên Vương, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.968369,
+    "lng": 108.444283,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.1,
+    "price_min_vnd": 120000,
+    "price_max_vnd": 260000,
+    "interests": [
+      "food"
+    ],
+    "best_time_of_day": [
+      "EVENING"
+    ],
+    "visit_duration_minutes": 50,
+    "opening_hours": {
+      "open": "15:00",
+      "close": "22:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.1★ trên Google Maps từ 310 lượt khách (Quán ăn nhỏ).",
+      "Phù hợp ăn tối trời lạnh Đà Lạt với món nướng/lẩu nóng hổi."
+    ],
+    "solo_tips": "Quán thường đông vào giờ cao điểm cuối tuần; nên ghé sớm hơn 20–30 phút và đậu xe máy gọn theo hướng dẫn.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-fd-040.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 3.0,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Qu%C3%A1n%20n%C6%B0%E1%BB%9Bng%20M%C3%ADt%20Heo&query_place_id=ChIJeQph38YScTERR5gYNVU2Mik",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 931 236 552",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-FD-041",
+    "name": "Bánh canh Dốc Đá",
+    "category": "FOOD",
+    "area": "DALAT_CENTER",
+    "address": "175 Đường Phù Đổng Thiên Vương, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.963861,
+    "lng": 108.442999,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.3,
+    "price_min_vnd": 45000,
+    "price_max_vnd": 90000,
+    "interests": [
+      "food"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "LUNCH",
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 50,
+    "opening_hours": {
+      "open": "07:00",
+      "close": "21:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.3★ trên Google Maps từ 223 lượt khách (Quán ăn nhỏ).",
+      "Quán địa phương được đánh giá cao, thuận tiện ghé ăn trong lịch trình Đà Lạt."
+    ],
+    "solo_tips": "Quán thường đông vào giờ cao điểm cuối tuần; nên ghé sớm hơn 20–30 phút và đậu xe máy gọn theo hướng dẫn.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-fd-041.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.5,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=B%C3%A1nh%20canh%20D%E1%BB%91c%20%C4%90%C3%A1&query_place_id=ChIJ74AfSMQScTERIXfkAiQq3YM",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 933 863 177",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-FD-042",
+    "name": "Lẩu Gà 3 Vị - 93 Nguyên Tử Lực, Đà Lạt",
+    "category": "FOOD",
+    "area": "DALAT_CENTER",
+    "address": "93 Đường Nguyên Tử Lực, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.965492,
+    "lng": 108.452939,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.1,
+    "price_min_vnd": 120000,
+    "price_max_vnd": 260000,
+    "interests": [
+      "food"
+    ],
+    "best_time_of_day": [
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 50,
+    "opening_hours": {
+      "open": "10:00",
+      "close": "22:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.1★ trên Google Maps từ 210 lượt khách (Quán ăn nhỏ).",
+      "Phù hợp ăn tối trời lạnh Đà Lạt với món nướng/lẩu nóng hổi."
+    ],
+    "solo_tips": "Quán thường đông vào giờ cao điểm cuối tuần; nên ghé sớm hơn 20–30 phút và đậu xe máy gọn theo hướng dẫn.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-fd-042.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 3.1,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=L%E1%BA%A9u%20G%C3%A0%203%20V%E1%BB%8B%20-%2093%20Nguy%C3%AAn%20T%E1%BB%AD%20L%E1%BB%B1c%2C%20%C4%90%C3%A0%20L%E1%BA%A1t&query_place_id=ChIJOx-VpjQTcTERbr06emtNZak",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 862 708 641",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-FD-043",
+    "name": "THẢO HIỀN BBQ ĐÀ LẠT",
+    "category": "FOOD",
+    "area": "DALAT_CENTER",
+    "address": "226 Đường Phù Đổng Thiên Vương, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.969618,
+    "lng": 108.443993,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.7,
+    "price_min_vnd": 120000,
+    "price_max_vnd": 260000,
+    "interests": [
+      "food"
+    ],
+    "best_time_of_day": [
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 50,
+    "opening_hours": {
+      "open": "09:00",
+      "close": "23:30"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.7★ trên Google Maps từ 84 lượt khách (Nhà hàng).",
+      "Phù hợp ăn tối trời lạnh Đà Lạt với món nướng/lẩu nóng hổi."
+    ],
+    "solo_tips": "Quán thường đông vào giờ cao điểm cuối tuần; nên ghé sớm hơn 20–30 phút và đậu xe máy gọn theo hướng dẫn.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-fd-043.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 3.1,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=TH%E1%BA%A2O%20HI%E1%BB%80N%20BBQ%20%C4%90%C3%80%20L%E1%BA%A0T&query_place_id=ChIJg3vBLiQTcTERmGQQU6t7J5I",
+    "website_url": "https://www.haisanthaohien.vn/",
+    "fanpage_url": "",
+    "phone": "+84 945 114 944",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-FD-044",
+    "name": "CHÂN GÀ SẢ TẮC ĐÀ LẠT",
+    "category": "FOOD",
+    "area": "DALAT_CENTER",
+    "address": "36a Trần Khánh Dư, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.961714,
+    "lng": 108.440608,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.8,
+    "price_min_vnd": 45000,
+    "price_max_vnd": 90000,
+    "interests": [
+      "food"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "LUNCH",
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 50,
+    "opening_hours": {
+      "open": "10:00",
+      "close": "23:30"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.8★ trên Google Maps từ 24 lượt khách (Quán ăn nhỏ).",
+      "Quán địa phương được đánh giá cao, thuận tiện ghé ăn trong lịch trình Đà Lạt."
+    ],
+    "solo_tips": "Quán thường đông vào giờ cao điểm cuối tuần; nên ghé sớm hơn 20–30 phút và đậu xe máy gọn theo hướng dẫn.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-fd-044.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.2,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=CH%C3%82N%20G%C3%80%20S%E1%BA%A2%20T%E1%BA%AEC%20%C4%90%C3%80%20L%E1%BA%A0T&query_place_id=ChIJO70Hr2UTcTERtrT_rozpmZE",
+    "website_url": "",
+    "fanpage_url": "https://www.facebook.com/yuminamilk/",
+    "phone": "+84 773 498 422",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-FD-045",
+    "name": "Phở Hà Nội",
+    "category": "FOOD",
+    "area": "DALAT_CENTER",
+    "address": "39 Xô Viết Nghệ Tĩnh, Lang Biang - Đà Lạt, Lâm Đồng",
+    "lat": 11.962884,
+    "lng": 108.432032,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.5,
+    "price_min_vnd": 45000,
+    "price_max_vnd": 90000,
+    "interests": [
+      "food",
+      "nature"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "LUNCH",
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 50,
+    "opening_hours": {
+      "open": "06:00",
+      "close": "22:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.5★ trên Google Maps từ 22 lượt khách (Nhà hàng).",
+      "Quán địa phương được đánh giá cao, thuận tiện ghé ăn trong lịch trình Đà Lạt."
+    ],
+    "solo_tips": "Quán thường đông vào giờ cao điểm cuối tuần; nên ghé sớm hơn 20–30 phút và đậu xe máy gọn theo hướng dẫn.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-fd-045.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.4,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Ph%E1%BB%9F%20H%C3%A0%20N%E1%BB%99i&query_place_id=ChIJgycKaCITcTERMpEzAK3xWhM",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 981 191 196",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-FD-046",
+    "name": "Cháo Lòng Bắc A5",
+    "category": "FOOD",
+    "area": "DALAT_CENTER",
+    "address": "140 Đường Phù Đổng Thiên Vương, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.963422,
+    "lng": 108.44324,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.2,
+    "price_min_vnd": 45000,
+    "price_max_vnd": 90000,
+    "interests": [
+      "food"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "LUNCH",
+      "AFTERNOON"
+    ],
+    "visit_duration_minutes": 50,
+    "opening_hours": {
+      "open": "06:30",
+      "close": "19:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.2★ trên Google Maps từ 172 lượt khách (Nhà hàng).",
+      "Quán địa phương được đánh giá cao, thuận tiện ghé ăn trong lịch trình Đà Lạt."
+    ],
+    "solo_tips": "Quán thường đông vào giờ cao điểm cuối tuần; nên ghé sớm hơn 20–30 phút và đậu xe máy gọn theo hướng dẫn.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-fd-046.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.4,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Ch%C3%A1o%20L%C3%B2ng%20B%E1%BA%AFc%20A5&query_place_id=ChIJU9q2RGMTcTERRXpywmySlbk",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 914 100 877",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-FD-047",
+    "name": "Tiệm Nướng và Lẩu Thương Một Xíu",
+    "category": "FOOD",
+    "area": "DALAT_CENTER",
+    "address": "102 Vạn Hạnh, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.965443,
+    "lng": 108.447322,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.8,
+    "price_min_vnd": 120000,
+    "price_max_vnd": 260000,
+    "interests": [
+      "food"
+    ],
+    "best_time_of_day": [
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 50,
+    "opening_hours": {
+      "open": "11:00",
+      "close": "22:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.8★ trên Google Maps từ 97 lượt khách (Nhà hàng món nướng).",
+      "Phù hợp ăn tối trời lạnh Đà Lạt với món nướng/lẩu nóng hổi."
+    ],
+    "solo_tips": "Quán thường đông vào giờ cao điểm cuối tuần; nên ghé sớm hơn 20–30 phút và đậu xe máy gọn theo hướng dẫn.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-fd-047.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.8,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Ti%E1%BB%87m%20N%C6%B0%E1%BB%9Bng%20v%C3%A0%20L%E1%BA%A9u%20Th%C6%B0%C6%A1ng%20M%E1%BB%99t%20X%C3%ADu&query_place_id=ChIJl9BT5tETcTER9-uqQne2doc",
+    "website_url": "",
+    "fanpage_url": "http://fb.com/ThuongMotXiu",
+    "phone": "+84 933 642 456",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-FD-048",
+    "name": "Quán Bún Bò Ngọc Ánh",
+    "category": "FOOD",
+    "area": "DALAT_CENTER",
+    "address": "28 Đường Phù Đổng Thiên Vương, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.958551,
+    "lng": 108.442697,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.2,
+    "price_min_vnd": 60000,
+    "price_max_vnd": 160000,
+    "interests": [
+      "food"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "LUNCH",
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 50,
+    "opening_hours": {
+      "open": "06:30",
+      "close": "21:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.2★ trên Google Maps từ 341 lượt khách (Quán ăn nhỏ).",
+      "Quán địa phương được đánh giá cao, thuận tiện ghé ăn trong lịch trình Đà Lạt."
+    ],
+    "solo_tips": "Quán thường đông vào giờ cao điểm cuối tuần; nên ghé sớm hơn 20–30 phút và đậu xe máy gọn theo hướng dẫn.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-fd-048.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 1.9,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Qu%C3%A1n%20B%C3%BAn%20B%C3%B2%20Ng%E1%BB%8Dc%20%C3%81nh&query_place_id=ChIJwyQqINsScTER5COBVTrbsrw",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 393 955 532",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-FD-049",
+    "name": "Nem Nướng Hạnh Tâm Đà Lạt",
+    "category": "FOOD",
+    "area": "DALAT_CENTER",
+    "address": "54 Đường Phù Đổng Thiên Vương, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.959468,
+    "lng": 108.442778,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.1,
+    "price_min_vnd": 120000,
+    "price_max_vnd": 260000,
+    "interests": [
+      "food"
+    ],
+    "best_time_of_day": [
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 50,
+    "opening_hours": {
+      "open": "06:30",
+      "close": "21:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.1★ trên Google Maps từ 314 lượt khách (Nhà hàng).",
+      "Phù hợp ăn tối trời lạnh Đà Lạt với món nướng/lẩu nóng hổi."
+    ],
+    "solo_tips": "Quán thường đông vào giờ cao điểm cuối tuần; nên ghé sớm hơn 20–30 phút và đậu xe máy gọn theo hướng dẫn.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-fd-049.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.0,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Nem%20n%C6%B0%E1%BB%9Bng%20H%E1%BA%A1nh%20T%C3%A2m%20-%20%C4%91%E1%BB%8Ba%20ch%E1%BB%89%20qu%C3%A1n%20b%C3%BAn%20th%E1%BB%8Bt%20n%C6%B0%E1%BB%9Bng%2C%20b%C3%A1nh%20x%C3%A8o%20ngon%2C%20chu%E1%BA%A9n%20v%E1%BB%8B%20t%E1%BA%A1i%20%C4%90%C3%A0%20L%E1%BA%A1t&query_place_id=ChIJG8LFFRMTcTERV5dapXNQ0wE",
+    "website_url": "",
+    "fanpage_url": "https://www.facebook.com/profile.php?id=100063605184436",
+    "phone": "+84 263 3830 303",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-FD-050",
+    "name": "Zhengxin Chicken Steak Đà Lạt",
+    "category": "FOOD",
+    "area": "DALAT_CENTER",
+    "address": "18 Đường Phù Đổng Thiên Vương, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.958105,
+    "lng": 108.442676,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.5,
+    "price_min_vnd": 60000,
+    "price_max_vnd": 160000,
+    "interests": [
+      "food"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "LUNCH",
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 50,
+    "opening_hours": {
+      "open": "10:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.5★ trên Google Maps từ 78 lượt khách (Cửa hàng ăn nhanh).",
+      "Quán địa phương được đánh giá cao, thuận tiện ghé ăn trong lịch trình Đà Lạt."
+    ],
+    "solo_tips": "Quán thường đông vào giờ cao điểm cuối tuần; nên ghé sớm hơn 20–30 phút và đậu xe máy gọn theo hướng dẫn.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-fd-050.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 1.8,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Zhengxin%20Chicken%20Steak%20%C4%90%C3%A0%20L%E1%BA%A1t&query_place_id=ChIJXfNbcAATcTERK5txX1TuOk0",
+    "website_url": "",
+    "fanpage_url": "https://www.facebook.com/share/1C9i9ESxdM/?mibextid=wwXIfr",
+    "phone": "+84 358 374 789",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-CF-023",
+    "name": "láon dalat",
+    "category": "COFFEE",
+    "area": "DALAT_CENTER",
+    "address": "111/5a Vạn Hạnh, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.963907,
+    "lng": 108.444257,
+    "environment": "MIXED",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 5.0,
+    "price_min_vnd": 45000,
+    "price_max_vnd": 85000,
+    "interests": [
+      "coffee"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 60,
+    "opening_hours": {
+      "open": "08:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 5.0★ trên Google Maps từ 174 lượt khách (Quán cà phê).",
+      "Không gian quán cà phê Đà Lạt thư giãn, thuận tiện nghỉ chân và nạp năng lượng."
+    ],
+    "solo_tips": "Phù hợp ngồi chill một mình, sạc điện thoại và xem lại lịch trình; kiểm tra chỗ để xe máy ngay trước quán.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-cf-023.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.5,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=l%C3%A1on%20dalat&query_place_id=ChIJXwKWNkwTcTERrQOkM2R3U6Q",
+    "website_url": "",
+    "fanpage_url": "https://www.facebook.com/laondalat",
+    "phone": "+84 828 555 559",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-CF-024",
+    "name": "Tiệm cà phê Người Thương Ơi",
+    "category": "COFFEE",
+    "area": "DALAT_CENTER",
+    "address": "Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.971461,
+    "lng": 108.436608,
+    "environment": "MIXED",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.6,
+    "price_min_vnd": 45000,
+    "price_max_vnd": 85000,
+    "interests": [
+      "coffee"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 60,
+    "opening_hours": {
+      "open": "07:00",
+      "close": "22:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.6★ trên Google Maps từ 858 lượt khách (Quán cà phê).",
+      "Không gian quán cà phê Đà Lạt thư giãn, thuận tiện nghỉ chân và nạp năng lượng."
+    ],
+    "solo_tips": "Phù hợp ngồi chill một mình, sạc điện thoại và xem lại lịch trình; kiểm tra chỗ để xe máy ngay trước quán.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-cf-024.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 3.2,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Ti%E1%BB%87m%20c%C3%A0%20ph%C3%AA%20Ng%C6%B0%E1%BB%9Di%20Th%C6%B0%C6%A1ng%20%C6%A0i&query_place_id=ChIJlY79uNMTcTERVYjheksxPKs",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 789 445 679",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-CF-025",
+    "name": "Tiệm Cà Phê Người Đạ Lạch",
+    "category": "COFFEE",
+    "area": "DALAT_CENTER",
+    "address": "260 Đường Phù Đổng Thiên Vương, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.970703,
+    "lng": 108.441851,
+    "environment": "MIXED",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.7,
+    "price_min_vnd": 45000,
+    "price_max_vnd": 85000,
+    "interests": [
+      "coffee"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 60,
+    "opening_hours": {
+      "open": "07:00",
+      "close": "22:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.7★ trên Google Maps từ 93 lượt khách (Quán cà phê).",
+      "Không gian quán cà phê Đà Lạt thư giãn, thuận tiện nghỉ chân và nạp năng lượng."
+    ],
+    "solo_tips": "Phù hợp ngồi chill một mình, sạc điện thoại và xem lại lịch trình; kiểm tra chỗ để xe máy ngay trước quán.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-cf-025.png",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 3.2,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Ti%E1%BB%87m%20C%C3%A0%20Ph%C3%AA%20Ng%C6%B0%E1%BB%9Di%20%C4%90%E1%BA%A1%20L%E1%BA%A1ch&query_place_id=ChIJObQAYYUTcTERfgN1NCd2EBg",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 356 985 279",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-CF-026",
+    "name": "Mew Roastery - Specialty Coffee",
+    "category": "COFFEE",
+    "area": "DALAT_CENTER",
+    "address": "35A Đường Võ Trường Toản, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.959628,
+    "lng": 108.445113,
+    "environment": "MIXED",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 5.0,
+    "price_min_vnd": 45000,
+    "price_max_vnd": 85000,
+    "interests": [
+      "coffee"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON"
+    ],
+    "visit_duration_minutes": 60,
+    "opening_hours": {
+      "open": "08:00",
+      "close": "17:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 5.0★ trên Google Maps từ 318 lượt khách (Quán cà phê).",
+      "Chuyên cà phê rang xay đặc sản Đà Lạt, hợp tín đồ cà phê chất lượng."
+    ],
+    "solo_tips": "Phù hợp ngồi chill một mình, sạc điện thoại và xem lại lịch trình; kiểm tra chỗ để xe máy ngay trước quán.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-cf-026.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.1,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Mew%20Roastery%20-%20Specialty%20Coffee&query_place_id=ChIJlaeCgQwTcTER9_IU9vYs2As",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 931 866 658",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-CF-027",
+    "name": "Tiệm Cà phê Thảnh Thơi",
+    "category": "COFFEE",
+    "area": "DALAT_NORTH",
+    "address": "157 10 Thánh Mẫu, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.975281,
+    "lng": 108.439545,
+    "environment": "MIXED",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 5.0,
+    "price_min_vnd": 45000,
+    "price_max_vnd": 85000,
+    "interests": [
+      "coffee"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 60,
+    "opening_hours": {
+      "open": "07:30",
+      "close": "22:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 5.0★ trên Google Maps từ 353 lượt khách (Quán cà phê).",
+      "Không gian quán cà phê Đà Lạt thư giãn, thuận tiện nghỉ chân và nạp năng lượng."
+    ],
+    "solo_tips": "Phù hợp ngồi chill một mình, sạc điện thoại và xem lại lịch trình; kiểm tra chỗ để xe máy ngay trước quán.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-cf-027.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 3.7,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Ti%E1%BB%87m%20C%C3%A0%20ph%C3%AA%20Th%E1%BA%A3nh%20Th%C6%A1i&query_place_id=ChIJkwFFqGMTcTERx2iuEXkIRzw",
+    "website_url": "",
+    "fanpage_url": "https://www.facebook.com/thanhthoingoichoi?mibextid=LQQJ4d",
+    "phone": "+84 965 142 454",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-CF-028",
+    "name": "Green Box Coffee",
+    "category": "COFFEE",
+    "area": "DALAT_CENTER",
+    "address": "85 Xô Viết Nghệ Tĩnh, Lang Biang - Đà Lạt, Lâm Đồng",
+    "lat": 11.964031,
+    "lng": 108.431141,
+    "environment": "MIXED",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.6,
+    "price_min_vnd": 45000,
+    "price_max_vnd": 85000,
+    "interests": [
+      "coffee"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON"
+    ],
+    "visit_duration_minutes": 60,
+    "opening_hours": {
+      "open": "07:00",
+      "close": "17:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.6★ trên Google Maps từ 544 lượt khách (Quán cà phê).",
+      "Không gian quán cà phê Đà Lạt thư giãn, thuận tiện nghỉ chân và nạp năng lượng."
+    ],
+    "solo_tips": "Phù hợp ngồi chill một mình, sạc điện thoại và xem lại lịch trình; kiểm tra chỗ để xe máy ngay trước quán.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-cf-028.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.5,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Green%20Box%20Coffee&query_place_id=ChIJlRwRldEScTERtwMmI2P-gV4",
+    "website_url": "",
+    "fanpage_url": "http://www.facebook.com/greenboxdlvn",
+    "phone": "+84 975 376 930",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-CF-029",
+    "name": "The Dome Coffee & Tea",
+    "category": "COFFEE",
+    "area": "DALAT_CENTER",
+    "address": "118 Nguyễn Công Trứ, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.956531,
+    "lng": 108.439328,
+    "environment": "MIXED",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.7,
+    "price_min_vnd": 45000,
+    "price_max_vnd": 85000,
+    "interests": [
+      "coffee"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 60,
+    "opening_hours": {
+      "open": "07:30",
+      "close": "23:30"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.7★ trên Google Maps từ 413 lượt khách (Quán cà phê).",
+      "Không gian quán cà phê Đà Lạt thư giãn, thuận tiện nghỉ chân và nạp năng lượng."
+    ],
+    "solo_tips": "Phù hợp ngồi chill một mình, sạc điện thoại và xem lại lịch trình; kiểm tra chỗ để xe máy ngay trước quán.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-cf-029.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 1.6,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=The%20Dome%20Coffee%20%26%20Tea&query_place_id=ChIJV73ox1ETcTEROQ12fXo9Pxs",
+    "website_url": "",
+    "fanpage_url": "https://www.facebook.com/thedomecoffee",
+    "phone": "+84 775 090 123",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-CF-030",
+    "name": "Tiệm Cà Phê Trứng Cô Ba - Đà Lạt",
+    "category": "COFFEE",
+    "area": "DALAT_CENTER",
+    "address": "105 Đường Hai Bà Trưng, Cam Ly - Đà Lạt, Lâm Đồng",
+    "lat": 11.945054,
+    "lng": 108.433109,
+    "environment": "MIXED",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.7,
+    "price_min_vnd": 45000,
+    "price_max_vnd": 85000,
+    "interests": [
+      "coffee"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 60,
+    "opening_hours": {
+      "open": "06:30",
+      "close": "23:30"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.7★ trên Google Maps từ 2,410 lượt khách (Quán cà phê).",
+      "Không gian quán cà phê Đà Lạt thư giãn, thuận tiện nghỉ chân và nạp năng lượng."
+    ],
+    "solo_tips": "Phù hợp ngồi chill một mình, sạc điện thoại và xem lại lịch trình; kiểm tra chỗ để xe máy ngay trước quán.",
+    "warnings": [
+      "Điểm rất nổi tiếng, dễ đông vào khung giờ cao điểm cuối tuần"
+    ],
+    "image_url": "/api/v1/places/photos/dl-cf-030.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 0.6,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Ti%E1%BB%87m%20C%C3%A0%20Ph%C3%AA%20Tr%E1%BB%A9ng%20C%C3%B4%20Ba%20-%20%C4%90%C3%A0%20L%E1%BA%A1t&query_place_id=ChIJO8pnG7ATcTER2zNICgdwTPs",
+    "website_url": "",
+    "fanpage_url": "https://www.facebook.com/tiemcaphetrungcobadalat",
+    "phone": "+84 945 209 079",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-CF-031",
+    "name": "Cafe Long Hoa",
+    "category": "COFFEE",
+    "area": "DALAT_CENTER",
+    "address": "59 Vạn Hạnh, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.964166,
+    "lng": 108.448101,
+    "environment": "MIXED",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.8,
+    "price_min_vnd": 45000,
+    "price_max_vnd": 85000,
+    "interests": [
+      "coffee"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 60,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.8★ trên Google Maps từ 147 lượt khách (Quán cà phê).",
+      "Không gian quán cà phê Đà Lạt thư giãn, thuận tiện nghỉ chân và nạp năng lượng."
+    ],
+    "solo_tips": "Phù hợp ngồi chill một mình, sạc điện thoại và xem lại lịch trình; kiểm tra chỗ để xe máy ngay trước quán.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-cf-031.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.7,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Cafe%20Long%20Hoa&query_place_id=ChIJJ7COzcMScTERIm0yWTtV9BY",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 973 298 499",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-CF-032",
+    "name": "Memory Acoustic Đà Lạt (Cafe Nhạc Trịnh)",
+    "category": "COFFEE",
+    "area": "DALAT_CENTER",
+    "address": "24 Hùng Vương, Xuân Hương - Đà Lạt, Lâm Đồng",
+    "lat": 11.945049,
+    "lng": 108.464916,
+    "environment": "MIXED",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.6,
+    "price_min_vnd": 80000,
+    "price_max_vnd": 150000,
+    "interests": [
+      "coffee"
+    ],
+    "best_time_of_day": [
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 60,
+    "opening_hours": {
+      "open": "06:30",
+      "close": "22:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.6★ trên Google Maps từ 1,568 lượt khách (Nhà hàng).",
+      "Không gian nghe nhạc acoustic/Trịnh ấm áp buổi tối, rất hợp đi thư giãn một mình."
+    ],
+    "solo_tips": "Phù hợp ngồi chill một mình, sạc điện thoại và xem lại lịch trình; kiểm tra chỗ để xe máy ngay trước quán.",
+    "warnings": [
+      "Điểm rất nổi tiếng, dễ đông vào khung giờ cao điểm cuối tuần"
+    ],
+    "image_url": "/api/v1/places/photos/dl-cf-032.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 3.0,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Qu%C3%A1n%20cafe%20nh%E1%BA%A1c%20Tr%E1%BB%8Bnh%20Acoustic%20Memory%20%C4%90%C3%A0%20L%E1%BA%A1t%20-%20Memory%20acoustic%20Dalat%20coffee&query_place_id=ChIJ5aTO4wITcTER2e8QW8IBp6k",
+    "website_url": "https://nhahangdalat.info/",
+    "fanpage_url": "",
+    "phone": "+84 916 871 306",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-CF-033",
+    "name": "Đà Lạt Chill Homestay & Coffee",
+    "category": "COFFEE",
+    "area": "DALAT_CENTER",
+    "address": "298 Đường Phù Đổng Thiên Vương, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.974354,
+    "lng": 108.440841,
+    "environment": "MIXED",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.5,
+    "price_min_vnd": 45000,
+    "price_max_vnd": 85000,
+    "interests": [
+      "coffee",
+      "chill"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 60,
+    "opening_hours": {
+      "open": "07:00",
+      "close": "21:30"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.5★ trên Google Maps từ 83 lượt khách (Quán cà phê).",
+      "Không gian quán cà phê Đà Lạt thư giãn, thuận tiện nghỉ chân và nạp năng lượng."
+    ],
+    "solo_tips": "Phù hợp ngồi chill một mình, sạc điện thoại và xem lại lịch trình; kiểm tra chỗ để xe máy ngay trước quán.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-cf-033.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 3.6,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=%C4%90%C3%A0%20L%E1%BA%A1t%20Chill%20Homestay%20%26%20Coffee&query_place_id=ChIJVxwkCyITcTERmHnXCs_rBhg",
+    "website_url": "",
+    "fanpage_url": "https://www.facebook.com/dalatchillhomestaycoffee",
+    "phone": "+84 379 638 276",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-CF-034",
+    "name": "D'Art Café Đà Lạt",
+    "category": "COFFEE",
+    "area": "DALAT_CENTER",
+    "address": "25/1 Yersin, Xuân Hương - Đà Lạt, Lâm Đồng",
+    "lat": 11.94381,
+    "lng": 108.450007,
+    "environment": "MIXED",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.5,
+    "price_min_vnd": 45000,
+    "price_max_vnd": 85000,
+    "interests": [
+      "coffee"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 60,
+    "opening_hours": {
+      "open": "07:00",
+      "close": "22:30"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.5★ trên Google Maps từ 539 lượt khách (Quán cà phê).",
+      "Không gian quán cà phê Đà Lạt thư giãn, thuận tiện nghỉ chân và nạp năng lượng."
+    ],
+    "solo_tips": "Phù hợp ngồi chill một mình, sạc điện thoại và xem lại lịch trình; kiểm tra chỗ để xe máy ngay trước quán.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-cf-034.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 1.4,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=D'Art%20Caf%C3%A9%20%C4%90%C3%A0%20L%E1%BA%A1t&query_place_id=ChIJ8XpKJwATcTERIhiK73kiOEE",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 886 719 555",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-CF-035",
+    "name": "allinB coffee roasters- Dalat",
+    "category": "COFFEE",
+    "area": "DALAT_CENTER",
+    "address": "22 Lý Nam Đế, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.959223,
+    "lng": 108.438815,
+    "environment": "MIXED",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 5.0,
+    "price_min_vnd": 45000,
+    "price_max_vnd": 85000,
+    "interests": [
+      "coffee"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON"
+    ],
+    "visit_duration_minutes": 60,
+    "opening_hours": {
+      "open": "07:00",
+      "close": "17:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 5.0★ trên Google Maps từ 64 lượt khách (Quán cà phê).",
+      "Không gian quán cà phê Đà Lạt thư giãn, thuận tiện nghỉ chân và nạp năng lượng."
+    ],
+    "solo_tips": "Phù hợp ngồi chill một mình, sạc điện thoại và xem lại lịch trình; kiểm tra chỗ để xe máy ngay trước quán.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-cf-035.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 1.9,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=allinB%20coffee%20roasters-%20Dalat&query_place_id=ChIJRX4MB3kTcTERARrfEZLOoTM",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 357 644 426",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-CF-036",
+    "name": "Cafe Tùng",
+    "category": "COFFEE",
+    "area": "DALAT_CENTER",
+    "address": "6 Khu Hoà Bình, Xuân Hương - Đà Lạt, Lâm Đồng",
+    "lat": 11.944171,
+    "lng": 108.435888,
+    "environment": "MIXED",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.4,
+    "price_min_vnd": 45000,
+    "price_max_vnd": 85000,
+    "interests": [
+      "coffee"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 60,
+    "opening_hours": {
+      "open": "07:00",
+      "close": "21:30"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.4★ trên Google Maps từ 1,195 lượt khách (Quán cà phê).",
+      "Không gian quán cà phê Đà Lạt thư giãn, thuận tiện nghỉ chân và nạp năng lượng."
+    ],
+    "solo_tips": "Phù hợp ngồi chill một mình, sạc điện thoại và xem lại lịch trình; kiểm tra chỗ để xe máy ngay trước quán.",
+    "warnings": [
+      "Điểm rất nổi tiếng, dễ đông vào khung giờ cao điểm cuối tuần"
+    ],
+    "image_url": "/api/v1/places/photos/dl-cf-036.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 0.3,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Cafe%20T%C3%B9ng&query_place_id=ChIJB0LfrxUTcTERHyzyimpgQlg",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": null,
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-CF-037",
+    "name": "S Coffee Roastery",
+    "category": "COFFEE",
+    "area": "DALAT_CENTER",
+    "address": "56 Đường Tôn Thất Tùng, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.965955,
+    "lng": 108.435696,
+    "environment": "MIXED",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.8,
+    "price_min_vnd": 45000,
+    "price_max_vnd": 85000,
+    "interests": [
+      "coffee"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON"
+    ],
+    "visit_duration_minutes": 60,
+    "opening_hours": {
+      "open": "07:00",
+      "close": "18:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.8★ trên Google Maps từ 428 lượt khách (Quán cà phê).",
+      "Chuyên cà phê rang xay đặc sản Đà Lạt, hợp tín đồ cà phê chất lượng."
+    ],
+    "solo_tips": "Phù hợp ngồi chill một mình, sạc điện thoại và xem lại lịch trình; kiểm tra chỗ để xe máy ngay trước quán.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-cf-037.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.6,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=S%20Coffee%20Roastery&query_place_id=ChIJzTYGMDoTcTER_P86xsmFeLg",
+    "website_url": "",
+    "fanpage_url": "https://www.facebook.com/Scoffeedl/",
+    "phone": "+84 933 934 868",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-CF-038",
+    "name": "Thái Fiên by 15.22 Café - Đà Lạt",
+    "category": "COFFEE",
+    "area": "DALAT_CENTER",
+    "address": "79 Nguyễn Văn Trỗi, Xuân Hương - Đà Lạt, Lâm Đồng",
+    "lat": 11.947413,
+    "lng": 108.436935,
+    "environment": "MIXED",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.6,
+    "price_min_vnd": 45000,
+    "price_max_vnd": 85000,
+    "interests": [
+      "coffee"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 60,
+    "opening_hours": {
+      "open": "06:30",
+      "close": "21:55"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.6★ trên Google Maps từ 68 lượt khách (Quán cà phê).",
+      "Không gian quán cà phê Đà Lạt thư giãn, thuận tiện nghỉ chân và nạp năng lượng."
+    ],
+    "solo_tips": "Phù hợp ngồi chill một mình, sạc điện thoại và xem lại lịch trình; kiểm tra chỗ để xe máy ngay trước quán.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-cf-038.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 0.6,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Th%C3%A1i%20Fi%C3%AAn%20by%2015.22%20Caf%C3%A9%20-%20%C4%90%C3%A0%20L%E1%BA%A1t&query_place_id=ChIJIXccXQATcTERD3y9L-T5-lU",
+    "website_url": "https://www.instagram.com/thaifien.1522/?hl=en",
+    "fanpage_url": "",
+    "phone": "+84 768 995 497",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-CF-039",
+    "name": "Dalat Moka Farm - Trang Trại Cà Phê Moka Dalat",
+    "category": "COFFEE",
+    "area": "DALAT_SUBURB",
+    "address": "209 Đường Nguyên Tử Lực, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.972243,
+    "lng": 108.452136,
+    "environment": "MIXED",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.9,
+    "price_min_vnd": 45000,
+    "price_max_vnd": 85000,
+    "interests": [
+      "coffee"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 60,
+    "opening_hours": {
+      "open": "08:00",
+      "close": "20:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.9★ trên Google Maps từ 41 lượt khách (Cơ sở rang cà phê).",
+      "Chuyên cà phê rang xay đặc sản Đà Lạt, hợp tín đồ cà phê chất lượng."
+    ],
+    "solo_tips": "Phù hợp ngồi chill một mình, sạc điện thoại và xem lại lịch trình; kiểm tra chỗ để xe máy ngay trước quán.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-cf-039.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 3.7,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Dalat%20Moka%20Farm%20-%20Trang%20Tr%E1%BA%A1i%20C%C3%A0%20Ph%C3%AA%20Moka%20Dalat&query_place_id=ChIJDR1Rrx0TcTERNrVfLF7L3OA",
+    "website_url": "",
+    "fanpage_url": "https://www.facebook.com/Dalatmokacoffeefarm/about/?ref=page_internal",
+    "phone": "+84 907 154 372",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-CF-040",
+    "name": "Gu Coffee & Milk Tea",
+    "category": "COFFEE",
+    "area": "DALAT_CENTER",
+    "address": "92 Xô Viết Nghệ Tĩnh, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.959342,
+    "lng": 108.434938,
+    "environment": "MIXED",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.8,
+    "price_min_vnd": 45000,
+    "price_max_vnd": 85000,
+    "interests": [
+      "coffee"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 60,
+    "opening_hours": {
+      "open": "06:00",
+      "close": "22:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.8★ trên Google Maps từ 96 lượt khách (Quán cà phê).",
+      "Không gian quán cà phê Đà Lạt thư giãn, thuận tiện nghỉ chân và nạp năng lượng."
+    ],
+    "solo_tips": "Phù hợp ngồi chill một mình, sạc điện thoại và xem lại lịch trình; kiểm tra chỗ để xe máy ngay trước quán.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-cf-040.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 1.9,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Gu%20Coffee%20%26%20Milk%20Tea&query_place_id=ChIJ6zhuZvsTcTERTS5uEludYe8",
+    "website_url": "",
+    "fanpage_url": "https://www.facebook.com/profile.php?id=61560397756568&mibextid=LQQJ4d",
+    "phone": "+84 703 578 495",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-CF-041",
+    "name": "Onion Coffee and Pastry Da Lat",
+    "category": "COFFEE",
+    "area": "DALAT_CENTER",
+    "address": "278/2 Đường Phù Đổng Thiên Vương, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.971901,
+    "lng": 108.441663,
+    "environment": "MIXED",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.6,
+    "price_min_vnd": 45000,
+    "price_max_vnd": 85000,
+    "interests": [
+      "coffee"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 60,
+    "opening_hours": {
+      "open": "07:30",
+      "close": "20:30"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.6★ trên Google Maps từ 684 lượt khách (Tiệm bánh).",
+      "Không gian quán cà phê Đà Lạt thư giãn, thuận tiện nghỉ chân và nạp năng lượng."
+    ],
+    "solo_tips": "Phù hợp ngồi chill một mình, sạc điện thoại và xem lại lịch trình; kiểm tra chỗ để xe máy ngay trước quán.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-cf-041.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 3.3,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Onion%20Coffee%20and%20Pastry%20Da%20Lat&query_place_id=ChIJLZlxMj8TcTER_k1x1q4rkYs",
+    "website_url": "",
+    "fanpage_url": "https://www.facebook.com/profile.php?id=61572574761996",
+    "phone": "+84 394 576 136",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-CF-042",
+    "name": "Sala Café",
+    "category": "COFFEE",
+    "area": "DALAT_CENTER",
+    "address": "125 Đường Phù Đổng Thiên Vương, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.962001,
+    "lng": 108.442687,
+    "environment": "MIXED",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.7,
+    "price_min_vnd": 45000,
+    "price_max_vnd": 85000,
+    "interests": [
+      "coffee"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 60,
+    "opening_hours": {
+      "open": "06:00",
+      "close": "21:30"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.7★ trên Google Maps từ 18 lượt khách (Quán cà phê).",
+      "Không gian quán cà phê Đà Lạt thư giãn, thuận tiện nghỉ chân và nạp năng lượng."
+    ],
+    "solo_tips": "Phù hợp ngồi chill một mình, sạc điện thoại và xem lại lịch trình; kiểm tra chỗ để xe máy ngay trước quán.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-cf-042.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.3,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Sala%20Caf%C3%A9&query_place_id=ChIJu1IMb3sTcTERxiVotja344w",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": null,
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-CF-043",
+    "name": "Cà phê Kết Nối",
+    "category": "COFFEE",
+    "area": "DALAT_CENTER",
+    "address": "07 Đường Nguyên Tử Lực, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.959314,
+    "lng": 108.451835,
+    "environment": "MIXED",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.2,
+    "price_min_vnd": 45000,
+    "price_max_vnd": 85000,
+    "interests": [
+      "coffee"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 60,
+    "opening_hours": {
+      "open": "06:30",
+      "close": "22:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.2★ trên Google Maps từ 56 lượt khách (Quán cà phê).",
+      "Không gian quán cà phê Đà Lạt thư giãn, thuận tiện nghỉ chân và nạp năng lượng."
+    ],
+    "solo_tips": "Phù hợp ngồi chill một mình, sạc điện thoại và xem lại lịch trình; kiểm tra chỗ để xe máy ngay trước quán.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-cf-043.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.4,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=C%C3%A0%20ph%C3%AA%20K%E1%BA%BFt%20N%E1%BB%91i&query_place_id=ChIJAa2thhITcTERfxEIQ2tkr3I",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 902 310 990",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-CF-044",
+    "name": "1989 Homestay & Coffee DaLat",
+    "category": "COFFEE",
+    "area": "DALAT_CENTER",
+    "address": "51 Xô Viết Nghệ Tĩnh, Lang Biang - Đà Lạt, Lâm Đồng",
+    "lat": 11.962879,
+    "lng": 108.432387,
+    "environment": "MIXED",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.4,
+    "price_min_vnd": 45000,
+    "price_max_vnd": 85000,
+    "interests": [
+      "coffee"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 60,
+    "opening_hours": {
+      "open": "06:00",
+      "close": "21:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.4★ trên Google Maps từ 28 lượt khách (Quán cà phê).",
+      "Không gian quán cà phê Đà Lạt thư giãn, thuận tiện nghỉ chân và nạp năng lượng."
+    ],
+    "solo_tips": "Phù hợp ngồi chill một mình, sạc điện thoại và xem lại lịch trình; kiểm tra chỗ để xe máy ngay trước quán.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-cf-044.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.3,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=1989%20Homestay%20%26%20Coffee%20DaLat&query_place_id=ChIJexKhGk8TcTER-vTLeSz26ZQ",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 949 432 123",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-CF-045",
+    "name": "Cà Phê Trung Cường",
+    "category": "COFFEE",
+    "area": "DALAT_CENTER",
+    "address": "115 Vạn Hạnh, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.964663,
+    "lng": 108.443571,
+    "environment": "MIXED",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.8,
+    "price_min_vnd": 45000,
+    "price_max_vnd": 85000,
+    "interests": [
+      "coffee"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON"
+    ],
+    "visit_duration_minutes": 60,
+    "opening_hours": {
+      "open": "06:30",
+      "close": "17:30"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.8★ trên Google Maps từ 69 lượt khách (Quán cà phê).",
+      "Không gian quán cà phê Đà Lạt thư giãn, thuận tiện nghỉ chân và nạp năng lượng."
+    ],
+    "solo_tips": "Phù hợp ngồi chill một mình, sạc điện thoại và xem lại lịch trình; kiểm tra chỗ để xe máy ngay trước quán.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-cf-045.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.6,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=C%C3%A0%20Ph%C3%AA%20Trung%20C%C6%B0%E1%BB%9Dng&query_place_id=ChIJR83AWMQScTERQhrPDl0E3b8",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 853 772 385",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-FD-051",
+    "name": "Quán nướng Lơ-ghim Grill & Chill Đà Lạt",
+    "category": "FOOD",
+    "area": "DALAT_CENTER",
+    "address": "38 Đường Võ Trường Toản, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.959393,
+    "lng": 108.445765,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.6,
+    "price_min_vnd": 120000,
+    "price_max_vnd": 260000,
+    "interests": [
+      "food",
+      "chill"
+    ],
+    "best_time_of_day": [
+      "EVENING"
+    ],
+    "visit_duration_minutes": 50,
+    "opening_hours": {
+      "open": "17:00",
+      "close": "22:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.6★ trên Google Maps từ 901 lượt khách (Nhà hàng món nướng).",
+      "Phù hợp ăn tối trời lạnh Đà Lạt với món nướng/lẩu nóng hổi."
+    ],
+    "solo_tips": "Quán thường đông vào giờ cao điểm cuối tuần; nên ghé sớm hơn 20–30 phút và đậu xe máy gọn theo hướng dẫn.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-fd-051.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.1,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Qu%C3%A1n%20n%C6%B0%E1%BB%9Bng%20L%C6%A1-ghim%20Grill%20%26%20Chill%20%C4%90%C3%A0%20L%E1%BA%A1t&query_place_id=ChIJ0zFWlQkTcTERUNlDevq4RuU",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 378 416 293",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-CF-046",
+    "name": "HOMEY MILKTEA & COFFEE",
+    "category": "COFFEE",
+    "area": "DALAT_CENTER",
+    "address": "HOMEY MILK TEA & COFFEE, 78 Đường Phù Đổng Thiên Vương, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.960924,
+    "lng": 108.442813,
+    "environment": "MIXED",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.3,
+    "price_min_vnd": 45000,
+    "price_max_vnd": 85000,
+    "interests": [
+      "coffee"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 60,
+    "opening_hours": {
+      "open": "06:00",
+      "close": "21:30"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.3★ trên Google Maps từ 164 lượt khách (Quán cà phê).",
+      "Không gian quán cà phê Đà Lạt thư giãn, thuận tiện nghỉ chân và nạp năng lượng."
+    ],
+    "solo_tips": "Phù hợp ngồi chill một mình, sạc điện thoại và xem lại lịch trình; kiểm tra chỗ để xe máy ngay trước quán.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-cf-046.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.1,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=HOMEY%20MILKTEA%20%26%20COFFEE&query_place_id=ChIJb4XL3sQScTERFIe_7DbGEXg",
+    "website_url": "http://homeydalat.com/",
+    "fanpage_url": "",
+    "phone": "+84 972 111 372",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-CF-047",
+    "name": "Coffee ZEUS",
+    "category": "COFFEE",
+    "area": "DALAT_CENTER",
+    "address": "74 Đường Phù Đổng Thiên Vương, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.960388,
+    "lng": 108.442756,
+    "environment": "MIXED",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.3,
+    "price_min_vnd": 45000,
+    "price_max_vnd": 85000,
+    "interests": [
+      "coffee"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 60,
+    "opening_hours": {
+      "open": "06:30",
+      "close": "22:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.3★ trên Google Maps từ 26 lượt khách (Quán cà phê).",
+      "Không gian quán cà phê Đà Lạt thư giãn, thuận tiện nghỉ chân và nạp năng lượng."
+    ],
+    "solo_tips": "Phù hợp ngồi chill một mình, sạc điện thoại và xem lại lịch trình; kiểm tra chỗ để xe máy ngay trước quán.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-cf-047.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.1,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Coffee%20ZEUS&query_place_id=ChIJbddG3sQScTERm0wzsKc_hHA",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 979 007 878",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-CF-048",
+    "name": "Vuông Tròn Coffee & Tea",
+    "category": "COFFEE",
+    "area": "DALAT_CENTER",
+    "address": "110 Đường Phù Đổng Thiên Vương, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.96212,
+    "lng": 108.44304,
+    "environment": "MIXED",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.6,
+    "price_min_vnd": 45000,
+    "price_max_vnd": 85000,
+    "interests": [
+      "coffee",
+      "nature"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON"
+    ],
+    "visit_duration_minutes": 60,
+    "opening_hours": {
+      "open": "06:00",
+      "close": "16:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.6★ trên Google Maps từ 31 lượt khách (Quán cà phê).",
+      "Không gian quán cà phê Đà Lạt thư giãn, thuận tiện nghỉ chân và nạp năng lượng."
+    ],
+    "solo_tips": "Phù hợp ngồi chill một mình, sạc điện thoại và xem lại lịch trình; kiểm tra chỗ để xe máy ngay trước quán.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-cf-048.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.3,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Vu%C3%B4ng%20Tr%C3%B2n%20Coffee%20%26%20Tea&query_place_id=ChIJEYCrs5sTcTERaKD1thjCBlM",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 886 193 139",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-STAY-017",
+    "name": "Villa Coffee Phương Trinh",
+    "category": "STAY",
+    "area": "DALAT_CENTER",
+    "address": "135 Đường Phù Đổng Thiên Vương, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.965526,
+    "lng": 108.443621,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.7,
+    "price_min_vnd": 850000,
+    "price_max_vnd": 1600000,
+    "interests": [
+      "stay",
+      "nature",
+      "coffee"
+    ],
+    "best_time_of_day": [
+      "EVENING",
+      "MORNING"
+    ],
+    "visit_duration_minutes": null,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.7★ trên Google Maps từ 72 lượt khách (Nhà nghỉ dưỡng cho thuê).",
+      "Điểm lưu trú được khách đánh giá cao về không gian ấm cúng và sự thân thiện."
+    ],
+    "solo_tips": "Nên liên hệ xác nhận giờ nhận phòng và bãi đậu xe máy qua đêm an toàn trước khi xuất phát từ TP.HCM.",
+    "warnings": [
+      "Cuối tuần/lễ nên đặt phòng trước để giữ giá tốt"
+    ],
+    "image_url": "/api/v1/places/photos/dl-stay-017.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.7,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Villa%20Coffee%20Ph%C6%B0%C6%A1ng%20Trinh&query_place_id=ChIJKSwHeNkTcTER6dnGohxaMRs",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 917 384 623",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-CF-049",
+    "name": "Ghé",
+    "category": "COFFEE",
+    "area": "DALAT_CENTER",
+    "address": "30 Đường Võ Trường Toản, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.95945,
+    "lng": 108.445155,
+    "environment": "MIXED",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.8,
+    "price_min_vnd": 45000,
+    "price_max_vnd": 85000,
+    "interests": [
+      "coffee"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON"
+    ],
+    "visit_duration_minutes": 60,
+    "opening_hours": {
+      "open": "07:00",
+      "close": "18:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.8★ trên Google Maps từ 79 lượt khách (Quán cà phê).",
+      "Không gian quán cà phê Đà Lạt thư giãn, thuận tiện nghỉ chân và nạp năng lượng."
+    ],
+    "solo_tips": "Phù hợp ngồi chill một mình, sạc điện thoại và xem lại lịch trình; kiểm tra chỗ để xe máy ngay trước quán.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-cf-049.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.1,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Gh%C3%A9&query_place_id=ChIJW5ANmfsTcTERnoXE94HGPVs",
+    "website_url": "https://ghecoffeedl.io.vn/",
+    "fanpage_url": "",
+    "phone": "+84 705 926 614",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-STAY-018",
+    "name": "Funny Garden Villa - Coffee",
+    "category": "STAY",
+    "area": "DALAT_CENTER",
+    "address": "81 Tô Hiệu, Lang Biang - Đà Lạt, Lâm Đồng",
+    "lat": 11.96895,
+    "lng": 108.433071,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.5,
+    "price_min_vnd": 850000,
+    "price_max_vnd": 1600000,
+    "interests": [
+      "stay",
+      "coffee"
+    ],
+    "best_time_of_day": [
+      "EVENING",
+      "MORNING"
+    ],
+    "visit_duration_minutes": null,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.5★ trên Google Maps từ 37 lượt khách (Biệt thự).",
+      "Điểm lưu trú được khách đánh giá cao về không gian ấm cúng và sự thân thiện."
+    ],
+    "solo_tips": "Nên liên hệ xác nhận giờ nhận phòng và bãi đậu xe máy qua đêm an toàn trước khi xuất phát từ TP.HCM.",
+    "warnings": [
+      "Cuối tuần/lễ nên đặt phòng trước để giữ giá tốt"
+    ],
+    "image_url": "/api/v1/places/photos/dl-stay-018.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 3.0,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Funny%20Garden%20Villa%20-%20Coffee&query_place_id=ChIJB9cjoaUTcTERekwsMxOJHMk",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": null,
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-FD-052",
+    "name": "Lẩu - Nướng BBQ No1 Đà Lạt",
+    "category": "FOOD",
+    "area": "DALAT_CENTER",
+    "address": "32 Xô Viết Nghệ Tĩnh, Lang Biang - Đà Lạt, Lâm Đồng",
+    "lat": 11.960864,
+    "lng": 108.43436,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.1,
+    "price_min_vnd": 120000,
+    "price_max_vnd": 260000,
+    "interests": [
+      "food"
+    ],
+    "best_time_of_day": [
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 50,
+    "opening_hours": {
+      "open": "14:00",
+      "close": "23:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.1★ trên Google Maps từ 774 lượt khách (Nhà hàng món nướng).",
+      "Phù hợp ăn tối trời lạnh Đà Lạt với món nướng/lẩu nóng hổi."
+    ],
+    "solo_tips": "Quán thường đông vào giờ cao điểm cuối tuần; nên ghé sớm hơn 20–30 phút và đậu xe máy gọn theo hướng dẫn.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-fd-052.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.1,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=L%E1%BA%A9u%20-%20N%C6%B0%E1%BB%9Bng%20BBQ%20No1%20%C4%90%C3%A0%20L%E1%BA%A1t&query_place_id=ChIJaetWRy4TcTERnUlu6jmmwVM",
+    "website_url": "",
+    "fanpage_url": "https://www.facebook.com/bbqno1dalat/",
+    "phone": "+84 941 669 996",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-FD-053",
+    "name": "Gà nướng Tửu Lầu Đà Lạt",
+    "category": "FOOD",
+    "area": "DALAT_CENTER",
+    "address": "108 Đường Phù Đổng Thiên Vương, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.961865,
+    "lng": 108.443041,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.3,
+    "price_min_vnd": 120000,
+    "price_max_vnd": 260000,
+    "interests": [
+      "food"
+    ],
+    "best_time_of_day": [
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 50,
+    "opening_hours": {
+      "open": "09:00",
+      "close": "21:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.3★ trên Google Maps từ 439 lượt khách (Nhà hàng).",
+      "Phù hợp ăn tối trời lạnh Đà Lạt với món nướng/lẩu nóng hổi."
+    ],
+    "solo_tips": "Quán thường đông vào giờ cao điểm cuối tuần; nên ghé sớm hơn 20–30 phút và đậu xe máy gọn theo hướng dẫn.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-fd-053.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.2,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=G%C3%A0%20n%C6%B0%E1%BB%9Bng%20T%E1%BB%ADu%20L%E1%BA%A7u%20%C4%90%C3%A0%20L%E1%BA%A1t&query_place_id=ChIJQ0WEBkUTcTERfTjBnfRathY",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 342 924 979",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-FD-054",
+    "name": "Cơm gà Sâu Bơ",
+    "category": "FOOD",
+    "area": "DALAT_CENTER",
+    "address": "10B Đường Vạn Kiếp, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.963007,
+    "lng": 108.436494,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.7,
+    "price_min_vnd": 45000,
+    "price_max_vnd": 90000,
+    "interests": [
+      "food"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "LUNCH",
+      "AFTERNOON"
+    ],
+    "visit_duration_minutes": 50,
+    "opening_hours": {
+      "open": "10:00",
+      "close": "19:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.7★ trên Google Maps từ 176 lượt khách (Nhà hàng thịt gà).",
+      "Cơm Việt nóng hổi, phù hợp ăn trưa hoặc ăn tối nạp sức sau chặng xe máy."
+    ],
+    "solo_tips": "Quán thường đông vào giờ cao điểm cuối tuần; nên ghé sớm hơn 20–30 phút và đậu xe máy gọn theo hướng dẫn.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-fd-054.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.3,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=C%C6%A1m%20g%C3%A0%20S%C3%A2u%20B%C6%A1&query_place_id=ChIJ5-rVCSUTcTERTBUEcS40SaY",
+    "website_url": "",
+    "fanpage_url": "https://www.facebook.com/share/188SC5h7YC/?mibextid=wwXIfr",
+    "phone": "+84 935 001 008",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-FD-055",
+    "name": "Hana's Mushroom Restaurant · Lẩu Nấm & Buffet Rau",
+    "category": "FOOD",
+    "area": "DALAT_CENTER",
+    "address": "30 Đường Nguyên Tử Lực, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.95779,
+    "lng": 108.451586,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.7,
+    "price_min_vnd": 120000,
+    "price_max_vnd": 260000,
+    "interests": [
+      "food",
+      "culture"
+    ],
+    "best_time_of_day": [
+      "AFTERNOON",
+      "EVENING"
+    ],
+    "visit_duration_minutes": 50,
+    "opening_hours": {
+      "open": "10:00",
+      "close": "22:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.7★ trên Google Maps từ 418 lượt khách (Nhà hàng gia đình).",
+      "Phù hợp ăn tối trời lạnh Đà Lạt với món nướng/lẩu nóng hổi."
+    ],
+    "solo_tips": "Quán thường đông vào giờ cao điểm cuối tuần; nên ghé sớm hơn 20–30 phút và đậu xe máy gọn theo hướng dẫn.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-fd-055.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.3,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Hana's%20Mushroom%20Restaurant-L%E1%BA%A9u%20n%E1%BA%A5m%2C%20buffet%20rau%2CBBQ%26%20Coffee&query_place_id=ChIJhwfKBnkTcTERNuaadwSq8EA",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 907 110 711",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-STAY-019",
+    "name": "Nhà Má Tân - Homestay Đà Lạt",
+    "category": "STAY",
+    "area": "DALAT_CENTER",
+    "address": "53 Trần Khánh Dư, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.958346,
+    "lng": 108.441039,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.9,
+    "price_min_vnd": 400000,
+    "price_max_vnd": 800000,
+    "interests": [
+      "stay"
+    ],
+    "best_time_of_day": [
+      "EVENING",
+      "MORNING"
+    ],
+    "visit_duration_minutes": null,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.9★ trên Google Maps từ 327 lượt khách (Khách sạn).",
+      "Điểm lưu trú được khách đánh giá cao về không gian ấm cúng và sự thân thiện."
+    ],
+    "solo_tips": "Nên liên hệ xác nhận giờ nhận phòng và bãi đậu xe máy qua đêm an toàn trước khi xuất phát từ TP.HCM.",
+    "warnings": [
+      "Cuối tuần/lễ nên đặt phòng trước để giữ giá tốt"
+    ],
+    "image_url": "/api/v1/places/photos/dl-stay-019.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 1.8,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Nh%C3%A0%20M%C3%A1%20T%C3%A2n%20-%20Homestay%20%C4%90%C3%A0%20L%E1%BA%A1t&query_place_id=ChIJ2XLOhRATcTERWpqLBivDgq0",
+    "website_url": "http://nhamatan.com/",
+    "fanpage_url": "",
+    "phone": "+84 353 876 898",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-STAY-020",
+    "name": "Làng Bungalow - Homestay Sân Vườn Đà Lạt",
+    "category": "STAY",
+    "area": "DALAT_CENTER",
+    "address": "106 Tô Hiệu, Lang Biang - Đà Lạt, Lâm Đồng",
+    "lat": 11.972151,
+    "lng": 108.433029,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.9,
+    "price_min_vnd": 280000,
+    "price_max_vnd": 380000,
+    "interests": [
+      "stay",
+      "nature"
+    ],
+    "best_time_of_day": [
+      "EVENING",
+      "MORNING"
+    ],
+    "visit_duration_minutes": null,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.9★ trên Google Maps từ 24 lượt khách (Lưu trú nhà dân).",
+      "Điểm lưu trú được khách đánh giá cao về không gian ấm cúng và sự thân thiện."
+    ],
+    "solo_tips": "Nên liên hệ xác nhận giờ nhận phòng và bãi đậu xe máy qua đêm an toàn trước khi xuất phát từ TP.HCM.",
+    "warnings": [
+      "Cuối tuần/lễ nên đặt phòng trước để giữ giá tốt"
+    ],
+    "image_url": "/api/v1/places/photos/dl-stay-020.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 3.3,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=L%C3%A0ng%20Bungalow%20-%20Homestay%20S%C3%A2n%20V%C6%B0%E1%BB%9Dn%20%C4%90%C3%A0%20L%E1%BA%A1t&query_place_id=ChIJl1DvRKFtcTERYiqSRa6OEgs",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 977 884 144",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-STAY-021",
+    "name": "Cá Homestay Đà Lạt",
+    "category": "STAY",
+    "area": "DALAT_CENTER",
+    "address": "48c Nguyễn Hữu Cảnh, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.969044,
+    "lng": 108.439514,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.4,
+    "price_min_vnd": 400000,
+    "price_max_vnd": 800000,
+    "interests": [
+      "stay"
+    ],
+    "best_time_of_day": [
+      "EVENING",
+      "MORNING"
+    ],
+    "visit_duration_minutes": null,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.4★ trên Google Maps từ 127 lượt khách (Lưu trú nhà dân).",
+      "Điểm lưu trú được khách đánh giá cao về không gian ấm cúng và sự thân thiện."
+    ],
+    "solo_tips": "Nên liên hệ xác nhận giờ nhận phòng và bãi đậu xe máy qua đêm an toàn trước khi xuất phát từ TP.HCM.",
+    "warnings": [
+      "Cuối tuần/lễ nên đặt phòng trước để giữ giá tốt"
+    ],
+    "image_url": "/api/v1/places/photos/dl-stay-021.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 3.0,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=C%C3%A1%20Homestay%20%C4%90%C3%A0%20L%E1%BA%A1t&query_place_id=ChIJlxyLc2MTcTERWxLJc8jhFEY",
+    "website_url": "",
+    "fanpage_url": "https://www.facebook.com/cathehomestay",
+    "phone": "+84 922 558 851",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-STAY-022",
+    "name": "Homestay Nhà Của Ba Đà Lạt",
+    "category": "STAY",
+    "area": "DALAT_CENTER",
+    "address": "244/4 Đường Phù Đổng Thiên Vương, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.97015,
+    "lng": 108.442865,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 5.0,
+    "price_min_vnd": 400000,
+    "price_max_vnd": 800000,
+    "interests": [
+      "stay"
+    ],
+    "best_time_of_day": [
+      "EVENING",
+      "MORNING"
+    ],
+    "visit_duration_minutes": null,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 5.0★ trên Google Maps từ 156 lượt khách (Khách sạn).",
+      "Điểm lưu trú được khách đánh giá cao về không gian ấm cúng và sự thân thiện."
+    ],
+    "solo_tips": "Nên liên hệ xác nhận giờ nhận phòng và bãi đậu xe máy qua đêm an toàn trước khi xuất phát từ TP.HCM.",
+    "warnings": [
+      "Cuối tuần/lễ nên đặt phòng trước để giữ giá tốt"
+    ],
+    "image_url": "/api/v1/places/photos/dl-stay-022.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 3.1,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Homestay%20Nh%C3%A0%20C%E1%BB%A7a%20Ba%20%C4%90%C3%A0%20L%E1%BA%A1t&query_place_id=ChIJP9A2qoATcTERPut4CFrDHjM",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 898 483 138",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-STAY-023",
+    "name": "Thơm House Co-living Dalat",
+    "category": "STAY",
+    "area": "DALAT_CENTER",
+    "address": "97 Trần Khánh Dư, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.962473,
+    "lng": 108.442023,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.9,
+    "price_min_vnd": 950000,
+    "price_max_vnd": 1280000,
+    "interests": [
+      "stay"
+    ],
+    "best_time_of_day": [
+      "EVENING",
+      "MORNING"
+    ],
+    "visit_duration_minutes": null,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.9★ trên Google Maps từ 125 lượt khách (Khách sạn).",
+      "Điểm lưu trú được khách đánh giá cao về không gian ấm cúng và sự thân thiện."
+    ],
+    "solo_tips": "Nên liên hệ xác nhận giờ nhận phòng và bãi đậu xe máy qua đêm an toàn trước khi xuất phát từ TP.HCM.",
+    "warnings": [
+      "Cuối tuần/lễ nên đặt phòng trước để giữ giá tốt"
+    ],
+    "image_url": "/api/v1/places/photos/dl-stay-023.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.3,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Th%C6%A1m%20House%20Co-living%20Dalat&query_place_id=ChIJQbBZJO8TcTERyWjkM5Jk__0",
+    "website_url": "",
+    "fanpage_url": "https://www.facebook.com/Thomhousedalat",
+    "phone": "+84 961 207 249",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-STAY-024",
+    "name": "Homestay Đà Lạt - The November Stay",
+    "category": "STAY",
+    "area": "DALAT_CENTER",
+    "address": "31 Xô Viết Nghệ Tĩnh, Lang Biang - Đà Lạt, Lâm Đồng",
+    "lat": 11.965737,
+    "lng": 108.433313,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.9,
+    "price_min_vnd": 680000,
+    "price_max_vnd": 920000,
+    "interests": [
+      "stay"
+    ],
+    "best_time_of_day": [
+      "EVENING",
+      "MORNING"
+    ],
+    "visit_duration_minutes": null,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.9★ trên Google Maps từ 199 lượt khách (Khách sạn).",
+      "Điểm lưu trú được khách đánh giá cao về không gian ấm cúng và sự thân thiện."
+    ],
+    "solo_tips": "Nên liên hệ xác nhận giờ nhận phòng và bãi đậu xe máy qua đêm an toàn trước khi xuất phát từ TP.HCM.",
+    "warnings": [
+      "Cuối tuần/lễ nên đặt phòng trước để giữ giá tốt"
+    ],
+    "image_url": "/api/v1/places/photos/dl-stay-024.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.6,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Homestay%20%C4%90%C3%A0%20L%E1%BA%A1t%20-%20The%20November%20Stay&query_place_id=ChIJcerjI2MTcTERYd__n5bg1po",
+    "website_url": "https://www.booking.com/hotel/vn/homestay-da-lat-the-november-stay.vi.html?label=gen173nr-1BCAso9AFCIWhvbWVzdGF5LWRhLWxhdC10aGUtbm92ZW1iZXItc3RheUgzWARo9AGIAQGYASq4ARjIAQzYAQHoAQGIAgGoAgS4Aov3pMIGwAIB0gIkODQxNzEwODAtODE1Ny00NDUxLWJlNTMtNmI3YTIwZTQwOTBi2AIF4AIB&sid=25227c1cefd4e0b72aef2e5ffd0e4cf5&dist=0&keep_landing=1&sb_price_type=total&type=total&",
+    "fanpage_url": "",
+    "phone": "+84 396 329 147",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-STAY-025",
+    "name": "Hà An Homestay Đà Lạt",
+    "category": "STAY",
+    "area": "DALAT_CENTER",
+    "address": "204C Phan Đình Phùng, Xuân Hương - Đà Lạt, Lâm Đồng",
+    "lat": 11.948909,
+    "lng": 108.435901,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.7,
+    "price_min_vnd": 400000,
+    "price_max_vnd": 800000,
+    "interests": [
+      "stay"
+    ],
+    "best_time_of_day": [
+      "EVENING",
+      "MORNING"
+    ],
+    "visit_duration_minutes": null,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.7★ trên Google Maps từ 56 lượt khách (Khách sạn).",
+      "Điểm lưu trú được khách đánh giá cao về không gian ấm cúng và sự thân thiện."
+    ],
+    "solo_tips": "Nên liên hệ xác nhận giờ nhận phòng và bãi đậu xe máy qua đêm an toàn trước khi xuất phát từ TP.HCM.",
+    "warnings": [
+      "Cuối tuần/lễ nên đặt phòng trước để giữ giá tốt"
+    ],
+    "image_url": "/api/v1/places/photos/dl-stay-025.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 0.7,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=H%C3%A0%20An%20Homestay%20%C4%90%C3%A0%20L%E1%BA%A1t&query_place_id=ChIJ9RjNOwATcTERg6XdMQe0jhA",
+    "website_url": "",
+    "fanpage_url": "https://www.facebook.com/haanhomestay",
+    "phone": "+84 914 981 193",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-STAY-026",
+    "name": "Rustic Home Đà Lạt",
+    "category": "STAY",
+    "area": "DALAT_CENTER",
+    "address": "61 Nguyễn Hữu Cảnh, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.967329,
+    "lng": 108.441723,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.7,
+    "price_min_vnd": 400000,
+    "price_max_vnd": 800000,
+    "interests": [
+      "stay"
+    ],
+    "best_time_of_day": [
+      "EVENING",
+      "MORNING"
+    ],
+    "visit_duration_minutes": null,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.7★ trên Google Maps từ 68 lượt khách (Lưu trú nhà dân).",
+      "Điểm lưu trú được khách đánh giá cao về không gian ấm cúng và sự thân thiện."
+    ],
+    "solo_tips": "Nên liên hệ xác nhận giờ nhận phòng và bãi đậu xe máy qua đêm an toàn trước khi xuất phát từ TP.HCM.",
+    "warnings": [
+      "Cuối tuần/lễ nên đặt phòng trước để giữ giá tốt"
+    ],
+    "image_url": "/api/v1/places/photos/dl-stay-026.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.8,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Rustic%20Home%20%C4%90%C3%A0%20L%E1%BA%A1t&query_place_id=ChIJB_02IQ0TcTERZvjUAQqCmzg",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 903 919 461",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-STAY-027",
+    "name": "Santorini Dalat Homestay",
+    "category": "STAY",
+    "area": "DALAT_CENTER",
+    "address": "32 Đường Trần Quang Khải, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.966979,
+    "lng": 108.445183,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.3,
+    "price_min_vnd": 400000,
+    "price_max_vnd": 800000,
+    "interests": [
+      "stay"
+    ],
+    "best_time_of_day": [
+      "EVENING",
+      "MORNING"
+    ],
+    "visit_duration_minutes": null,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.3★ trên Google Maps từ 190 lượt khách (Khách sạn).",
+      "Điểm lưu trú được khách đánh giá cao về không gian ấm cúng và sự thân thiện."
+    ],
+    "solo_tips": "Nên liên hệ xác nhận giờ nhận phòng và bãi đậu xe máy qua đêm an toàn trước khi xuất phát từ TP.HCM.",
+    "warnings": [
+      "Cuối tuần/lễ nên đặt phòng trước để giữ giá tốt"
+    ],
+    "image_url": "/api/v1/places/photos/dl-stay-027.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.9,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Santorini%20Dalat%20Homestay&query_place_id=ChIJZ9QOGiwTcTERRWm0E6ueUxs",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 902 219 120",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-STAY-028",
+    "name": "dễ chịu Đà Lạt Homestay",
+    "category": "STAY",
+    "area": "DALAT_CENTER",
+    "address": "Hẻm 10 Nguyễn Hữu Cảnh, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.9657,
+    "lng": 108.441749,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.7,
+    "price_min_vnd": 400000,
+    "price_max_vnd": 800000,
+    "interests": [
+      "stay"
+    ],
+    "best_time_of_day": [
+      "EVENING",
+      "MORNING"
+    ],
+    "visit_duration_minutes": null,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.7★ trên Google Maps từ 106 lượt khách (Giường & bữa sáng).",
+      "Điểm lưu trú được khách đánh giá cao về không gian ấm cúng và sự thân thiện."
+    ],
+    "solo_tips": "Nên liên hệ xác nhận giờ nhận phòng và bãi đậu xe máy qua đêm an toàn trước khi xuất phát từ TP.HCM.",
+    "warnings": [
+      "Cuối tuần/lễ nên đặt phòng trước để giữ giá tốt"
+    ],
+    "image_url": "/api/v1/places/photos/dl-stay-028.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.6,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=d%E1%BB%85%20ch%E1%BB%8Bu%20%C4%90%C3%A0%20L%E1%BA%A1t%20Homestay&query_place_id=ChIJu1hfj0UTcTERKtmhFiCidc4",
+    "website_url": "https://instagram.com/dechiu.dalat?igshid=NzZlODBkYWE4Ng==",
+    "fanpage_url": "",
+    "phone": "+84 943 707 172",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-STAY-029",
+    "name": "Nha cua Tre TreHouse",
+    "category": "STAY",
+    "area": "DALAT_CENTER",
+    "address": "419A Đường Võ Trường Toản, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.960401,
+    "lng": 108.450956,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.4,
+    "price_min_vnd": 400000,
+    "price_max_vnd": 800000,
+    "interests": [
+      "stay"
+    ],
+    "best_time_of_day": [
+      "EVENING",
+      "MORNING"
+    ],
+    "visit_duration_minutes": null,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.4★ trên Google Maps từ 133 lượt khách (Khách sạn).",
+      "Điểm lưu trú được khách đánh giá cao về không gian ấm cúng và sự thân thiện."
+    ],
+    "solo_tips": "Nên liên hệ xác nhận giờ nhận phòng và bãi đậu xe máy qua đêm an toàn trước khi xuất phát từ TP.HCM.",
+    "warnings": [
+      "Cuối tuần/lễ nên đặt phòng trước để giữ giá tốt"
+    ],
+    "image_url": "/api/v1/places/photos/dl-stay-029.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.5,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Nha%20cua%20Tre%20TreHouse&query_place_id=ChIJYcbto8IScTERAYWK4wtslvE",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 833 305 570",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-STAY-030",
+    "name": "Môn Bạc Homestay",
+    "category": "STAY",
+    "area": "DALAT_CENTER",
+    "address": "Đ. Trần Anh Tông/Lô A2 Đường Nguyên Tử Lực, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.965337,
+    "lng": 108.454248,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.9,
+    "price_min_vnd": 400000,
+    "price_max_vnd": 800000,
+    "interests": [
+      "stay"
+    ],
+    "best_time_of_day": [
+      "EVENING",
+      "MORNING"
+    ],
+    "visit_duration_minutes": null,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.9★ trên Google Maps từ 180 lượt khách (Khách sạn).",
+      "Điểm lưu trú được khách đánh giá cao về không gian ấm cúng và sự thân thiện."
+    ],
+    "solo_tips": "Nên liên hệ xác nhận giờ nhận phòng và bãi đậu xe máy qua đêm an toàn trước khi xuất phát từ TP.HCM.",
+    "warnings": [
+      "Cuối tuần/lễ nên đặt phòng trước để giữ giá tốt"
+    ],
+    "image_url": "/api/v1/places/photos/dl-stay-030.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 3.1,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=M%C3%B4n%20B%E1%BA%A1c%20Homestay&query_place_id=ChIJ9b5vsN8TcTERLpXcxZUEOP0",
+    "website_url": "",
+    "fanpage_url": "https://www.facebook.com/homestaymonbac",
+    "phone": "+84 944 996 799",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-STAY-031",
+    "name": "The Burrow Dalat",
+    "category": "STAY",
+    "area": "DALAT_CENTER",
+    "address": "24B Đường Vạn Kiếp, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.964625,
+    "lng": 108.436722,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.9,
+    "price_min_vnd": 830000,
+    "price_max_vnd": 1120000,
+    "interests": [
+      "stay"
+    ],
+    "best_time_of_day": [
+      "EVENING",
+      "MORNING"
+    ],
+    "visit_duration_minutes": null,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.9★ trên Google Maps từ 196 lượt khách (Lưu trú nhà dân).",
+      "Điểm lưu trú được khách đánh giá cao về không gian ấm cúng và sự thân thiện."
+    ],
+    "solo_tips": "Nên liên hệ xác nhận giờ nhận phòng và bãi đậu xe máy qua đêm an toàn trước khi xuất phát từ TP.HCM.",
+    "warnings": [
+      "Cuối tuần/lễ nên đặt phòng trước để giữ giá tốt"
+    ],
+    "image_url": "/api/v1/places/photos/dl-stay-031.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.5,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=The%20Burrow%20Dalat&query_place_id=ChIJgfcRY14TcTERuGFME4CsaUg",
+    "website_url": "",
+    "fanpage_url": "https://www.facebook.com/theburrowdalat",
+    "phone": "+84 912 018 846",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-STAY-032",
+    "name": "Let’stay",
+    "category": "STAY",
+    "area": "DALAT_CENTER",
+    "address": "39/5/5 Vạn Hạnh, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.962616,
+    "lng": 108.446409,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.2,
+    "price_min_vnd": 400000,
+    "price_max_vnd": 800000,
+    "interests": [
+      "stay"
+    ],
+    "best_time_of_day": [
+      "EVENING",
+      "MORNING"
+    ],
+    "visit_duration_minutes": null,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.2★ trên Google Maps từ 61 lượt khách (Lưu trú nhà dân).",
+      "Điểm lưu trú được khách đánh giá cao về không gian ấm cúng và sự thân thiện."
+    ],
+    "solo_tips": "Nên liên hệ xác nhận giờ nhận phòng và bãi đậu xe máy qua đêm an toàn trước khi xuất phát từ TP.HCM.",
+    "warnings": [
+      "Cuối tuần/lễ nên đặt phòng trước để giữ giá tốt"
+    ],
+    "image_url": "/api/v1/places/photos/dl-stay-032.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.4,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Let%E2%80%99stay&query_place_id=ChIJubOs74ITcTERW1_wGs_BXUk",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 974 077 987",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-STAY-033",
+    "name": "Nắng Có Còn Vương - Homestay Đà Lạt",
+    "category": "STAY",
+    "area": "DALAT_CENTER",
+    "address": "LÔ K18, Đ. Trần Anh Tông/KQH Đường Nguyên Tử Lực, Đà Lạt, Lâm Đồng",
+    "lat": 11.966319,
+    "lng": 108.45446,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 5.0,
+    "price_min_vnd": 400000,
+    "price_max_vnd": 800000,
+    "interests": [
+      "stay",
+      "nature"
+    ],
+    "best_time_of_day": [
+      "EVENING",
+      "MORNING"
+    ],
+    "visit_duration_minutes": null,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 5.0★ trên Google Maps từ 80 lượt khách (Khách sạn).",
+      "Điểm lưu trú được khách đánh giá cao về không gian ấm cúng và sự thân thiện."
+    ],
+    "solo_tips": "Nên liên hệ xác nhận giờ nhận phòng và bãi đậu xe máy qua đêm an toàn trước khi xuất phát từ TP.HCM.",
+    "warnings": [
+      "Cuối tuần/lễ nên đặt phòng trước để giữ giá tốt"
+    ],
+    "image_url": "/api/v1/places/photos/dl-stay-033.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 3.2,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=N%E1%BA%AFng%20C%C3%B3%20C%C3%B2n%20V%C6%B0%C6%A1ng%20-%20Homestay%20%C4%90%C3%A0%20L%E1%BA%A1t&query_place_id=ChIJx8xcQi8TcTERozTwb6q6EbY",
+    "website_url": "",
+    "fanpage_url": "https://www.facebook.com/nangcoconvuonghomestay/",
+    "phone": "+84 765 867 619",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-STAY-034",
+    "name": "Mây Homestay",
+    "category": "STAY",
+    "area": "DALAT_CENTER",
+    "address": "106 Tô Hiệu, Lang Biang - Đà Lạt, Lâm Đồng",
+    "lat": 11.972151,
+    "lng": 108.433029,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.5,
+    "price_min_vnd": 400000,
+    "price_max_vnd": 800000,
+    "interests": [
+      "stay"
+    ],
+    "best_time_of_day": [
+      "EVENING",
+      "MORNING"
+    ],
+    "visit_duration_minutes": null,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.5★ trên Google Maps từ 91 lượt khách (Khách sạn).",
+      "Điểm lưu trú được khách đánh giá cao về không gian ấm cúng và sự thân thiện."
+    ],
+    "solo_tips": "Nên liên hệ xác nhận giờ nhận phòng và bãi đậu xe máy qua đêm an toàn trước khi xuất phát từ TP.HCM.",
+    "warnings": [
+      "Cuối tuần/lễ nên đặt phòng trước để giữ giá tốt"
+    ],
+    "image_url": "/api/v1/places/photos/dl-stay-034.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 3.3,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=M%C3%A2y%20Homestay&query_place_id=ChIJg63c5LUScTERM6cMf9U0piM",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 914 902 324",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-STAY-035",
+    "name": "Lăng Xăng Homestay Đà Lạt",
+    "category": "STAY",
+    "area": "DALAT_CENTER",
+    "address": "05 An Phú, Đà Lạt, Lâm Đồng",
+    "lat": 11.964124,
+    "lng": 108.423635,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 5.0,
+    "price_min_vnd": 400000,
+    "price_max_vnd": 800000,
+    "interests": [
+      "stay"
+    ],
+    "best_time_of_day": [
+      "EVENING",
+      "MORNING"
+    ],
+    "visit_duration_minutes": null,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 5.0★ trên Google Maps từ 22 lượt khách (Lưu trú nhà dân).",
+      "Điểm lưu trú được khách đánh giá cao về không gian ấm cúng và sự thân thiện."
+    ],
+    "solo_tips": "Nên liên hệ xác nhận giờ nhận phòng và bãi đậu xe máy qua đêm an toàn trước khi xuất phát từ TP.HCM.",
+    "warnings": [
+      "Cuối tuần/lễ nên đặt phòng trước để giữ giá tốt"
+    ],
+    "image_url": "/api/v1/places/photos/dl-stay-035.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.8,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=L%C4%83ng%20X%C4%83ng%20Homestay%20%C4%90%C3%A0%20L%E1%BA%A1t&query_place_id=ChIJc2qkXyltcTERLt9mBWgvMw8",
+    "website_url": "",
+    "fanpage_url": "https://www.facebook.com/share/1CmGkqkcbZ/?mibextid=wwXIfr",
+    "phone": "+84 833 952 698",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-STAY-036",
+    "name": "Trà Duyên Đà Lạt Homestay",
+    "category": "STAY",
+    "area": "DALAT_CENTER",
+    "address": "70/35 Đường Cao Thắng, khu An, Lang Biang - Đà Lạt, Lâm Đồng",
+    "lat": 11.964377,
+    "lng": 108.423091,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 5.0,
+    "price_min_vnd": 400000,
+    "price_max_vnd": 800000,
+    "interests": [
+      "stay"
+    ],
+    "best_time_of_day": [
+      "EVENING",
+      "MORNING"
+    ],
+    "visit_duration_minutes": null,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 5.0★ trên Google Maps từ 64 lượt khách (Khách sạn).",
+      "Điểm lưu trú được khách đánh giá cao về không gian ấm cúng và sự thân thiện."
+    ],
+    "solo_tips": "Nên liên hệ xác nhận giờ nhận phòng và bãi đậu xe máy qua đêm an toàn trước khi xuất phát từ TP.HCM.",
+    "warnings": [
+      "Cuối tuần/lễ nên đặt phòng trước để giữ giá tốt"
+    ],
+    "image_url": "/api/v1/places/photos/dl-stay-036.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.9,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Tr%C3%A0%20Duy%C3%AAn%20%C4%90%C3%A0%20L%E1%BA%A1t%20Homestay&query_place_id=ChIJ327BEPxtcTERcbUVt9IXeFc",
+    "website_url": "https://traduyen.com/",
+    "fanpage_url": "",
+    "phone": "+84 939 669 209",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-STAY-037",
+    "name": "Con Bé Này Homestay Villa Đà Lạt",
+    "category": "STAY",
+    "area": "DALAT_CENTER",
+    "address": "121, 26 Đ. Cổ Loa, Xuân Hương - Đà Lạt, Lâm Đồng",
+    "lat": 11.95528,
+    "lng": 108.434144,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.6,
+    "price_min_vnd": 850000,
+    "price_max_vnd": 1600000,
+    "interests": [
+      "stay"
+    ],
+    "best_time_of_day": [
+      "EVENING",
+      "MORNING"
+    ],
+    "visit_duration_minutes": null,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.6★ trên Google Maps từ 35 lượt khách (Lưu trú nhà dân).",
+      "Điểm lưu trú được khách đánh giá cao về không gian ấm cúng và sự thân thiện."
+    ],
+    "solo_tips": "Nên liên hệ xác nhận giờ nhận phòng và bãi đậu xe máy qua đêm an toàn trước khi xuất phát từ TP.HCM.",
+    "warnings": [
+      "Cuối tuần/lễ nên đặt phòng trước để giữ giá tốt"
+    ],
+    "image_url": "/api/v1/places/photos/dl-stay-037.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 1.5,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Con%20B%C3%A9%20N%C3%A0y%20Homestay%20Villa%20%C4%90%C3%A0%20L%E1%BA%A1t&query_place_id=ChIJQfhuhS4TcTERAEV-PtK6XK0",
+    "website_url": "",
+    "fanpage_url": "https://www.facebook.com/conbenayvilla",
+    "phone": "+84 845 254 263",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-STAY-038",
+    "name": "TP House - Homestay Đà Lạt",
+    "category": "STAY",
+    "area": "DALAT_CENTER",
+    "address": "P7, 21 Tô Vĩnh Diện, Lang Biang - Đà Lạt, Lâm Đồng",
+    "lat": 11.959515,
+    "lng": 108.424178,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.6,
+    "price_min_vnd": 400000,
+    "price_max_vnd": 800000,
+    "interests": [
+      "stay",
+      "nature"
+    ],
+    "best_time_of_day": [
+      "EVENING",
+      "MORNING"
+    ],
+    "visit_duration_minutes": null,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.6★ trên Google Maps từ 110 lượt khách (Căn hộ nghỉ dưỡng cho thuê).",
+      "Điểm lưu trú được khách đánh giá cao về không gian ấm cúng và sự thân thiện."
+    ],
+    "solo_tips": "Nên liên hệ xác nhận giờ nhận phòng và bãi đậu xe máy qua đêm an toàn trước khi xuất phát từ TP.HCM.",
+    "warnings": [
+      "Cuối tuần/lễ nên đặt phòng trước để giữ giá tốt"
+    ],
+    "image_url": "/api/v1/places/photos/dl-stay-038.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.4,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=TP%20House%20-%20Homestay%20%C4%90%C3%A0%20L%E1%BA%A1t&query_place_id=ChIJKXkrnpVtcTERTKgrLkcQFA8",
+    "website_url": "",
+    "fanpage_url": "https://www.facebook.com/TPHousehomestaydalat",
+    "phone": "+84 912 086 838",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-STAY-039",
+    "name": "Ami Homestay Đà lạt",
+    "category": "STAY",
+    "area": "DALAT_CENTER",
+    "address": "30a Đường Thánh Mẫu, Lang Biang - Đà Lạt, Lâm Đồng",
+    "lat": 11.971959,
+    "lng": 108.430894,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.5,
+    "price_min_vnd": 400000,
+    "price_max_vnd": 800000,
+    "interests": [
+      "stay"
+    ],
+    "best_time_of_day": [
+      "EVENING",
+      "MORNING"
+    ],
+    "visit_duration_minutes": null,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.5★ trên Google Maps từ 62 lượt khách (Khách sạn).",
+      "Điểm lưu trú được khách đánh giá cao về không gian ấm cúng và sự thân thiện."
+    ],
+    "solo_tips": "Nên liên hệ xác nhận giờ nhận phòng và bãi đậu xe máy qua đêm an toàn trước khi xuất phát từ TP.HCM.",
+    "warnings": [
+      "Cuối tuần/lễ nên đặt phòng trước để giữ giá tốt"
+    ],
+    "image_url": "/api/v1/places/photos/dl-stay-039.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 3.4,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Ami%20Homestay%20%C4%90%C3%A0%20l%E1%BA%A1t&query_place_id=ChIJ6Ynvg7UScTERF_uVBRDrIxE",
+    "website_url": "",
+    "fanpage_url": "https://m.facebook.com/Ami-homestay-%C4%91%C3%A0-l%E1%BA%A1t-1628673173907544/",
+    "phone": "+84 366 570 446",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-STAY-040",
+    "name": "Alee DaLat Homestay",
+    "category": "STAY",
+    "area": "DALAT_CENTER",
+    "address": "84 Đường Nguyễn An Ninh, Cam Ly - Đà Lạt, Lâm Đồng",
+    "lat": 11.95131,
+    "lng": 108.426881,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.9,
+    "price_min_vnd": 400000,
+    "price_max_vnd": 800000,
+    "interests": [
+      "stay"
+    ],
+    "best_time_of_day": [
+      "EVENING",
+      "MORNING"
+    ],
+    "visit_duration_minutes": null,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.9★ trên Google Maps từ 56 lượt khách (Lưu trú nhà dân).",
+      "Điểm lưu trú được khách đánh giá cao về không gian ấm cúng và sự thân thiện."
+    ],
+    "solo_tips": "Nên liên hệ xác nhận giờ nhận phòng và bãi đậu xe máy qua đêm an toàn trước khi xuất phát từ TP.HCM.",
+    "warnings": [
+      "Cuối tuần/lễ nên đặt phòng trước để giữ giá tốt"
+    ],
+    "image_url": "/api/v1/places/photos/dl-stay-040.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 1.5,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Alee%20DaLat%20Homestay&query_place_id=ChIJQyd6x8NtcTERIW_OSKiE99M",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 965 422 826",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-SG-028",
+    "name": "Đồi Mộng Mơ Đà Lạt",
+    "category": "SIGHTSEEING",
+    "area": "DALAT_NORTH",
+    "address": "Số 5 Đường Mai Anh Đào, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.977873,
+    "lng": 108.445152,
+    "environment": "OUTDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.3,
+    "price_min_vnd": 80000,
+    "price_max_vnd": 150000,
+    "interests": [
+      "nature"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON"
+    ],
+    "visit_duration_minutes": 90,
+    "opening_hours": {
+      "open": "07:30",
+      "close": "17:30"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.3★ trên Google Maps từ 3,125 lượt khách (Điểm thu hút khách du lịch).",
+      "Cảnh quan thiên nhiên/vườn hoa đặc trưng Đà Lạt, đẹp nhất vào buổi sáng nắng nhẹ."
+    ],
+    "solo_tips": "Nên đi vào buổi sáng hoặc đầu chiều để ánh sáng đẹp, tránh sương mù và trời mưa rào cuối chiều.",
+    "warnings": [
+      "Điểm rất nổi tiếng, dễ đông vào khung giờ cao điểm cuối tuần"
+    ],
+    "image_url": "/api/v1/places/photos/dl-sg-028.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 4.0,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=%C4%90%E1%BB%93i%20M%E1%BB%99ng%20M%C6%A1%20%C4%90%C3%A0%20L%E1%BA%A1t&query_place_id=ChIJa_Qc87wScTER41LYPsXeeyM",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 263 3821 448",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-SG-029",
+    "name": "Nông trại hoa Huyền Vũ Đà Lạt",
+    "category": "SIGHTSEEING",
+    "area": "DALAT_SUBURB",
+    "address": "XC96+6X7, Lang Biang - Đà Lạt, Lâm Đồng",
+    "lat": 11.968063,
+    "lng": 108.412437,
+    "environment": "OUTDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.9,
+    "price_min_vnd": 50000,
+    "price_max_vnd": 120000,
+    "interests": [
+      "nature"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON"
+    ],
+    "visit_duration_minutes": 90,
+    "opening_hours": {
+      "open": "09:00",
+      "close": "17:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.9★ trên Google Maps từ 274 lượt khách (Điểm thu hút khách du lịch).",
+      "Cảnh quan thiên nhiên/vườn hoa đặc trưng Đà Lạt, đẹp nhất vào buổi sáng nắng nhẹ."
+    ],
+    "solo_tips": "Nên đi vào buổi sáng hoặc đầu chiều để ánh sáng đẹp, tránh sương mù và trời mưa rào cuối chiều.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-sg-029.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 3.9,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=N%C3%B4ng%20tr%E1%BA%A1i%20hoa%20Huy%E1%BB%81n%20V%C5%A9%20%C4%90%C3%A0%20L%E1%BA%A1t&query_place_id=ChIJSSuvFJttcTERag5bzGMkhUs",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 854 868 616",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-SG-030",
+    "name": "Thung lũng hoa cẩm tú cầu",
+    "category": "SIGHTSEEING",
+    "area": "DALAT_NORTH",
+    "address": "Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.978174,
+    "lng": 108.445135,
+    "environment": "OUTDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.5,
+    "price_min_vnd": 50000,
+    "price_max_vnd": 120000,
+    "interests": [
+      "nature"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON"
+    ],
+    "visit_duration_minutes": 90,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.5★ trên Google Maps từ 450 lượt khách (Điểm thu hút khách du lịch).",
+      "Cảnh quan thiên nhiên/vườn hoa đặc trưng Đà Lạt, đẹp nhất vào buổi sáng nắng nhẹ."
+    ],
+    "solo_tips": "Nên đi vào buổi sáng hoặc đầu chiều để ánh sáng đẹp, tránh sương mù và trời mưa rào cuối chiều.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-sg-030.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 4.1,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Thung%20l%C5%A9ng%20hoa%20c%E1%BA%A9m%20t%C3%BA%20c%E1%BA%A7u&query_place_id=ChIJxToUMi8NcTERsNE9zBNc3Pg",
+    "website_url": "",
+    "fanpage_url": "https://www.facebook.com/nuongxomleo/",
+    "phone": null,
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-SG-031",
+    "name": "Thiền viện Vạn Hạnh",
+    "category": "SIGHTSEEING",
+    "area": "DALAT_CENTER",
+    "address": "142 Đường Phù Đổng Thiên Vương, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.963706,
+    "lng": 108.444144,
+    "environment": "OUTDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.6,
+    "price_min_vnd": 0,
+    "price_max_vnd": 30000,
+    "interests": [
+      "nature",
+      "culture"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON"
+    ],
+    "visit_duration_minutes": 90,
+    "opening_hours": {
+      "open": "07:00",
+      "close": "19:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.6★ trên Google Maps từ 3,375 lượt khách (Điểm thu hút khách du lịch).",
+      "Không gian tâm linh thanh tịnh, kiến trúc đẹp và miễn phí tham quan."
+    ],
+    "solo_tips": "Nên đi vào buổi sáng hoặc đầu chiều để ánh sáng đẹp, tránh sương mù và trời mưa rào cuối chiều.",
+    "warnings": [
+      "Điểm rất nổi tiếng, dễ đông vào khung giờ cao điểm cuối tuần"
+    ],
+    "image_url": "/api/v1/places/photos/dl-sg-031.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.5,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Thi%E1%BB%81n%20vi%E1%BB%87n%20V%E1%BA%A1n%20H%E1%BA%A1nh&query_place_id=ChIJH_7rytsScTER5rbDMu7mYGQ",
+    "website_url": "https://thienvienvanhanh.io.vn/",
+    "fanpage_url": "",
+    "phone": "+84 917 128 547",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-SG-032",
+    "name": "Rừng Giao Hưởng",
+    "category": "SIGHTSEEING",
+    "area": "DALAT_CENTER",
+    "address": "1/3 Lâm Sinh, Cam Ly - Đà Lạt, Lâm Đồng",
+    "lat": 11.941282,
+    "lng": 108.406401,
+    "environment": "OUTDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.5,
+    "price_min_vnd": 80000,
+    "price_max_vnd": 150000,
+    "interests": [
+      "nature"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON"
+    ],
+    "visit_duration_minutes": 90,
+    "opening_hours": {
+      "open": "08:00",
+      "close": "17:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.5★ trên Google Maps từ 819 lượt khách (Điểm thu hút khách du lịch).",
+      "Cảnh quan thiên nhiên/vườn hoa đặc trưng Đà Lạt, đẹp nhất vào buổi sáng nắng nhẹ."
+    ],
+    "solo_tips": "Nên đi vào buổi sáng hoặc đầu chiều để ánh sáng đẹp, tránh sương mù và trời mưa rào cuối chiều.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-sg-032.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 3.4,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=R%E1%BB%ABng%20Giao%20H%C6%B0%E1%BB%9Fng&query_place_id=ChIJEbceFtFtcTEREenDLhkzw_w",
+    "website_url": "https://www.runggiaohuong.com/",
+    "fanpage_url": "",
+    "phone": "+84 905 120 668",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-SG-033",
+    "name": "Khu du lịch Fresh Garden Dalat",
+    "category": "SIGHTSEEING",
+    "area": "DALAT_CENTER",
+    "address": "90B Vạn Thành, Cam Ly - Đà Lạt, Lâm Đồng",
+    "lat": 11.947693,
+    "lng": 108.409073,
+    "environment": "OUTDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.3,
+    "price_min_vnd": 80000,
+    "price_max_vnd": 150000,
+    "interests": [
+      "nature"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON"
+    ],
+    "visit_duration_minutes": 90,
+    "opening_hours": {
+      "open": "07:30",
+      "close": "17:30"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.3★ trên Google Maps từ 3,641 lượt khách (Điểm thu hút khách du lịch).",
+      "Cảnh quan thiên nhiên/vườn hoa đặc trưng Đà Lạt, đẹp nhất vào buổi sáng nắng nhẹ."
+    ],
+    "solo_tips": "Nên đi vào buổi sáng hoặc đầu chiều để ánh sáng đẹp, tránh sương mù và trời mưa rào cuối chiều.",
+    "warnings": [
+      "Điểm rất nổi tiếng, dễ đông vào khung giờ cao điểm cuối tuần"
+    ],
+    "image_url": "/api/v1/places/photos/dl-sg-033.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 3.1,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Khu%20du%20l%E1%BB%8Bch%20Fresh%20Garden%20Dalat&query_place_id=ChIJzXuSUrZtcTERMCq6MmWKNTg",
+    "website_url": "https://freshdalat.vn/",
+    "fanpage_url": "",
+    "phone": "+84 908 974 949",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-STAY-041",
+    "name": "D Home Đà Lạt 2",
+    "category": "STAY",
+    "area": "DALAT_CENTER",
+    "address": "5 Lê Thị Riêng, Lang Biang - Đà Lạt, Lâm Đồng",
+    "lat": 11.970995,
+    "lng": 108.425901,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.9,
+    "price_min_vnd": 400000,
+    "price_max_vnd": 800000,
+    "interests": [
+      "stay"
+    ],
+    "best_time_of_day": [
+      "EVENING",
+      "MORNING"
+    ],
+    "visit_duration_minutes": null,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.9★ trên Google Maps từ 40 lượt khách (Khách sạn).",
+      "Điểm lưu trú được khách đánh giá cao về không gian ấm cúng và sự thân thiện."
+    ],
+    "solo_tips": "Nên liên hệ xác nhận giờ nhận phòng và bãi đậu xe máy qua đêm an toàn trước khi xuất phát từ TP.HCM.",
+    "warnings": [
+      "Cuối tuần/lễ nên đặt phòng trước để giữ giá tốt"
+    ],
+    "image_url": "/api/v1/places/photos/dl-stay-041.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 3.4,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=D%20Home%20%C4%90%C3%A0%20L%E1%BA%A1t%202&query_place_id=ChIJv4TKbABtcTERdBEQyk9RyDw",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 889 566 139",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-STAY-042",
+    "name": "HillTop Homestay Đà Lạt",
+    "category": "STAY",
+    "area": "DALAT_CENTER",
+    "address": "1/59 Nguyễn Hữu Cảnh, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.964801,
+    "lng": 108.441376,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.1,
+    "price_min_vnd": 400000,
+    "price_max_vnd": 800000,
+    "interests": [
+      "stay"
+    ],
+    "best_time_of_day": [
+      "EVENING",
+      "MORNING"
+    ],
+    "visit_duration_minutes": null,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.1★ trên Google Maps từ 27 lượt khách (Lưu trú nhà dân).",
+      "Điểm lưu trú được khách đánh giá cao về không gian ấm cúng và sự thân thiện."
+    ],
+    "solo_tips": "Nên liên hệ xác nhận giờ nhận phòng và bãi đậu xe máy qua đêm an toàn trước khi xuất phát từ TP.HCM.",
+    "warnings": [
+      "Cuối tuần/lễ nên đặt phòng trước để giữ giá tốt"
+    ],
+    "image_url": "/api/v1/places/photos/dl-stay-042.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.5,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=HillTop%20Homestay%20%C4%90%C3%A0%20L%E1%BA%A1t&query_place_id=ChIJA7yAcgATcTERX87mTEahRYM",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 944 554 911",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-STAY-043",
+    "name": "Louis House Dalat",
+    "category": "STAY",
+    "area": "DALAT_CENTER",
+    "address": "70B/14, Đường Cao Thắng, Lang Biang - Đà Lạt, Lâm Đồng",
+    "lat": 11.960334,
+    "lng": 108.423322,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 5.0,
+    "price_min_vnd": 400000,
+    "price_max_vnd": 800000,
+    "interests": [
+      "stay"
+    ],
+    "best_time_of_day": [
+      "EVENING",
+      "MORNING"
+    ],
+    "visit_duration_minutes": null,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 5.0★ trên Google Maps từ 82 lượt khách (Khách sạn).",
+      "Điểm lưu trú được khách đánh giá cao về không gian ấm cúng và sự thân thiện."
+    ],
+    "solo_tips": "Nên liên hệ xác nhận giờ nhận phòng và bãi đậu xe máy qua đêm an toàn trước khi xuất phát từ TP.HCM.",
+    "warnings": [
+      "Cuối tuần/lễ nên đặt phòng trước để giữ giá tốt"
+    ],
+    "image_url": "/api/v1/places/photos/dl-stay-043.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.5,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Louis%20House%20Dalat&query_place_id=ChIJ1RkkdZZtcTERwervvlHCVPM",
+    "website_url": "",
+    "fanpage_url": "https://m.facebook.com/louishousedalat",
+    "phone": "+84 947 931 589",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-STAY-044",
+    "name": "Nhà Cảo Nè - Homestay",
+    "category": "STAY",
+    "area": "DALAT_CENTER",
+    "address": "86 Đông Tĩnh, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.961163,
+    "lng": 108.437165,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.8,
+    "price_min_vnd": 400000,
+    "price_max_vnd": 800000,
+    "interests": [
+      "stay",
+      "nature"
+    ],
+    "best_time_of_day": [
+      "EVENING",
+      "MORNING"
+    ],
+    "visit_duration_minutes": null,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.8★ trên Google Maps từ 218 lượt khách (Căn hộ nghỉ dưỡng cho thuê).",
+      "Điểm lưu trú được khách đánh giá cao về không gian ấm cúng và sự thân thiện."
+    ],
+    "solo_tips": "Nên liên hệ xác nhận giờ nhận phòng và bãi đậu xe máy qua đêm an toàn trước khi xuất phát từ TP.HCM.",
+    "warnings": [
+      "Cuối tuần/lễ nên đặt phòng trước để giữ giá tốt"
+    ],
+    "image_url": "/api/v1/places/photos/dl-stay-044.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.1,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Nh%C3%A0%20C%E1%BA%A3o%20N%C3%A8%20-%20Homestay&query_place_id=ChIJISkj7fYTcTER5aVwv6OT13E",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": null,
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-STAY-045",
+    "name": "Tân Ðạt Homestay Đà Lạt",
+    "category": "STAY",
+    "area": "DALAT_CENTER",
+    "address": "XC5V+Q93, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.959396,
+    "lng": 108.443424,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.2,
+    "price_min_vnd": 400000,
+    "price_max_vnd": 800000,
+    "interests": [
+      "stay"
+    ],
+    "best_time_of_day": [
+      "EVENING",
+      "MORNING"
+    ],
+    "visit_duration_minutes": null,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.2★ trên Google Maps từ 97 lượt khách (Lưu trú nhà dân).",
+      "Điểm lưu trú được khách đánh giá cao về không gian ấm cúng và sự thân thiện."
+    ],
+    "solo_tips": "Nên liên hệ xác nhận giờ nhận phòng và bãi đậu xe máy qua đêm an toàn trước khi xuất phát từ TP.HCM.",
+    "warnings": [
+      "Cuối tuần/lễ nên đặt phòng trước để giữ giá tốt"
+    ],
+    "image_url": "/api/v1/places/photos/dl-stay-045.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.0,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=T%C3%A2n%20%C3%90%E1%BA%A1t%20Homestay%20%C4%90%C3%A0%20L%E1%BA%A1t&query_place_id=ChIJa7LEM9sScTERbdyUEQ5ODNk",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 345 224 125",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-STAY-046",
+    "name": "Êm Homestay",
+    "category": "STAY",
+    "area": "DALAT_CENTER",
+    "address": "36/4 Đường Bạch Đằng, Lang Biang - Đà Lạt, Lâm Đồng",
+    "lat": 11.965126,
+    "lng": 108.425591,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.9,
+    "price_min_vnd": 400000,
+    "price_max_vnd": 800000,
+    "interests": [
+      "stay"
+    ],
+    "best_time_of_day": [
+      "EVENING",
+      "MORNING"
+    ],
+    "visit_duration_minutes": null,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.9★ trên Google Maps từ 17 lượt khách (Lưu trú nhà dân).",
+      "Điểm lưu trú được khách đánh giá cao về không gian ấm cúng và sự thân thiện."
+    ],
+    "solo_tips": "Nên liên hệ xác nhận giờ nhận phòng và bãi đậu xe máy qua đêm an toàn trước khi xuất phát từ TP.HCM.",
+    "warnings": [
+      "Cuối tuần/lễ nên đặt phòng trước để giữ giá tốt"
+    ],
+    "image_url": "/api/v1/places/photos/dl-stay-046.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.8,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=%C3%8Am%20Homestay&query_place_id=ChIJ3eEBh41tcTERFP-R_UY913k",
+    "website_url": "",
+    "fanpage_url": "https://www.facebook.com/emhomestaydalat",
+    "phone": "+84 938 192 028",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-STAY-047",
+    "name": "Nhà Của Người Và Ta Homestay",
+    "category": "STAY",
+    "area": "DALAT_CENTER",
+    "address": "Hẻm 3P Lý Nam Đế, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.961317,
+    "lng": 108.438491,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.9,
+    "price_min_vnd": 480000,
+    "price_max_vnd": 650000,
+    "interests": [
+      "stay"
+    ],
+    "best_time_of_day": [
+      "EVENING",
+      "MORNING"
+    ],
+    "visit_duration_minutes": null,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.9★ trên Google Maps từ 123 lượt khách (Khách sạn).",
+      "Điểm lưu trú được khách đánh giá cao về không gian ấm cúng và sự thân thiện."
+    ],
+    "solo_tips": "Nên liên hệ xác nhận giờ nhận phòng và bãi đậu xe máy qua đêm an toàn trước khi xuất phát từ TP.HCM.",
+    "warnings": [
+      "Cuối tuần/lễ nên đặt phòng trước để giữ giá tốt"
+    ],
+    "image_url": "/api/v1/places/photos/dl-stay-047.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.1,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Nh%C3%A0%20C%E1%BB%A7a%20Ng%C6%B0%E1%BB%9Di%20V%C3%A0%20Ta%20Homestay&query_place_id=ChIJfwfkb8oTcTERvqcazyb3DvQ",
+    "website_url": "",
+    "fanpage_url": "https://www.facebook.com/nguoivata.homestay/",
+    "phone": "+84 902 767 353",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-STAY-048",
+    "name": "Te Amo Home Dalat",
+    "category": "STAY",
+    "area": "DALAT_CENTER",
+    "address": "15/7 Lý Nam Đế, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.960452,
+    "lng": 108.43854,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.8,
+    "price_min_vnd": 400000,
+    "price_max_vnd": 800000,
+    "interests": [
+      "stay"
+    ],
+    "best_time_of_day": [
+      "EVENING",
+      "MORNING"
+    ],
+    "visit_duration_minutes": null,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.8★ trên Google Maps từ 25 lượt khách (Lưu trú nhà dân).",
+      "Điểm lưu trú được khách đánh giá cao về không gian ấm cúng và sự thân thiện."
+    ],
+    "solo_tips": "Nên liên hệ xác nhận giờ nhận phòng và bãi đậu xe máy qua đêm an toàn trước khi xuất phát từ TP.HCM.",
+    "warnings": [
+      "Cuối tuần/lễ nên đặt phòng trước để giữ giá tốt"
+    ],
+    "image_url": "/api/v1/places/photos/dl-stay-048.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.0,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Te%20Amo%20Home%20Dalat&query_place_id=ChIJsQlH6IgTcTERrSjDMrsWXO8",
+    "website_url": "",
+    "fanpage_url": "https://www.facebook.com/TeAmo-Home-Cofee-Dalat-102308761762344",
+    "phone": "+84 967 557 082",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-STAY-049",
+    "name": "Chloe Homestay",
+    "category": "STAY",
+    "area": "DALAT_CENTER",
+    "address": "Lô LK02 phân khu D, Khu D, Khu Văn hóa - Thể thao, Lang Biang - Đà Lạt, Lâm Đồng",
+    "lat": 11.959405,
+    "lng": 108.429039,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.9,
+    "price_min_vnd": 380000,
+    "price_max_vnd": 510000,
+    "interests": [
+      "stay"
+    ],
+    "best_time_of_day": [
+      "EVENING",
+      "MORNING"
+    ],
+    "visit_duration_minutes": null,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.9★ trên Google Maps từ 157 lượt khách (Khách sạn).",
+      "Điểm lưu trú được khách đánh giá cao về không gian ấm cúng và sự thân thiện."
+    ],
+    "solo_tips": "Nên liên hệ xác nhận giờ nhận phòng và bãi đậu xe máy qua đêm an toàn trước khi xuất phát từ TP.HCM.",
+    "warnings": [
+      "Cuối tuần/lễ nên đặt phòng trước để giữ giá tốt"
+    ],
+    "image_url": "/api/v1/places/photos/dl-stay-049.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.1,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Chloe%20Homestay&query_place_id=ChIJKaHk_HYTcTERD2-lbcPJMh4",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 966 596 077",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-STAY-050",
+    "name": "Taru Homestay",
+    "category": "STAY",
+    "area": "DALAT_CENTER",
+    "address": "22 Trần Khánh Dư, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.958771,
+    "lng": 108.441426,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.2,
+    "price_min_vnd": 400000,
+    "price_max_vnd": 800000,
+    "interests": [
+      "stay"
+    ],
+    "best_time_of_day": [
+      "EVENING",
+      "MORNING"
+    ],
+    "visit_duration_minutes": null,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.2★ trên Google Maps từ 147 lượt khách (Khách sạn).",
+      "Điểm lưu trú được khách đánh giá cao về không gian ấm cúng và sự thân thiện."
+    ],
+    "solo_tips": "Nên liên hệ xác nhận giờ nhận phòng và bãi đậu xe máy qua đêm an toàn trước khi xuất phát từ TP.HCM.",
+    "warnings": [
+      "Cuối tuần/lễ nên đặt phòng trước để giữ giá tốt"
+    ],
+    "image_url": "/api/v1/places/photos/dl-stay-050.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 1.9,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Taru%20Homestay&query_place_id=ChIJS5rBqDITcTERszLxZpUrFSE",
+    "website_url": "",
+    "fanpage_url": "https://www.facebook.com/Homestaytaru",
+    "phone": "+84 932 003 104",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-STAY-051",
+    "name": "Ben's House (Coffee and Dorm Homestay)",
+    "category": "STAY",
+    "area": "DALAT_CENTER",
+    "address": "61 Đường Bạch Đằng, Lang Biang - Đà Lạt, Lâm Đồng",
+    "lat": 11.963758,
+    "lng": 108.426114,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.4,
+    "price_min_vnd": 220000,
+    "price_max_vnd": 450000,
+    "interests": [
+      "stay",
+      "coffee"
+    ],
+    "best_time_of_day": [
+      "EVENING",
+      "MORNING"
+    ],
+    "visit_duration_minutes": null,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.4★ trên Google Maps từ 37 lượt khách (Lưu trú nhà dân).",
+      "Điểm lưu trú được khách đánh giá cao về không gian ấm cúng và sự thân thiện."
+    ],
+    "solo_tips": "Nên liên hệ xác nhận giờ nhận phòng và bãi đậu xe máy qua đêm an toàn trước khi xuất phát từ TP.HCM.",
+    "warnings": [
+      "Cuối tuần/lễ nên đặt phòng trước để giữ giá tốt"
+    ],
+    "image_url": "/api/v1/places/photos/dl-stay-051.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.7,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Ben's%20House%20(Coffee%20and%20Dorm%20Homestay)&query_place_id=ChIJO4RBmy5tcTERC1hsgq4RNKE",
+    "website_url": "https://www.booking.com/hotel/vn/bens-house-coffee-and-dorm-homestay.vi.html?label=gen173nr-1BCAEoggI46AdIM1gEaPQBiAEBmAEquAEYyAEM2AEB6AEBiAIBqAIEuAKFloLBBsACAdICJGM2YzAzZDlkLWIyM2EtNDkxMi1hMWI1LWY2MjA3YTA3NTIyYtgCBeACAQ&sid=bfbc6bb07f92866209684a61633881fe&aid=304142&ucfs=1&checkin=2025-05-13&checkout=2025-05-15&dest_id=-3712045&dest_type=city&group_adults=1&no_rooms=1&group_children=0&nflt=price%3DVND-min-150000-1%3Bfc%3D4&srpvid=47ef514bce9f06f4&srepoch=1746963298&matching_block_id=1413287502_413077729_1_0_0&atlas_src=sr_iw_title",
+    "fanpage_url": "",
+    "phone": "+84 931 231 023",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-STAY-052",
+    "name": "Sachi Dalat House",
+    "category": "STAY",
+    "area": "DALAT_CENTER",
+    "address": "Hẻm 37 Đường Cao Thắng, Lang Biang - Đà Lạt, Lâm Đồng",
+    "lat": 11.965886,
+    "lng": 108.419519,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.9,
+    "price_min_vnd": 400000,
+    "price_max_vnd": 800000,
+    "interests": [
+      "stay"
+    ],
+    "best_time_of_day": [
+      "EVENING",
+      "MORNING"
+    ],
+    "visit_duration_minutes": null,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.9★ trên Google Maps từ 17 lượt khách (Lưu trú nhà dân).",
+      "Điểm lưu trú được khách đánh giá cao về không gian ấm cúng và sự thân thiện."
+    ],
+    "solo_tips": "Nên liên hệ xác nhận giờ nhận phòng và bãi đậu xe máy qua đêm an toàn trước khi xuất phát từ TP.HCM.",
+    "warnings": [
+      "Cuối tuần/lễ nên đặt phòng trước để giữ giá tốt"
+    ],
+    "image_url": "/api/v1/places/photos/dl-stay-052.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 3.3,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Sachi%20Dalat%20House&query_place_id=ChIJuQ6EfX5tcTERATKic1tERFQ",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 354 311 740",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-STAY-053",
+    "name": "Légume Homestay",
+    "category": "STAY",
+    "area": "DALAT_CENTER",
+    "address": "39a Đường Bạch Đằng, Lang Biang - Đà Lạt, Lâm Đồng",
+    "lat": 11.962757,
+    "lng": 108.424922,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.4,
+    "price_min_vnd": 400000,
+    "price_max_vnd": 800000,
+    "interests": [
+      "stay"
+    ],
+    "best_time_of_day": [
+      "EVENING",
+      "MORNING"
+    ],
+    "visit_duration_minutes": null,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.4★ trên Google Maps từ 314 lượt khách (Khách sạn).",
+      "Điểm lưu trú được khách đánh giá cao về không gian ấm cúng và sự thân thiện."
+    ],
+    "solo_tips": "Nên liên hệ xác nhận giờ nhận phòng và bãi đậu xe máy qua đêm an toàn trước khi xuất phát từ TP.HCM.",
+    "warnings": [
+      "Cuối tuần/lễ nên đặt phòng trước để giữ giá tốt"
+    ],
+    "image_url": "/api/v1/places/photos/dl-stay-053.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.6,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=L%C3%A9gume%20Homestay&query_place_id=ChIJfcGO9jJtcTER3qsdJh_QH-w",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 938 050 445",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-STAY-054",
+    "name": "Làng Bên Phố Homestay",
+    "category": "STAY",
+    "area": "DALAT_CENTER",
+    "address": "40 Xô Viết Nghệ Tĩnh, Lang Biang - Đà Lạt, Lâm Đồng",
+    "lat": 11.973139,
+    "lng": 108.427124,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.7,
+    "price_min_vnd": 400000,
+    "price_max_vnd": 800000,
+    "interests": [
+      "stay",
+      "nature"
+    ],
+    "best_time_of_day": [
+      "EVENING",
+      "MORNING"
+    ],
+    "visit_duration_minutes": null,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.7★ trên Google Maps từ 251 lượt khách (Lưu trú nhà dân).",
+      "Điểm lưu trú được khách đánh giá cao về không gian ấm cúng và sự thân thiện."
+    ],
+    "solo_tips": "Nên liên hệ xác nhận giờ nhận phòng và bãi đậu xe máy qua đêm an toàn trước khi xuất phát từ TP.HCM.",
+    "warnings": [
+      "Cuối tuần/lễ nên đặt phòng trước để giữ giá tốt"
+    ],
+    "image_url": "/api/v1/places/photos/dl-stay-054.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 3.6,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=L%C3%A0ng%20B%C3%AAn%20Ph%E1%BB%91%20Homestay&query_place_id=ChIJY1eZz6dtcTER9TelXQNe_wA",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 905 410 486",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-STAY-055",
+    "name": "Antiblue Đà Lạt",
+    "category": "STAY",
+    "area": "DALAT_CENTER",
+    "address": "66 Đường Cao Thắng, Lang Biang - Đà Lạt, Lâm Đồng",
+    "lat": 11.963219,
+    "lng": 108.420117,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 5.0,
+    "price_min_vnd": 850000,
+    "price_max_vnd": 1600000,
+    "interests": [
+      "stay"
+    ],
+    "best_time_of_day": [
+      "EVENING",
+      "MORNING"
+    ],
+    "visit_duration_minutes": null,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 5.0★ trên Google Maps từ 65 lượt khách (Khách sạn nghỉ dưỡng).",
+      "Điểm lưu trú được khách đánh giá cao về không gian ấm cúng và sự thân thiện."
+    ],
+    "solo_tips": "Nên liên hệ xác nhận giờ nhận phòng và bãi đậu xe máy qua đêm an toàn trước khi xuất phát từ TP.HCM.",
+    "warnings": [
+      "Cuối tuần/lễ nên đặt phòng trước để giữ giá tốt"
+    ],
+    "image_url": "/api/v1/places/photos/dl-stay-055.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 3.0,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Antiblue%20%C4%90%C3%A0%20L%E1%BA%A1t&query_place_id=ChIJna3JFSJtcTERNEumMhqdww4",
+    "website_url": "",
+    "fanpage_url": "https://www.facebook.com/profile.php?id=61551896355410",
+    "phone": "+84 974 306 027",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-STAY-056",
+    "name": "Nhà Hương Thảo",
+    "category": "STAY",
+    "area": "DALAT_CENTER",
+    "address": "Lô QHB 39, Lý Nam Đế, P8 KQHB, KTX Đại Học, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.966005,
+    "lng": 108.439064,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.7,
+    "price_min_vnd": 400000,
+    "price_max_vnd": 800000,
+    "interests": [
+      "stay"
+    ],
+    "best_time_of_day": [
+      "EVENING",
+      "MORNING"
+    ],
+    "visit_duration_minutes": null,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.7★ trên Google Maps từ 28 lượt khách (Khách sạn).",
+      "Điểm lưu trú được khách đánh giá cao về không gian ấm cúng và sự thân thiện."
+    ],
+    "solo_tips": "Nên liên hệ xác nhận giờ nhận phòng và bãi đậu xe máy qua đêm an toàn trước khi xuất phát từ TP.HCM.",
+    "warnings": [
+      "Cuối tuần/lễ nên đặt phòng trước để giữ giá tốt"
+    ],
+    "image_url": "/api/v1/places/photos/dl-stay-056.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.6,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Nh%C3%A0%20H%C6%B0%C6%A1ng%20Th%E1%BA%A3o&query_place_id=ChIJ6axR9RkTcTERAKp2AQxXWY4",
+    "website_url": "",
+    "fanpage_url": "https://www.facebook.com/rosemaryhomedalat",
+    "phone": null,
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-STAY-057",
+    "name": "A Cô Chủ Nhỏ Homestay Đà Lạt",
+    "category": "STAY",
+    "area": "DALAT_CENTER",
+    "address": "102 Đường Vạn Kiếp, Lâm Viên - Đà Lạt, Lâm Đồng",
+    "lat": 11.97314,
+    "lng": 108.439079,
+    "environment": "INDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.8,
+    "price_min_vnd": 400000,
+    "price_max_vnd": 800000,
+    "interests": [
+      "stay",
+      "nature"
+    ],
+    "best_time_of_day": [
+      "EVENING",
+      "MORNING"
+    ],
+    "visit_duration_minutes": null,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.8★ trên Google Maps từ 18 lượt khách (Nhà nghỉ trượt tuyết).",
+      "Điểm lưu trú được khách đánh giá cao về không gian ấm cúng và sự thân thiện."
+    ],
+    "solo_tips": "Nên liên hệ xác nhận giờ nhận phòng và bãi đậu xe máy qua đêm an toàn trước khi xuất phát từ TP.HCM.",
+    "warnings": [
+      "Cuối tuần/lễ nên đặt phòng trước để giữ giá tốt"
+    ],
+    "image_url": "/api/v1/places/photos/dl-stay-057.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 3.4,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=A%20C%C3%B4%20Ch%E1%BB%A7%20Nh%E1%BB%8F%20Homestay%20%C4%90%C3%A0%20L%E1%BA%A1t&query_place_id=ChIJ1-ve4M8TcTERGtwyfluZ6o8",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 785 050 267",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-SG-034",
+    "name": "QUÊ Garden",
+    "category": "SIGHTSEEING",
+    "area": "DALAT_SUBURB",
+    "address": "Vạn Thành, Cam Ly - Đà Lạt, Lâm Đồng",
+    "lat": 11.958292,
+    "lng": 108.397299,
+    "environment": "OUTDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.8,
+    "price_min_vnd": 80000,
+    "price_max_vnd": 150000,
+    "interests": [
+      "nature"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON"
+    ],
+    "visit_duration_minutes": 90,
+    "opening_hours": {
+      "open": "07:00",
+      "close": "20:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.8★ trên Google Maps từ 2,074 lượt khách (Điểm thu hút khách du lịch).",
+      "Cảnh quan thiên nhiên/vườn hoa đặc trưng Đà Lạt, đẹp nhất vào buổi sáng nắng nhẹ."
+    ],
+    "solo_tips": "Nên đi vào buổi sáng hoặc đầu chiều để ánh sáng đẹp, tránh sương mù và trời mưa rào cuối chiều.",
+    "warnings": [
+      "Điểm rất nổi tiếng, dễ đông vào khung giờ cao điểm cuối tuần"
+    ],
+    "image_url": "/api/v1/places/photos/dl-sg-034.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 4.7,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=QU%C3%8A%20Garden&query_place_id=ChIJ3SGCf-ttcTERJRduS07OTpM",
+    "website_url": "",
+    "fanpage_url": "https://www.facebook.com/bichcaudalat",
+    "phone": "+84 868 290 900",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-SG-035",
+    "name": "Khu Du Lịch Cáp Treo Đà Lạt",
+    "category": "SIGHTSEEING",
+    "area": "DALAT_CENTER",
+    "address": "WCFV+5HC Đồi Robin, Xuân Hương - Đà Lạt, Lâm Đồng",
+    "lat": 11.923215,
+    "lng": 108.443778,
+    "environment": "OUTDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.4,
+    "price_min_vnd": 80000,
+    "price_max_vnd": 150000,
+    "interests": [
+      "nature"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON"
+    ],
+    "visit_duration_minutes": 90,
+    "opening_hours": {
+      "open": "07:30",
+      "close": "16:45"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.4★ trên Google Maps từ 5,583 lượt khách (Điểm thu hút khách du lịch).",
+      "Điểm tham quan nổi bật tại Đà Lạt, dễ kết hợp theo cụm tuyến trong ngày."
+    ],
+    "solo_tips": "Nên đi vào buổi sáng hoặc đầu chiều để ánh sáng đẹp, tránh sương mù và trời mưa rào cuối chiều.",
+    "warnings": [
+      "Điểm rất nổi tiếng, dễ đông vào khung giờ cao điểm cuối tuần"
+    ],
+    "image_url": "/api/v1/places/photos/dl-sg-035.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.2,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Khu%20Du%20L%E1%BB%8Bch%20C%C3%A1p%20Treo%20%C4%90%C3%A0%20L%E1%BA%A1t&query_place_id=ChIJE8cuCEcTcTERB0WLwyEghrw",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 966 984 212",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-SG-036",
+    "name": "Đồi Cỏ Hồng hồ Tuyền Lâm",
+    "category": "SIGHTSEEING",
+    "area": "DALAT_SOUTH",
+    "address": "WC28+V79, Xuân Hương - Đà Lạt, Lâm Đồng",
+    "lat": 11.901802,
+    "lng": 108.415109,
+    "environment": "OUTDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.3,
+    "price_min_vnd": 50000,
+    "price_max_vnd": 120000,
+    "interests": [
+      "nature"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON"
+    ],
+    "visit_duration_minutes": 90,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.3★ trên Google Maps từ 279 lượt khách (Điểm thu hút khách du lịch).",
+      "Cảnh quan thiên nhiên/vườn hoa đặc trưng Đà Lạt, đẹp nhất vào buổi sáng nắng nhẹ."
+    ],
+    "solo_tips": "Nên đi vào buổi sáng hoặc đầu chiều để ánh sáng đẹp, tránh sương mù và trời mưa rào cuối chiều.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-sg-036.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 5.1,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=%C4%90%E1%BB%93i%20C%E1%BB%8F%20H%E1%BB%93ng%20h%E1%BB%93%20Tuy%E1%BB%81n%20L%C3%A2m&query_place_id=ChIJk_nW5GVrcTERA-MXHapntfk",
+    "website_url": "",
+    "fanpage_url": "https://www.google.com/url?sa=t&source=web&rct=j&url=https://m.facebook.com/thaonguyenhongdalat/&ved=2ahUKEwiJuPPHnof4AhU673MBHQG6AREQFnoECCoQAQ&usg=AOvVaw22r8ahaAj6gnfDJuQYjBLl",
+    "phone": "+84 772 334 668",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-SG-037",
+    "name": "Cung Nam Phương Hoàng Hậu",
+    "category": "SIGHTSEEING",
+    "area": "DALAT_CENTER",
+    "address": "04 Đ. Hùng Vương, Xuân Hương - Đà Lạt, Lâm Đồng",
+    "lat": 11.939911,
+    "lng": 108.460475,
+    "environment": "OUTDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.7,
+    "price_min_vnd": 50000,
+    "price_max_vnd": 120000,
+    "interests": [
+      "nature"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON"
+    ],
+    "visit_duration_minutes": 90,
+    "opening_hours": {
+      "open": "07:30",
+      "close": "17:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.7★ trên Google Maps từ 450 lượt khách (Điểm thu hút khách du lịch).",
+      "Cảnh quan thiên nhiên/vườn hoa đặc trưng Đà Lạt, đẹp nhất vào buổi sáng nắng nhẹ."
+    ],
+    "solo_tips": "Nên đi vào buổi sáng hoặc đầu chiều để ánh sáng đẹp, tránh sương mù và trời mưa rào cuối chiều.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-sg-037.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 2.5,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Cung%20Nam%20Ph%C6%B0%C6%A1ng%20Ho%C3%A0ng%20H%E1%BA%ADu&query_place_id=ChIJ6SkCmRsTcTERbHtqG1PO0Rc",
+    "website_url": "http://www.baotanglamdong.com.vn/",
+    "fanpage_url": "",
+    "phone": "+84 263 3812 624",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-SG-038",
+    "name": "DỐC NHÀ LÀNG",
+    "category": "SIGHTSEEING",
+    "area": "DALAT_CENTER",
+    "address": "12b Đường Nguyễn Biểu, Xuân Hương - Đà Lạt, Lâm Đồng",
+    "lat": 11.943649,
+    "lng": 108.434419,
+    "environment": "OUTDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.1,
+    "price_min_vnd": 0,
+    "price_max_vnd": 30000,
+    "interests": [
+      "nature"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON"
+    ],
+    "visit_duration_minutes": 90,
+    "opening_hours": {
+      "open": "00:00",
+      "close": "23:59"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.1★ trên Google Maps từ 212 lượt khách (Điểm thu hút khách du lịch).",
+      "Điểm tham quan nổi bật tại Đà Lạt, dễ kết hợp theo cụm tuyến trong ngày."
+    ],
+    "solo_tips": "Nên đi vào buổi sáng hoặc đầu chiều để ánh sáng đẹp, tránh sương mù và trời mưa rào cuối chiều.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-sg-038.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 0.4,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=D%E1%BB%90C%20NH%C3%80%20L%C3%80NG&query_place_id=ChIJzUCtyrMTcTERcRu99xzTo-g",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": "+84 904 804 123",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-SG-039",
+    "name": "Phố Bên Đồi",
+    "category": "SIGHTSEEING",
+    "area": "DALAT_CENTER",
+    "address": "Tầng 3, 10 Đường Lý Tự Trọng, Xuân Hương - Đà Lạt, Lâm Đồng",
+    "lat": 11.948315,
+    "lng": 108.438211,
+    "environment": "OUTDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.9,
+    "price_min_vnd": 0,
+    "price_max_vnd": 30000,
+    "interests": [
+      "nature"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON"
+    ],
+    "visit_duration_minutes": 90,
+    "opening_hours": {
+      "open": "07:00",
+      "close": "17:30"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.9★ trên Google Maps từ 162 lượt khách (Điểm thu hút khách du lịch).",
+      "Cảnh quan thiên nhiên/vườn hoa đặc trưng Đà Lạt, đẹp nhất vào buổi sáng nắng nhẹ."
+    ],
+    "solo_tips": "Nên đi vào buổi sáng hoặc đầu chiều để ánh sáng đẹp, tránh sương mù và trời mưa rào cuối chiều.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-sg-039.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 0.7,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Ph%E1%BB%91%20B%C3%AAn%20%C4%90%E1%BB%93i&query_place_id=ChIJTzIpzQwTcTEREhaWWncu5Iw",
+    "website_url": "http://phobendoi.art/",
+    "fanpage_url": "",
+    "phone": "+84 974 110 770",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-SG-040",
+    "name": "B'LAO Hoà Bình",
+    "category": "SIGHTSEEING",
+    "area": "DALAT_CENTER",
+    "address": "Ki Ốt 22 Khu Hoà Bình, Xuân Hương - Đà Lạt, Lâm Đồng",
+    "lat": 11.943517,
+    "lng": 108.435971,
+    "environment": "OUTDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.6,
+    "price_min_vnd": 50000,
+    "price_max_vnd": 120000,
+    "interests": [
+      "nature"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON"
+    ],
+    "visit_duration_minutes": 90,
+    "opening_hours": {
+      "open": "09:00",
+      "close": "23:30"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.6★ trên Google Maps từ 29 lượt khách (Điểm thu hút khách du lịch).",
+      "Cảnh quan thiên nhiên/vườn hoa đặc trưng Đà Lạt, đẹp nhất vào buổi sáng nắng nhẹ."
+    ],
+    "solo_tips": "Nên đi vào buổi sáng hoặc đầu chiều để ánh sáng đẹp, tránh sương mù và trời mưa rào cuối chiều.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-sg-040.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 0.2,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=B'LAO%20Ho%C3%A0%20B%C3%ACnh&query_place_id=ChIJWaS8GgATcTERE4vDa9TjMRg",
+    "website_url": "",
+    "fanpage_url": "https://www.facebook.com/share/1AhMusnStD/?mibextid=wwXIfr",
+    "phone": "+84 343 434 149",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-SG-041",
+    "name": "Len Chocolate Workshop",
+    "category": "SIGHTSEEING",
+    "area": "DALAT_CENTER",
+    "address": "1a Đường Bùi Thị Xuân, Xuân Hương - Đà Lạt, Lâm Đồng",
+    "lat": 11.944064,
+    "lng": 108.440143,
+    "environment": "OUTDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 5.0,
+    "price_min_vnd": 50000,
+    "price_max_vnd": 120000,
+    "interests": [
+      "nature"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON"
+    ],
+    "visit_duration_minutes": 90,
+    "opening_hours": {
+      "open": "07:00",
+      "close": "20:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 5.0★ trên Google Maps từ 17 lượt khách (Điểm thu hút khách du lịch).",
+      "Điểm tham quan nổi bật tại Đà Lạt, dễ kết hợp theo cụm tuyến trong ngày."
+    ],
+    "solo_tips": "Nên đi vào buổi sáng hoặc đầu chiều để ánh sáng đẹp, tránh sương mù và trời mưa rào cuối chiều.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-sg-041.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 0.3,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Len%20Chocolate%20Workshop&query_place_id=ChIJJY7LnsANcTERagDxenCjInM",
+    "website_url": "https://nanglenchocolate.lovable.app/",
+    "fanpage_url": "",
+    "phone": "+84 766 388 968",
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-SG-042",
+    "name": "Dinh Tỉnh Trưởng",
+    "category": "SIGHTSEEING",
+    "area": "DALAT_CENTER",
+    "address": "Xuân Hương - Đà Lạt, Lâm Đồng",
+    "lat": 11.945691,
+    "lng": 108.437419,
+    "environment": "OUTDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.3,
+    "price_min_vnd": 0,
+    "price_max_vnd": 30000,
+    "interests": [
+      "nature",
+      "culture"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON"
+    ],
+    "visit_duration_minutes": 90,
+    "opening_hours": {
+      "open": "08:00",
+      "close": "17:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.3★ trên Google Maps từ 188 lượt khách (Điểm thu hút khách du lịch).",
+      "Điểm tham quan nổi bật tại Đà Lạt, dễ kết hợp theo cụm tuyến trong ngày."
+    ],
+    "solo_tips": "Nên đi vào buổi sáng hoặc đầu chiều để ánh sáng đẹp, tránh sương mù và trời mưa rào cuối chiều.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-sg-042.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 0.4,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Dinh%20T%E1%BB%89nh%20Tr%C6%B0%E1%BB%9Fng&query_place_id=ChIJp5ez7ygTcTERPlx842OxG44",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": null,
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-SG-043",
+    "name": "Dốc Sương Nguyệt Anh",
+    "category": "SIGHTSEEING",
+    "area": "DALAT_CENTER",
+    "address": "Điểm checkin hoàng hôn đẹp nhất, Dốc D. Sương Nguyệt Anh, Xuân Hương - Đà Lạt, Lâm Đồng",
+    "lat": 11.950191,
+    "lng": 108.453115,
+    "environment": "OUTDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.7,
+    "price_min_vnd": 0,
+    "price_max_vnd": 30000,
+    "interests": [
+      "nature"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON"
+    ],
+    "visit_duration_minutes": 90,
+    "opening_hours": {
+      "open": "07:00",
+      "close": "17:30"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.7★ trên Google Maps từ 66 lượt khách (Điểm thu hút khách du lịch).",
+      "Điểm tham quan nổi bật tại Đà Lạt, dễ kết hợp theo cụm tuyến trong ngày."
+    ],
+    "solo_tips": "Nên đi vào buổi sáng hoặc đầu chiều để ánh sáng đẹp, tránh sương mù và trời mưa rào cuối chiều.",
+    "warnings": [],
+    "image_url": "/api/v1/places/photos/dl-sg-043.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 1.9,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=D%E1%BB%91c%20S%C6%B0%C6%A1ng%20Nguy%E1%BB%87t%20Anh&query_place_id=ChIJp09pZgATcTERfh1UeEoP7sM",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": null,
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
+  },
+  {
+    "place_id": "DL-SG-044",
+    "name": "Chùa Linh Sơn",
+    "category": "SIGHTSEEING",
+    "area": "DALAT_CENTER",
+    "address": "120 Nguyễn Văn Trỗi, Đà Lạt, Lâm Đồng",
+    "lat": 11.950169,
+    "lng": 108.436954,
+    "environment": "OUTDOOR",
+    "road_difficulty": "EASY",
+    "solo_friendly": true,
+    "parking_safe": true,
+    "rating": 4.5,
+    "price_min_vnd": 0,
+    "price_max_vnd": 30000,
+    "interests": [
+      "nature",
+      "culture"
+    ],
+    "best_time_of_day": [
+      "MORNING",
+      "AFTERNOON"
+    ],
+    "visit_duration_minutes": 90,
+    "opening_hours": {
+      "open": "06:00",
+      "close": "20:00"
+    },
+    "social_highlights": [
+      "Đánh giá thực tế 4.5★ trên Google Maps từ 2,062 lượt khách (Điểm thu hút khách du lịch).",
+      "Không gian tâm linh thanh tịnh, kiến trúc đẹp và miễn phí tham quan."
+    ],
+    "solo_tips": "Nên đi vào buổi sáng hoặc đầu chiều để ánh sáng đẹp, tránh sương mù và trời mưa rào cuối chiều.",
+    "warnings": [
+      "Điểm rất nổi tiếng, dễ đông vào khung giờ cao điểm cuối tuần"
+    ],
+    "image_url": "/api/v1/places/photos/dl-sg-044.jpg",
+    "km_from_hcmc": null,
+    "dist_to_center_km": 0.9,
+    "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Ch%C3%B9a%20Linh%20S%C6%A1n&query_place_id=ChIJ8QdeytcScTERwQAUlLCr1CM",
+    "website_url": "",
+    "fanpage_url": "",
+    "phone": null,
+    "verified_source": "Google Maps (Apify Export 2026-12-08)"
   }
 ]

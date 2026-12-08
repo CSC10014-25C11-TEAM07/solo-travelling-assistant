@@ -6,11 +6,13 @@ from __future__ import annotations
 
 import json
 import math
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+import auth
 import itinerary_store as store
 
 ROOT = Path(__file__).resolve().parent
@@ -45,6 +47,23 @@ def initialize_upgrade_db() -> None:
         jcols = {row["name"] for row in db.execute("PRAGMA table_info(trip_journal_entries)").fetchall()}
         if "expense_category" not in jcols:
             db.execute("ALTER TABLE trip_journal_entries ADD COLUMN expense_category TEXT NOT NULL DEFAULT 'OTHER'")
+        db.execute(
+            """
+            CREATE TABLE IF NOT EXISTS catalog_places_overrides (
+                place_id TEXT PRIMARY KEY,
+                payload_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+
+
+def get_uploaded_photos_dir() -> Path:
+    """Persistent photo storage outside ~/solo-deploy so admin-imported photos survive releases."""
+    env_dir = (os.environ.get("STA_UPLOADED_PHOTOS_DIR") or "").strip()
+    if env_dir:
+        return Path(env_dir).expanduser().resolve()
+    return (Path(auth.DB_PATH).resolve().parent / "place_photos").resolve()
 
 
 @lru_cache(maxsize=1)
@@ -160,10 +179,48 @@ def infer_active_rider_position(
 
 
 @lru_cache(maxsize=1)
-def load_rich_catalog() -> list[dict[str, Any]]:
+def _load_base_rich_catalog() -> list[dict[str, Any]]:
     if not RICH_CATALOG_PATH.is_file():
         return []
     return json.loads(RICH_CATALOG_PATH.read_text(encoding="utf-8-sig"))
+
+
+def list_catalog_overrides() -> list[dict[str, Any]]:
+    try:
+        with store.connect() as db:
+            rows = db.execute(
+                "SELECT payload_json FROM catalog_places_overrides ORDER BY updated_at ASC, place_id ASC"
+            ).fetchall()
+        return [json.loads(r["payload_json"]) for r in rows]
+    except Exception:
+        return []
+
+
+def upsert_catalog_overrides(places: list[dict[str, Any]]) -> None:
+    if not places:
+        return
+    now = store.utc_now()
+    with store.connect() as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        for pl in places:
+            db.execute(
+                """
+                INSERT INTO catalog_places_overrides (place_id, payload_json, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(place_id) DO UPDATE SET
+                    payload_json = excluded.payload_json,
+                    updated_at = excluded.updated_at
+                """,
+                (pl["place_id"], json.dumps(pl, ensure_ascii=False), now),
+            )
+
+
+def load_rich_catalog() -> list[dict[str, Any]]:
+    """Return base JSON catalog merged live with dynamic SQLite overrides (zero server reload needed)."""
+    merged: dict[str, dict[str, Any]] = {item["place_id"]: item for item in _load_base_rich_catalog()}
+    for override in list_catalog_overrides():
+        merged[override["place_id"]] = override
+    return list(merged.values())
 
 
 def rich_catalog_by_id(user_id: str | None = None) -> dict[str, dict[str, Any]]:

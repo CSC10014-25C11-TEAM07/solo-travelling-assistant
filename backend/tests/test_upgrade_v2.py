@@ -447,8 +447,8 @@ class UpgradeV2Tests(unittest.TestCase):
         self.assertIn("14 Hoàng Hoa Thám", dl_place["address"])
         self.assertIn("/api/v1/places/photos/en-dilinh.jpg", dl_place["image_url"])
 
-        all_places = self.client.get("/api/v1/places?limit=200", headers=headers).json()["places"]
-        self.assertEqual(len(all_places), 108)
+        all_places = self.client.get("/api/v1/places?limit=500", headers=headers).json()["places"]
+        self.assertGreaterEqual(len(all_places), 228)
         for p in all_places:
             self.assertNotIn("unsplash.com", p["image_url"])
             self.assertIn("/api/v1/places/photos/", p["image_url"])

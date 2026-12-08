@@ -421,7 +421,7 @@ def explore_places(
     lng: float | None = Query(default=None),
     radius_km: float | None = Query(default=None, gt=0),
     include_live_osm: bool = Query(default=True),
-    limit: int = Query(default=80, ge=1, le=200),
+    limit: int = Query(default=80, ge=1, le=500),
     user_id: Annotated[str, Depends(current_user)] = "",
 ):
     origin = _request_origin(request)

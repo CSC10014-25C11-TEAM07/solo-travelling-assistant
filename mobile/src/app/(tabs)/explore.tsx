@@ -96,7 +96,7 @@ export default function ExploreMapScreen() {
         sort: sortBy,
         lat: activeDestination.center_lat || activeDestination.lat,
         lng: activeDestination.center_lng || activeDestination.lng,
-        limit: 40,
+        limit: 120,
       });
       setPlaces(res.places);
       setSourceMode(res.source_mode);

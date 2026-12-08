@@ -61,9 +61,9 @@ class ReviewFixesAndCSC10014Tests(unittest.TestCase):
     def test_catalog_categories_maps_query_and_medical_expansion(self):
         places = {
             p["place_id"]: p
-            for p in self.client.get("/api/v1/places?limit=200", headers=self.headers).json()["places"]
+            for p in self.client.get("/api/v1/places?limit=500", headers=self.headers).json()["places"]
         }
-        self.assertGreaterEqual(len(places), 108)
+        self.assertGreaterEqual(len(places), 228)
         # Category fixes from Review.pdf
         self.assertEqual(places["SAIGON-PARIS"]["category"], "SIGHTSEEING")
         self.assertEqual(places["EN-DILINH"]["category"], "COFFEE")

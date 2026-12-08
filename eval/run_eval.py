@@ -131,7 +131,7 @@ def run_benchmark() -> dict[str, Any]:
                     record(cid, "A_INTENT_ROUTING", f"Route -> {expected}", got == expected, ms, f"got={got}")
 
                 # ===== B. GROUNDED RETRIEVAL, RELEVANCE & CITATIONS (10 cases) =====
-                catalog_ids = {p["place_id"] for p in client.get("/api/v1/places?limit=200", headers=headers).json()["places"]}
+                catalog_ids = {p["place_id"] for p in client.get("/api/v1/places?limit=500", headers=headers).json()["places"]}
                 rag_cases = [
                     ("B01", "Tôi muốn đi trượt cỏ ở Đà Lạt", lambda r: any(p["place_id"] in ("DL-SG-019", "DL-SG-020", "DL-SG-021", "DL-SG-022") for p in r.get("suggested_places", []))),
                     ("B02", "Gợi ý điểm trượt phao khô ở Đà Lạt", lambda r: any(p["place_id"] in ("DL-SG-019", "DL-SG-020") for p in r.get("suggested_places", []))),
