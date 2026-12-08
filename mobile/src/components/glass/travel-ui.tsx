@@ -38,7 +38,7 @@ export function Header({ weather = true, action }: { weather?: boolean; action?:
   return <View style={ui.header}>
     <Pressable accessibilityRole="button" accessibilityLabel="Quay lại" onPress={() => {
       if (router.canGoBack()) router.back();
-      else router.replace('/plan');
+      else router.replace('/(tabs)/trip');
     }} style={({ pressed }) => [ui.back, pressed && ui.pressed]}>
       <Text style={{ color: p.ink, fontSize: 24 }} accessibilityElementsHidden>‹</Text><Text style={ui.label}>Quay lại</Text>
     </Pressable>
