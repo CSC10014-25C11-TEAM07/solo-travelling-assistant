@@ -4,6 +4,12 @@ Reverse-chronological log of product features, UI/UX improvements, backend APIs,
 
 ---
 
+## [Unreleased · 2026-12-08] — AI Assistant Composer
+
+- Open a dedicated, focused message composer over a blurred chat when tapping the AI Assistant input. The multiline field and send button remain above the Android keyboard. Closing the composer keeps the draft; sending returns to the conversation.
+
+---
+
 ## [Unreleased · 2026-12-08] — Create Trip Module Overhaul (`vndt4-personal-dev`)
 
 > Detailed breakdown: [2026-12-08-create-trip-overhaul.md](./2026-12-08-create-trip-overhaul.md)
