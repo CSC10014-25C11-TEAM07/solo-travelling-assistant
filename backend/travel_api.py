@@ -87,12 +87,42 @@ class GenerateTripInput(BaseModel):
     pace: Literal["RELAXED", "BALANCED", "PACKED"] = "BALANCED"
     interests: list[str] = Field(default_factory=lambda: ["nature", "food", "coffee"])
     budget_vnd: int | None = Field(default=None, ge=200_000, le=500_000_000)
+    ai_suggested_budget: bool = False
     stay_place_id: str | None = None
     custom_stay: CustomStayPayload | None = None
     must_include_place_ids: list[str] = Field(default_factory=list, max_length=15)
     origin: OriginPayload | None = None
     include_road_trip_leg: bool = False
     set_active: bool = True
+
+    @field_validator("start_date", "end_date", mode="before")
+    @classmethod
+    def parse_iso_date(cls, v):
+        return v if isinstance(v, date) else date.fromisoformat(str(v))
+
+    @model_validator(mode="after")
+    def validate_span(self):
+        span = (self.end_date - self.start_date).days + 1
+        if not 1 <= span <= 14:
+            raise ValueError("Chuyến đi hỗ trợ linh hoạt từ 1 đến 14 ngày.")
+        return self
+
+
+class EstimateBudgetInput(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    destination_id: str = Field(default="dalat", min_length=2, max_length=64)
+    destination_name: str | None = Field(default=None, max_length=120)
+    destination_lat: float | None = Field(default=None, ge=-90, le=90)
+    destination_lng: float | None = Field(default=None, ge=-180, le=180)
+    start_date: date
+    end_date: date
+    transport_mode: Literal["FLIGHT", "CAR", "BUS", "TRAIN", "MOTORBIKE", "LOCAL_ONLY"] = "LOCAL_ONLY"
+    travel_group: Literal["SOLO", "COUPLE", "FRIENDS", "FAMILY"] = "SOLO"
+    pace: Literal["RELAXED", "BALANCED", "PACKED"] = "BALANCED"
+    interests: list[str] = Field(default_factory=lambda: ["nature", "food", "coffee"])
+    stay_place_id: str | None = None
+    custom_stay: CustomStayPayload | None = None
+    origin: OriginPayload | None = None
 
     @field_validator("start_date", "end_date", mode="before")
     @classmethod
@@ -601,6 +631,35 @@ def list_user_trips(request: Request, user_id: Annotated[str, Depends(current_us
     return {"total": len(trips), "trips": trips}
 
 
+@router.post("/trips/estimate-budget")
+def estimate_trip_budget_v3(
+    payload: EstimateBudgetInput,
+    request: Request,
+    user_id: Annotated[str, Depends(current_user)] = "",
+):
+    origin_url = _request_origin(request)
+    dest = _resolve_destination_input(
+        payload.destination_id, payload.destination_name, payload.destination_lat, payload.destination_lng
+    )
+    estimate = planner.estimate_trip_budget(
+        user_id=user_id,
+        destination=dest,
+        start_date=payload.start_date,
+        end_date=payload.end_date,
+        transport_mode=payload.transport_mode,
+        travel_group=payload.travel_group,
+        pace=payload.pace,
+        interests=payload.interests,
+        stay_place_id=payload.stay_place_id,
+        custom_stay=payload.custom_stay.model_dump() if payload.custom_stay else None,
+        origin=payload.origin.model_dump() if payload.origin else None,
+    )
+    stay = estimate.get("recommended_stay")
+    if isinstance(stay, dict) and isinstance(stay.get("image_url"), str) and stay["image_url"].startswith("/"):
+        stay["image_url"] = f"{origin_url}{stay['image_url']}"
+    return {"estimate": estimate}
+
+
 @router.post("/trips/generate", status_code=201)
 def generate_trip_v3(
     payload: GenerateTripInput,
@@ -623,6 +682,7 @@ def generate_trip_v3(
         pace=payload.pace,
         interests=payload.interests,
         budget_vnd=payload.budget_vnd,
+        ai_suggested_budget=payload.ai_suggested_budget,
         stay_place_id=payload.stay_place_id,
         custom_stay=payload.custom_stay.model_dump() if payload.custom_stay else None,
         must_include_place_ids=payload.must_include_place_ids,

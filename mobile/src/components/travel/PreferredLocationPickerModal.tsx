@@ -1,0 +1,941 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { AppIcon } from '@/components/ui/AppIcon';
+import { ActionButton } from '@/components/ui/travel-primitives';
+import { useTravel } from '@/features/travel/context';
+import {
+  explorePlacesV3,
+  formatCompactVnd,
+  geocodeV3,
+  type Destination,
+  type PlaceV3,
+} from '@/services/travel-api';
+import { useAppTheme } from '@/theme/ThemeProvider';
+import { fonts, radius, spacing } from '@/theme/highland';
+
+export type PreferredStaySelection =
+  | { mode: 'AI' }
+  | { mode: 'CATALOG'; place: PlaceV3 }
+  | {
+      mode: 'CUSTOM';
+      name: string;
+      address: string;
+      lat?: number;
+      lng?: number;
+      price_per_night_vnd: number;
+    };
+
+export type PreferredLocationResult = {
+  stay: PreferredStaySelection;
+  mustVisitPlaces: PlaceV3[];
+};
+
+const MAX_MUST_VISIT = 10;
+
+const PLACE_FILTER_TABS = [
+  { id: 'ALL', label: 'Tất cả' },
+  { id: 'SIGHTSEEING', label: 'Tham quan' },
+  { id: 'FOOD', label: 'Ẩm thực' },
+  { id: 'CAFE', label: 'Cà phê' },
+  { id: 'SAVED', label: 'Đã lưu' },
+] as const;
+
+type GeocodeHit = {
+  place_id: string;
+  name: string;
+  address: string;
+  lat: number;
+  lng: number;
+  google_maps_url: string;
+};
+
+export function PreferredLocationPickerModal({
+  visible,
+  destination,
+  initialTab = 'STAY',
+  initialStay,
+  initialMustVisit,
+  onConfirm,
+  onClose,
+}: {
+  visible: boolean;
+  destination: Destination;
+  initialTab?: 'STAY' | 'PLACES';
+  initialStay: PreferredStaySelection;
+  initialMustVisit: PlaceV3[];
+  onConfirm: (result: PreferredLocationResult) => void;
+  onClose: () => void;
+}) {
+  const { theme } = useAppTheme();
+  const insets = useSafeAreaInsets();
+  const { savedPlaces } = useTravel();
+
+  const [tab, setTab] = useState<'STAY' | 'PLACES'>(initialTab);
+
+  // Stay state
+  const [staySelection, setStaySelection] = useState<PreferredStaySelection>(initialStay);
+  const [stayQuery, setStayQuery] = useState('');
+  const [stayResults, setStayResults] = useState<PlaceV3[]>([]);
+  const [stayGeoHits, setStayGeoHits] = useState<GeocodeHit[]>([]);
+  const [stayLoading, setStayLoading] = useState(false);
+  const [customExpanded, setCustomExpanded] = useState(false);
+  const [customName, setCustomName] = useState('');
+  const [customAddress, setCustomAddress] = useState('');
+  const [customPrice, setCustomPrice] = useState('650000');
+
+  // Must-visit places state
+  const [mustVisit, setMustVisit] = useState<PlaceV3[]>(initialMustVisit);
+  const [placeQuery, setPlaceQuery] = useState('');
+  const [placeFilter, setPlaceFilter] = useState<(typeof PLACE_FILTER_TABS)[number]['id']>('ALL');
+  const [placeResults, setPlaceResults] = useState<PlaceV3[]>([]);
+  const [placeLoading, setPlaceLoading] = useState(false);
+
+  const [prevVisible, setPrevVisible] = useState(false);
+  if (visible !== prevVisible) {
+    setPrevVisible(visible);
+    if (visible) {
+      setTab(initialTab);
+      setStaySelection(initialStay);
+      setMustVisit(initialMustVisit);
+      setStayQuery('');
+      setPlaceQuery('');
+      setPlaceFilter('ALL');
+      setStayGeoHits([]);
+      if (initialStay.mode === 'CUSTOM') {
+        setCustomExpanded(true);
+        setCustomName(initialStay.name);
+        setCustomAddress(initialStay.address);
+        setCustomPrice(String(initialStay.price_per_night_vnd || 650000));
+      } else {
+        setCustomExpanded(false);
+        setCustomName('');
+        setCustomAddress('');
+        setCustomPrice('650000');
+      }
+    }
+  }
+
+  // Fetch stays (curated + OSM search)
+  useEffect(() => {
+    if (!visible || tab !== 'STAY') return;
+    let cancelled = false;
+    const trimmed = stayQuery.trim();
+    const timer = setTimeout(() => {
+      setStayLoading(true);
+      const centerLat = destination.center_lat || destination.lat;
+      const centerLng = destination.center_lng || destination.lng;
+      const catalogReq = explorePlacesV3({
+        destination_id: destination.destination_id,
+        category: 'STAY',
+        q: trimmed || undefined,
+        sort: 'rating',
+        limit: 24,
+      })
+        .then(r => r.places)
+        .catch(() => [] as PlaceV3[]);
+
+      const geoReq =
+        trimmed.length >= 2
+          ? geocodeV3(`${trimmed}, ${destination.name}`, centerLat, centerLng)
+              .then(r => r.results || [])
+              .catch(() => [] as GeocodeHit[])
+          : Promise.resolve([] as GeocodeHit[]);
+
+      Promise.all([catalogReq, geoReq])
+        .then(([places, geos]) => {
+          if (cancelled) return;
+          setStayResults(places);
+          const existingNames = new Set(places.map(p => p.name.trim().toLowerCase()));
+          setStayGeoHits(geos.filter(g => !existingNames.has(g.name.trim().toLowerCase())).slice(0, 5));
+        })
+        .finally(() => {
+          if (!cancelled) setStayLoading(false);
+        });
+    }, trimmed ? 280 : 0);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [visible, tab, stayQuery, destination.destination_id, destination.name, destination.center_lat, destination.center_lng, destination.lat, destination.lng]);
+
+  // Fetch must-visit candidate places
+  useEffect(() => {
+    if (!visible || tab !== 'PLACES' || placeFilter === 'SAVED') return;
+    let cancelled = false;
+    const trimmed = placeQuery.trim();
+    const timer = setTimeout(() => {
+      setPlaceLoading(true);
+      explorePlacesV3({
+        destination_id: destination.destination_id,
+        category: placeFilter === 'ALL' ? undefined : placeFilter,
+        q: trimmed || undefined,
+        sort: 'rating',
+        limit: 30,
+      })
+        .then(res => {
+          if (cancelled) return;
+          setPlaceResults(res.places.filter(p => p.category !== 'STAY' && p.category !== 'UTILITY'));
+        })
+        .catch(() => {
+          if (!cancelled) setPlaceResults([]);
+        })
+        .finally(() => {
+          if (!cancelled) setPlaceLoading(false);
+        });
+    }, trimmed ? 260 : 0);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [visible, tab, placeQuery, placeFilter, destination.destination_id]);
+
+  const savedForDestination = useMemo(() => {
+    const q = placeQuery.trim().toLowerCase();
+    return savedPlaces
+      .map(s => s.place)
+      .filter((p): p is PlaceV3 => Boolean(p && p.destination_id === destination.destination_id && p.category !== 'STAY'))
+      .filter(p => !q || p.name.toLowerCase().includes(q) || (p.address || '').toLowerCase().includes(q));
+  }, [savedPlaces, destination.destination_id, placeQuery]);
+
+  const displayedPlaces = placeFilter === 'SAVED' ? savedForDestination : placeResults;
+  const mustVisitIds = useMemo(() => new Set(mustVisit.map(p => p.place_id)), [mustVisit]);
+
+  function toggleMustVisit(place: PlaceV3) {
+    setMustVisit(prev => {
+      if (prev.some(p => p.place_id === place.place_id)) {
+        return prev.filter(p => p.place_id !== place.place_id);
+      }
+      if (prev.length >= MAX_MUST_VISIT) return prev;
+      return [...prev, place];
+    });
+  }
+
+  function applyCustomStay() {
+    if (!customName.trim()) return;
+    const parsedPrice = Math.max(150_000, Number(customPrice.replace(/[^\d]/g, '')) || 650_000);
+    setStaySelection({
+      mode: 'CUSTOM',
+      name: customName.trim(),
+      address: customAddress.trim() || destination.name,
+      price_per_night_vnd: parsedPrice,
+    });
+    setCustomExpanded(false);
+  }
+
+  function handleConfirm() {
+    let finalStay = staySelection;
+    if (customExpanded && customName.trim()) {
+      const parsedPrice = Math.max(150_000, Number(customPrice.replace(/[^\d]/g, '')) || 650_000);
+      finalStay = {
+        mode: 'CUSTOM',
+        name: customName.trim(),
+        address: customAddress.trim() || destination.name,
+        price_per_night_vnd: parsedPrice,
+      };
+    }
+    onConfirm({
+      stay: finalStay,
+      mustVisitPlaces: mustVisit,
+    });
+    onClose();
+  }
+
+  const staySummaryLabel =
+    staySelection.mode === 'AI'
+      ? 'Lưu trú: AI tự chọn'
+      : `Lưu trú: ${staySelection.mode === 'CATALOG' ? staySelection.place.name : staySelection.name}`;
+
+  return (
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+      <View style={[styles.backdrop, { backgroundColor: theme.scrim }]}>
+        <View
+          style={[
+            styles.sheet,
+            {
+              backgroundColor: theme.bg,
+              borderColor: theme.border,
+              marginTop: Math.max(insets.top + 12, 32),
+            },
+          ]}
+        >
+          <View style={[styles.handle, { backgroundColor: theme.borderStrong }]} />
+
+          {/* Header */}
+          <View style={styles.header}>
+            <View style={{ flex: 1 }}>
+              <Text accessibilityRole="header" style={[styles.title, { color: theme.ink }]}>
+                Chọn địa điểm mong muốn
+              </Text>
+              <Text style={[styles.subtitle, { color: theme.muted }]} numberOfLines={1}>
+                {destination.name} · Tìm nơi lưu trú hoặc điểm nhất định muốn ghé
+              </Text>
+            </View>
+            <Pressable
+              onPress={onClose}
+              accessibilityRole="button"
+              accessibilityLabel="Đóng chọn địa điểm mong muốn"
+              style={[styles.closeBtn, { backgroundColor: theme.surface, borderColor: theme.border }]}
+            >
+              <AppIcon name="close" size={18} color={theme.ink} weight="bold" />
+            </Pressable>
+          </View>
+
+          {/* Two-Tab Switcher */}
+          <View style={[styles.segmentBar, { backgroundColor: theme.surfaceMuted, borderColor: theme.border }]}>
+            <Pressable
+              onPress={() => setTab('STAY')}
+              style={[
+                styles.segmentBtn,
+                tab === 'STAY' && { backgroundColor: theme.surface, borderColor: theme.border },
+              ]}
+            >
+              <AppIcon
+                name="home"
+                size={15}
+                color={tab === 'STAY' ? theme.primary : theme.muted}
+                weight={tab === 'STAY' ? 'duotone' : 'regular'}
+              />
+              <Text style={[styles.segmentText, { color: tab === 'STAY' ? theme.primary : theme.muted }]}>
+                Nơi lưu trú / Khu vực
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setTab('PLACES')}
+              style={[
+                styles.segmentBtn,
+                tab === 'PLACES' && { backgroundColor: theme.surface, borderColor: theme.border },
+              ]}
+            >
+              <AppIcon
+                name="pin"
+                size={15}
+                color={tab === 'PLACES' ? theme.primary : theme.muted}
+                weight={tab === 'PLACES' ? 'duotone' : 'regular'}
+              />
+              <Text style={[styles.segmentText, { color: tab === 'PLACES' ? theme.primary : theme.muted }]}>
+                Điểm muốn ghé {mustVisit.length > 0 ? `(${mustVisit.length})` : ''}
+              </Text>
+            </Pressable>
+          </View>
+
+          {tab === 'STAY' ? (
+            <>
+              {/* Search Stay / Area */}
+              <View style={[styles.searchBox, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+                <AppIcon name="search" size={18} color={theme.muted} weight="duotone" />
+                <TextInput
+                  value={stayQuery}
+                  onChangeText={setStayQuery}
+                  placeholder={`Tìm khách sạn, homestay, khu vực tại ${destination.name}...`}
+                  placeholderTextColor={theme.muted}
+                  style={[styles.searchInput, { color: theme.ink }]}
+                />
+                {stayLoading ? (
+                  <ActivityIndicator size="small" color={theme.primary} />
+                ) : stayQuery ? (
+                  <Pressable onPress={() => setStayQuery('')} hitSlop={8}>
+                    <AppIcon name="close" size={16} color={theme.muted} weight="bold" />
+                  </Pressable>
+                ) : null}
+              </View>
+
+              <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.listContent}>
+                {/* AI Auto Stay Option */}
+                <Pressable
+                  onPress={() => {
+                    setStaySelection({ mode: 'AI' });
+                    setCustomExpanded(false);
+                  }}
+                  style={[
+                    styles.cardRow,
+                    {
+                      backgroundColor: staySelection.mode === 'AI' ? theme.primarySoft : theme.surface,
+                      borderColor: staySelection.mode === 'AI' ? theme.primary : theme.border,
+                    },
+                  ]}
+                >
+                  <View style={[styles.iconCircle, { backgroundColor: theme.primarySoft }]}>
+                    <AppIcon name="sparkle" size={18} color={theme.primary} weight="duotone" />
+                  </View>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text style={[styles.rowTitle, { color: theme.ink }]}>AI tự chọn nơi lưu trú phù hợp</Text>
+                    <Text style={[styles.rowSub, { color: theme.muted }]}>
+                      Tự động chọn khách sạn / homestay đánh giá cao và cân đối theo ngân sách của bạn
+                    </Text>
+                  </View>
+                  {staySelection.mode === 'AI' && (
+                    <AppIcon name="checkCircle" size={20} color={theme.primary} weight="fill" />
+                  )}
+                </Pressable>
+
+                {/* Manual / Custom Stay Accordion */}
+                <View style={[styles.customBox, { backgroundColor: theme.surface, borderColor: customExpanded || staySelection.mode === 'CUSTOM' ? theme.primary : theme.border }]}>
+                  <Pressable
+                    onPress={() => setCustomExpanded(v => !v)}
+                    style={styles.customHeader}
+                  >
+                    <View style={[styles.iconCircle, { backgroundColor: theme.surfaceMuted }]}>
+                      <AppIcon name="pencil" size={16} color={theme.primary} weight="duotone" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.rowTitle, { color: theme.ink }]}>
+                        {staySelection.mode === 'CUSTOM' ? staySelection.name : 'Nhập tên / địa chỉ chỗ ở bạn muốn'}
+                      </Text>
+                      <Text style={[styles.rowSub, { color: theme.muted }]} numberOfLines={1}>
+                        {staySelection.mode === 'CUSTOM'
+                          ? `${staySelection.address} · ${formatCompactVnd(staySelection.price_per_night_vnd)}/đêm`
+                          : 'Dùng khi bạn đã đặt phòng hoặc muốn nhập một địa điểm riêng'}
+                      </Text>
+                    </View>
+                    <AppIcon
+                      name={customExpanded ? 'caretUp' : 'caretDown'}
+                      size={16}
+                      color={theme.muted}
+                      weight="bold"
+                    />
+                  </Pressable>
+
+                  {customExpanded && (
+                    <View style={styles.customFields}>
+                      <TextInput
+                        value={customName}
+                        onChangeText={setCustomName}
+                        placeholder="Tên khách sạn / Homestay / Khu vực *"
+                        placeholderTextColor={theme.muted}
+                        style={[styles.fieldInput, { backgroundColor: theme.bg, borderColor: theme.border, color: theme.ink }]}
+                      />
+                      <View style={styles.twoCol}>
+                        <TextInput
+                          value={customAddress}
+                          onChangeText={setCustomAddress}
+                          placeholder="Địa chỉ (không bắt buộc)"
+                          placeholderTextColor={theme.muted}
+                          style={[styles.fieldInput, { flex: 1.4, backgroundColor: theme.bg, borderColor: theme.border, color: theme.ink }]}
+                        />
+                        <TextInput
+                          value={customPrice}
+                          onChangeText={setCustomPrice}
+                          keyboardType="numeric"
+                          placeholder="Giá/đêm (VNĐ)"
+                          placeholderTextColor={theme.muted}
+                          style={[styles.fieldInput, { flex: 1, backgroundColor: theme.bg, borderColor: theme.border, color: theme.ink }]}
+                        />
+                      </View>
+                      <ActionButton
+                        label="Áp dụng địa điểm này"
+                        icon="check"
+                        variant="secondary"
+                        disabled={!customName.trim()}
+                        onPress={applyCustomStay}
+                      />
+                    </View>
+                  )}
+                </View>
+
+                {/* Curated / Catalog Stays */}
+                {stayResults.length > 0 && (
+                  <Text style={[styles.sectionHeading, { color: theme.muted }]}>
+                    GỢI Ý LƯU TRÚ TẠI {destination.name.toUpperCase()}
+                  </Text>
+                )}
+                {stayResults.map(st => {
+                  const selected = staySelection.mode === 'CATALOG' && staySelection.place.place_id === st.place_id;
+                  return (
+                    <Pressable
+                      key={st.place_id}
+                      onPress={() => {
+                        setStaySelection({ mode: 'CATALOG', place: st });
+                        setCustomExpanded(false);
+                      }}
+                      style={[
+                        styles.cardRow,
+                        {
+                          backgroundColor: selected ? theme.primarySoft : theme.surface,
+                          borderColor: selected ? theme.primary : theme.border,
+                        },
+                      ]}
+                    >
+                      <View style={[styles.iconCircle, { backgroundColor: theme.catStaySoft }]}>
+                        <AppIcon name="home" size={17} color={theme.catStay} weight="duotone" />
+                      </View>
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <Text numberOfLines={1} style={[styles.rowTitle, { color: theme.ink }]}>
+                          {st.name}
+                        </Text>
+                        <Text numberOfLines={1} style={[styles.rowSub, { color: theme.muted }]}>
+                          {st.address || destination.name}
+                        </Text>
+                        <Text style={[styles.priceMeta, { color: theme.primary }]}>
+                          {st.price_min_vnd > 0 ? `${formatCompactVnd(st.price_min_vnd)}/đêm` : 'Giá linh hoạt'} · ★{' '}
+                          {st.rating.toFixed(1)}
+                        </Text>
+                      </View>
+                      {selected ? (
+                        <AppIcon name="checkCircle" size={20} color={theme.primary} weight="fill" />
+                      ) : (
+                        <AppIcon name="plusCircle" size={20} color={theme.muted} weight="regular" />
+                      )}
+                    </Pressable>
+                  );
+                })}
+
+                {/* Live Geocode Results (any hotel/area on map) */}
+                {stayGeoHits.length > 0 && (
+                  <>
+                    <Text style={[styles.sectionHeading, { color: theme.muted }]}>
+                      KẾT QUẢ TÌM KIẾM BẢN ĐỒ (OPENSTREETMAP)
+                    </Text>
+                    {stayGeoHits.map(hit => {
+                      const selected =
+                        staySelection.mode === 'CUSTOM' &&
+                        staySelection.name === hit.name &&
+                        staySelection.lat === hit.lat;
+                      return (
+                        <Pressable
+                          key={hit.place_id}
+                          onPress={() => {
+                            setStaySelection({
+                              mode: 'CUSTOM',
+                              name: hit.name,
+                              address: hit.address || destination.name,
+                              lat: hit.lat,
+                              lng: hit.lng,
+                              price_per_night_vnd: 650_000,
+                            });
+                            setCustomExpanded(false);
+                          }}
+                          style={[
+                            styles.cardRow,
+                            {
+                              backgroundColor: selected ? theme.primarySoft : theme.surface,
+                              borderColor: selected ? theme.primary : theme.border,
+                            },
+                          ]}
+                        >
+                          <View style={[styles.iconCircle, { backgroundColor: theme.surfaceMuted }]}>
+                            <AppIcon name="pin" size={17} color={theme.primary} weight="duotone" />
+                          </View>
+                          <View style={{ flex: 1, gap: 2 }}>
+                            <Text numberOfLines={1} style={[styles.rowTitle, { color: theme.ink }]}>
+                              {hit.name}
+                            </Text>
+                            <Text numberOfLines={1} style={[styles.rowSub, { color: theme.muted }]}>
+                              {hit.address || destination.name}
+                            </Text>
+                          </View>
+                          {selected ? (
+                            <AppIcon name="checkCircle" size={20} color={theme.primary} weight="fill" />
+                          ) : (
+                            <AppIcon name="plusCircle" size={20} color={theme.muted} weight="regular" />
+                          )}
+                        </Pressable>
+                      );
+                    })}
+                  </>
+                )}
+
+                {!stayLoading && stayResults.length === 0 && stayGeoHits.length === 0 && !!stayQuery.trim() && (
+                  <Text style={[styles.emptyHint, { color: theme.muted }]}>
+                    Chưa tìm thấy &ldquo;{stayQuery.trim()}&rdquo; trong danh sách. Bạn có thể bấm mục nhập thủ công phía trên để thêm trực tiếp.
+                  </Text>
+                )}
+              </ScrollView>
+            </>
+          ) : (
+            <>
+              {/* Search Must-Visit Places */}
+              <View style={[styles.searchBox, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+                <AppIcon name="search" size={18} color={theme.muted} weight="duotone" />
+                <TextInput
+                  value={placeQuery}
+                  onChangeText={setPlaceQuery}
+                  placeholder={`Tìm điểm tham quan, quán ăn, cà phê tại ${destination.name}...`}
+                  placeholderTextColor={theme.muted}
+                  style={[styles.searchInput, { color: theme.ink }]}
+                />
+                {placeLoading ? (
+                  <ActivityIndicator size="small" color={theme.primary} />
+                ) : placeQuery ? (
+                  <Pressable onPress={() => setPlaceQuery('')} hitSlop={8}>
+                    <AppIcon name="close" size={16} color={theme.muted} weight="bold" />
+                  </Pressable>
+                ) : null}
+              </View>
+
+              {/* Category filter chips */}
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.filterRow}
+                style={{ flexGrow: 0 }}
+              >
+                {PLACE_FILTER_TABS.map(ft => {
+                  const active = placeFilter === ft.id;
+                  return (
+                    <Pressable
+                      key={ft.id}
+                      onPress={() => setPlaceFilter(ft.id)}
+                      style={[
+                        styles.filterChip,
+                        {
+                          backgroundColor: active ? theme.primary : theme.surface,
+                          borderColor: active ? theme.primary : theme.border,
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.filterText, { color: active ? theme.onPrimary : theme.ink }]}>
+                        {ft.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+
+              {/* Selected Must-Visit Pills */}
+              {mustVisit.length > 0 && (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.selectedStrip}
+                  style={{ flexGrow: 0 }}
+                >
+                  {mustVisit.map(p => (
+                    <Pressable
+                      key={p.place_id}
+                      onPress={() => toggleMustVisit(p)}
+                      style={[styles.selectedPill, { backgroundColor: theme.primarySoft, borderColor: theme.primary }]}
+                    >
+                      <Text numberOfLines={1} style={[styles.selectedPillText, { color: theme.primary }]}>
+                        {p.name}
+                      </Text>
+                      <AppIcon name="close" size={12} color={theme.primary} weight="bold" />
+                    </Pressable>
+                  ))}
+                </ScrollView>
+              )}
+
+              <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.listContent}>
+                {displayedPlaces.map(place => {
+                  const picked = mustVisitIds.has(place.place_id);
+                  const reachedLimit = !picked && mustVisit.length >= MAX_MUST_VISIT;
+                  return (
+                    <Pressable
+                      key={place.place_id}
+                      disabled={reachedLimit}
+                      onPress={() => toggleMustVisit(place)}
+                      style={[
+                        styles.cardRow,
+                        {
+                          backgroundColor: picked ? theme.primarySoft : theme.surface,
+                          borderColor: picked ? theme.primary : theme.border,
+                          opacity: reachedLimit ? 0.5 : 1,
+                        },
+                      ]}
+                    >
+                      <View style={[styles.iconCircle, { backgroundColor: theme.surfaceMuted }]}>
+                        <AppIcon
+                          name={
+                            place.category === 'FOOD'
+                              ? 'food'
+                              : place.category === 'CAFE'
+                                ? 'coffee'
+                                : 'camera'
+                          }
+                          size={17}
+                          color={theme.primary}
+                          weight="duotone"
+                        />
+                      </View>
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <Text numberOfLines={1} style={[styles.rowTitle, { color: theme.ink }]}>
+                          {place.name}
+                        </Text>
+                        <Text numberOfLines={1} style={[styles.rowSub, { color: theme.muted }]}>
+                          {place.address || destination.name}
+                        </Text>
+                        <Text style={[styles.priceMeta, { color: theme.muted }]}>
+                          ★ {place.rating.toFixed(1)}
+                          {place.price_min_vnd > 0 ? ` · từ ${formatCompactVnd(place.price_min_vnd)}` : ' · Miễn phí'}
+                        </Text>
+                      </View>
+                      <AppIcon
+                        name={picked ? 'checkCircle' : 'plusCircle'}
+                        size={21}
+                        color={picked ? theme.primary : theme.muted}
+                        weight={picked ? 'fill' : 'regular'}
+                      />
+                    </Pressable>
+                  );
+                })}
+
+                {!placeLoading && displayedPlaces.length === 0 && (
+                  <Text style={[styles.emptyHint, { color: theme.muted }]}>
+                    {placeFilter === 'SAVED'
+                      ? `Bạn chưa lưu địa điểm nào tại ${destination.name}.`
+                      : 'Không tìm thấy địa điểm phù hợp. Thử từ khóa khác nhé!'}
+                  </Text>
+                )}
+              </ScrollView>
+            </>
+          )}
+
+          {/* Sticky Footer */}
+          <View
+            style={[
+              styles.footer,
+              {
+                borderTopColor: theme.border,
+                paddingBottom: Math.max(insets.bottom, 14),
+              },
+            ]}
+          >
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text numberOfLines={1} style={[styles.footerTitle, { color: theme.ink }]}>
+                {staySummaryLabel}
+              </Text>
+              <Text style={[styles.footerSub, { color: theme.muted }]}>
+                {mustVisit.length > 0
+                  ? `${mustVisit.length} địa điểm ưu tiên ghé thăm`
+                  : 'Chưa ghim điểm tham quan riêng (AI tự chọn tối ưu)'}
+              </Text>
+            </View>
+            <Pressable
+              onPress={handleConfirm}
+              style={[styles.confirmBtn, { backgroundColor: theme.primary }]}
+            >
+              <Text style={[styles.confirmBtnText, { color: theme.onPrimary }]}>Xác nhận</Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  backdrop: {
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
+  sheet: {
+    flex: 1,
+    borderTopLeftRadius: radius.xxl,
+    borderTopRightRadius: radius.xxl,
+    borderTopWidth: 1,
+    paddingHorizontal: spacing.md,
+    paddingTop: 10,
+    width: '100%',
+    maxWidth: 660,
+    alignSelf: 'center',
+    gap: 10,
+  },
+  handle: {
+    width: 42,
+    height: 4,
+    borderRadius: 2,
+    alignSelf: 'center',
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  title: {
+    fontSize: 19,
+    fontFamily: fonts.sansBold,
+    letterSpacing: -0.3,
+  },
+  subtitle: {
+    fontSize: 12,
+    fontFamily: fonts.sans,
+    marginTop: 2,
+  },
+  closeBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  segmentBar: {
+    flexDirection: 'row',
+    padding: 4,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    gap: 4,
+  },
+  segmentBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 9,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
+  segmentText: {
+    fontSize: 12.5,
+    fontFamily: fonts.sansBold,
+  },
+  searchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1,
+    borderRadius: radius.md,
+    paddingHorizontal: 12,
+    minHeight: 44,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 13.5,
+    fontFamily: fonts.sans,
+    paddingVertical: 8,
+  },
+  filterRow: {
+    gap: 8,
+    paddingVertical: 2,
+  },
+  filterChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+  },
+  filterText: {
+    fontSize: 12,
+    fontFamily: fonts.sansSemiBold,
+  },
+  selectedStrip: {
+    gap: 6,
+    paddingVertical: 2,
+  },
+  selectedPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    maxWidth: 200,
+  },
+  selectedPillText: {
+    fontSize: 12,
+    fontFamily: fonts.sansSemiBold,
+  },
+  listContent: {
+    gap: 8,
+    paddingBottom: 20,
+  },
+  sectionHeading: {
+    fontSize: 11,
+    fontFamily: fonts.monoBold,
+    letterSpacing: 0.4,
+    marginTop: 6,
+  },
+  cardRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 12,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+  },
+  iconCircle: {
+    width: 38,
+    height: 38,
+    borderRadius: radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rowTitle: {
+    fontSize: 14,
+    fontFamily: fonts.sansBold,
+  },
+  rowSub: {
+    fontSize: 12,
+    fontFamily: fonts.sans,
+  },
+  priceMeta: {
+    fontSize: 11.5,
+    fontFamily: fonts.monoBold,
+    marginTop: 1,
+  },
+  customBox: {
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    padding: 12,
+    gap: 10,
+  },
+  customHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  customFields: {
+    gap: 8,
+    paddingTop: 4,
+  },
+  fieldInput: {
+    minHeight: 42,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    fontSize: 13.5,
+    fontFamily: fonts.sans,
+  },
+  twoCol: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  emptyHint: {
+    fontSize: 13,
+    fontFamily: fonts.sans,
+    textAlign: 'center',
+    paddingVertical: 24,
+  },
+  footer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    borderTopWidth: 1,
+    paddingTop: 12,
+  },
+  footerTitle: {
+    fontSize: 13,
+    fontFamily: fonts.sansBold,
+  },
+  footerSub: {
+    fontSize: 11.5,
+    fontFamily: fonts.sans,
+  },
+  confirmBtn: {
+    paddingHorizontal: 18,
+    paddingVertical: 11,
+    borderRadius: radius.md,
+    minHeight: 44,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  confirmBtnText: {
+    fontSize: 14,
+    fontFamily: fonts.sansBold,
+  },
+});

@@ -829,6 +829,113 @@ def generate_packing_checklist(
     return items
 
 
+def _round_50k(amount: float) -> int:
+    return max(50_000, int(round(amount / 50_000.0)) * 50_000)
+
+
+def estimate_trip_budget(
+    *,
+    user_id: str,
+    destination: dict[str, Any],
+    start_date: date,
+    end_date: date,
+    transport_mode: str = "LOCAL_ONLY",
+    travel_group: str = "SOLO",
+    pace: str = "BALANCED",
+    interests: list[str] | None = None,
+    stay_place_id: str | None = None,
+    custom_stay: dict[str, Any] | None = None,
+    origin: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Compute a grounded, realistic AI-recommended trip budget with category breakdown."""
+    days_count = max(1, (end_date - start_date).days + 1)
+    nights = max(0, days_count - 1)
+    center_lat = float(destination.get("center_lat") or destination["lat"])
+    center_lng = float(destination.get("center_lng") or destination["lng"])
+
+    profile = tstore.get_traveler_profile(user_id)
+    budget_tier = profile.get("budget_tier", "MODERATE")
+
+    transport_vnd = _estimate_transport_cost(transport_mode, days_count, origin, center_lat, center_lng)
+    recommended_stay = select_stay_for_trip(
+        user_id=user_id,
+        destination=destination,
+        stay_place_id=stay_place_id,
+        custom_stay=custom_stay,
+        budget_vnd=None,
+        nights=nights,
+        budget_tier=budget_tier,
+        reserved_non_stay_vnd=transport_vnd + days_count * 260_000,
+    )
+    stay_vnd = (
+        int(recommended_stay.get("price_per_night_vnd") or 0) * nights
+        if (recommended_stay and nights > 0)
+        else 0
+    )
+
+    # Calibrate daily food & activity baseline from destination avg budget + pace + group
+    dest_daily_ref = int(destination.get("avg_daily_budget_vnd") or 1_050_000)
+    city_factor = max(0.85, min(1.45, dest_daily_ref / 1_000_000.0))
+    pace_key = (pace or "BALANCED").upper()
+    pace_food = {"RELAXED": 260_000, "BALANCED": 330_000, "PACKED": 400_000}.get(pace_key, 330_000)
+    pace_act = {"RELAXED": 130_000, "BALANCED": 190_000, "PACKED": 260_000}.get(pace_key, 190_000)
+
+    group_key = (travel_group or "SOLO").upper()
+    # Stay room is typically shared for couples/small groups; food/activities scale lightly per profile
+    group_food_mult = {"SOLO": 1.0, "COUPLE": 1.15, "FRIENDS": 1.1, "FAMILY": 1.25}.get(group_key, 1.0)
+    interest_set = {str(x).lower() for x in (interests or [])}
+    interest_act_bonus = 35_000 if ({"adventure", "culture", "photo"} & interest_set) else 0
+
+    food_vnd = _round_50k(days_count * pace_food * city_factor * group_food_mult)
+    activities_vnd = _round_50k(days_count * (pace_act + interest_act_bonus) * city_factor)
+    subtotal = stay_vnd + transport_vnd + food_vnd + activities_vnd
+    buffer_vnd = _round_50k(max(150_000, subtotal * 0.12))
+    recommended_total = _round_50k(subtotal + buffer_vnd)
+    range_min = _round_50k(max(200_000, subtotal * 0.92))
+    range_max = _round_50k(recommended_total * 1.18)
+
+    mode_vi = {
+        "FLIGHT": "máy bay",
+        "CAR": "ô tô",
+        "BUS": "xe khách",
+        "TRAIN": "tàu hỏa",
+        "MOTORBIKE": "xe máy",
+        "LOCAL_ONLY": "di chuyển nội thành",
+    }.get((transport_mode or "LOCAL_ONLY").upper(), "di chuyển nội thành")
+    pace_vi = {"RELAXED": "thư giãn", "BALANCED": "cân bằng", "PACKED": "khám phá trọn vẹn"}.get(
+        pace_key, "cân bằng"
+    )
+    stay_note = (
+        f" lưu trú {nights} đêm (gợi ý {recommended_stay['name']}),"
+        if (recommended_stay and nights > 0)
+        else ""
+    )
+    explanation = (
+        f"AI ước tính ngân sách hợp lý cho hành trình {days_count}N{nights}Đ tại {destination['name']} "
+        f"({mode_vi}, nhịp độ {pace_vi}): bao gồm{stay_note} chi phí di chuyển, ăn uống, vé tham quan và ~12% dự phòng."
+    )
+
+    return {
+        "destination_id": destination["destination_id"],
+        "destination_name": destination["name"],
+        "days_count": days_count,
+        "nights": nights,
+        "recommended_budget_vnd": recommended_total,
+        "range_min_vnd": range_min,
+        "range_max_vnd": range_max,
+        "breakdown": {
+            "stay_vnd": stay_vnd,
+            "transport_vnd": transport_vnd,
+            "food_vnd": food_vnd,
+            "activities_vnd": activities_vnd,
+            "buffer_vnd": buffer_vnd,
+        },
+        "recommended_stay": recommended_stay,
+        "explanation": explanation,
+        "source": "AI_ESTIMATE",
+    }
+
+
 def generate_realistic_trip(
     *,
     user_id: str,
@@ -842,6 +949,7 @@ def generate_realistic_trip(
     pace: str = "BALANCED",
     interests: list[str] | None = None,
     budget_vnd: int | None = None,
+    ai_suggested_budget: bool = False,
     stay_place_id: str | None = None,
     custom_stay: dict[str, Any] | None = None,
     must_include_place_ids: list[str] | None = None,
@@ -856,6 +964,26 @@ def generate_realistic_trip(
     center_lat = float(destination.get("center_lat") or destination["lat"])
     center_lng = float(destination.get("center_lng") or destination["lng"])
     interest_set = set(interests or ["nature", "food", "coffee"])
+
+    if ai_suggested_budget or budget_vnd is None:
+        est = estimate_trip_budget(
+            user_id=user_id,
+            destination=destination,
+            start_date=start_date,
+            end_date=end_date,
+            transport_mode=transport_mode,
+            travel_group=travel_group,
+            pace=pace,
+            interests=list(interest_set),
+            stay_place_id=None if ai_suggested_budget else stay_place_id,
+            custom_stay=None if ai_suggested_budget else custom_stay,
+            origin=origin,
+        )
+        budget_vnd = est["recommended_budget_vnd"]
+        if ai_suggested_budget:
+            # Hand full stay & planning selection over to AI
+            stay_place_id = None
+            custom_stay = None
 
     profile = tstore.get_traveler_profile(user_id)
     budget_tier = profile.get("budget_tier", "MODERATE")

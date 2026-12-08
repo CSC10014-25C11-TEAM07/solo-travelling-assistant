@@ -20,3 +20,8 @@
 - Before touching code, check `git status` and preserve uncommitted work.
 - Add automated regression tests for core scheduling, editing, replanning, and API invariants using isolated test databases (never mutate `backend/app.sqlite3` in tests).
 - Run relevant backend tests (`unittest`) and mobile checks (`tsc --noEmit`, `npm run lint`) before claiming completion, and report exact commands and limitations honestly.
+
+## 4. Mandatory Features & Changes Log (`Updates/`)
+
+- After every feature addition, UI/UX update, backend/API change, or bug fix, **always** update `Updates/CHANGELOG.md` (reverse-chronological, newest changes at the top) before finishing the task.
+- For substantial feature updates or module overhauls, also create or update a dated summary file in `Updates/YYYY-MM-DD-<short-slug>.md` detailing what changed, affected files, API contracts, and verification results, and link it from `Updates/CHANGELOG.md`.
