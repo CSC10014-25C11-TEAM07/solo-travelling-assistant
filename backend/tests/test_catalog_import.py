@@ -202,7 +202,7 @@ class CatalogImportTests(unittest.TestCase):
                         # Verify new place immediately appears in Explore API AND AI Assistant RAG!
                         token = client.post("/api/v1/auth/demo-login").json()["access_token"]
                         headers = {"Authorization": f"Bearer {token}"}
-                        explore = client.get("/api/v1/places?limit=500", headers=headers).json()
+                        explore = client.get("/api/v1/places?limit=1000", headers=headers).json()
                         self.assertEqual(explore["total"], base_total)
                         self.assertTrue(any(p["place_id"] == "DL-SG-999" for p in explore["places"]))
 

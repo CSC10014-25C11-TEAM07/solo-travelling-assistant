@@ -255,8 +255,8 @@ export function PlanBuilderModal({
     let active = true;
     Promise.all([
       getPlanPresets().catch(() => null),
-      fetchRichPlaces({ category: 'STAY', limit: 100 }).catch(() => null),
-      fetchRichPlaces({ limit: 500 }).catch(() => null),
+      fetchRichPlaces({ category: 'STAY', limit: 150 }).catch(() => null),
+      fetchRichPlaces({ limit: 1000 }).catch(() => null),
     ]).then(([presetsRes, staysRes, allRes]) => {
       if (!active) return;
       if (presetsRes) {

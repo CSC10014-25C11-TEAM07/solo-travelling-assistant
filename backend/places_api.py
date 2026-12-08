@@ -120,7 +120,7 @@ def list_rich_places(
     lat: float | None = Query(default=None),
     lng: float | None = Query(default=None),
     radius_km: float | None = Query(default=None, gt=0),
-    limit: int = Query(default=250, ge=1, le=1000),
+    limit: int = Query(default=500, ge=1, le=1000),
     account=Depends(authenticate),
 ):
     if isinstance(account, JSONResponse):

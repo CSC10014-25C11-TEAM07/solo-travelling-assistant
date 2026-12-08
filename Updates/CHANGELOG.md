@@ -4,6 +4,20 @@ Reverse-chronological log of product features, UI/UX improvements, backend APIs,
 
 ---
 
+## [2026-12-08 · Batch 2] — Curated Đà Lạt Catalog Expansion (228 → 483 Places) & UI/API Limit Sync
+
+### Added
+- **255 Cleaned Verified Đà Lạt Places + Real Google Maps Photos** (`backend/data/dalat_rich_catalog.json`, `backend/static/places/`):
+  - Cleaned & deduplicated 472 Apify Google Maps JSON items (`rating >= 4.2`, `reviewsCount >= 25` or `>= 15` for niche sightseeing/motorbike rentals; excluded spam/karaoke/charity/duplicate pins), adding **255 verified places** (`+121 FOOD`, `+65 COFFEE`, `+30 STAY`, `+20 UTILITY` motorbike rentals, `+19 SIGHTSEEING`).
+  - Expanded total verified catalog from **`228 → 483`** records (**`463` curated in-city Đà Lạt places**, `STAY: 87`, `COFFEE: 116`, `FOOD: 177`, `SIGHTSEEING: 64`, `UTILITY: 34`, `EN_ROUTE_REST: 5`).
+  - Downloaded and compressed **255/255** real Google Maps photos locally into 560px progressive JPEGs (`+8.84 MB` total; all 483 entries verified with valid local images).
+
+### Changed
+- **Cross-Layer UI & API Limit Sync** (per `.agent/rules/project-rules.md` Section 5):
+  - Raised `mobile/src/app/(tabs)/explore.tsx` (`limit: 500 → 1000`), `mobile/src/components/travel/PreferredLocationPickerModal.tsx` (`100/180 → 150/450`), `mobile/src/components/v2/PlanBuilderModal.tsx` (`100/500 → 150/1000`), and backend default limits (`backend/travel_api.py`, `backend/places_api.py`: default `500`, max `1000`) so Explore & pickers display all `463` curated Đà Lạt places without truncation.
+
+---
+
 ## [2026-12-08] — Curated Catalog Expansion (228 Places), Dynamic Import Toolkit & UI Count Sync
 
 ### Added
