@@ -13,7 +13,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppIcon } from '@/components/ui/AppIcon';
-import { ActionButton, ThemeToggleButton } from '@/components/ui/travel-primitives';
+import { ActionButton } from '@/components/ui/travel-primitives';
 import { login, register } from '@/features/plan/api';
 import { usePlan } from '@/features/plan/state';
 import { useTravel } from '@/features/travel/context';
@@ -78,7 +78,6 @@ export default function Register() {
               <AppIcon name="arrowLeft" size={16} color={theme.ink} weight="bold" />
               <Text style={[styles.backText, { color: theme.ink }]}>Đăng nhập</Text>
             </Pressable>
-            <ThemeToggleButton compact />
           </View>
 
           <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>

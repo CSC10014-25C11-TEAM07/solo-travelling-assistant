@@ -214,8 +214,8 @@ export default function AssistantConciergeScreen() {
             <Text style={[styles.richTitle, { color: theme.success, flex: 1 }]}>{card.title}</Text>
           </View>
           <Text style={[styles.richSub, { color: theme.inkSecondary }]}>
-            Tổng đã chi: {formatCurrencyVnd(card.total_spent_vnd)}
-            {card.budget_vnd ? ` / ${formatCurrencyVnd(card.budget_vnd)}` : ''}
+            Tổng đã chi: {formatCurrencyVnd(card.total_spent_vnd, '0 VND')}
+            {card.budget_vnd ? ` / ${formatCurrencyVnd(card.budget_vnd, '0 VND')}` : ''}
           </Text>
         </View>
       );

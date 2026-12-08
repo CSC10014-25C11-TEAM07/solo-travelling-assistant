@@ -4,47 +4,30 @@ Reverse-chronological log of product features, UI/UX improvements, backend APIs,
 
 ---
 
-## [2026-12-08 · Batch 2] — Curated Đà Lạt Catalog Expansion (228 → 483 Places) & UI/API Limit Sync
-
-### Added
-- **255 Cleaned Verified Đà Lạt Places + Real Google Maps Photos** (`backend/data/dalat_rich_catalog.json`, `backend/static/places/`):
-  - Cleaned & deduplicated 472 Apify Google Maps JSON items (`rating >= 4.2`, `reviewsCount >= 25` or `>= 15` for niche sightseeing/motorbike rentals; excluded spam/karaoke/charity/duplicate pins), adding **255 verified places** (`+121 FOOD`, `+65 COFFEE`, `+30 STAY`, `+20 UTILITY` motorbike rentals, `+19 SIGHTSEEING`).
-  - Expanded total verified catalog from **`228 → 483`** records (**`463` curated in-city Đà Lạt places**, `STAY: 87`, `COFFEE: 116`, `FOOD: 177`, `SIGHTSEEING: 64`, `UTILITY: 34`, `EN_ROUTE_REST: 5`).
-  - Downloaded and compressed **255/255** real Google Maps photos locally into 560px progressive JPEGs (`+8.84 MB` total; all 483 entries verified with valid local images).
-
-### Changed
-- **Cross-Layer UI & API Limit Sync** (per `.agent/rules/project-rules.md` Section 5):
-  - Raised `mobile/src/app/(tabs)/explore.tsx` (`limit: 500 → 1000`), `mobile/src/components/travel/PreferredLocationPickerModal.tsx` (`100/180 → 150/450`), `mobile/src/components/v2/PlanBuilderModal.tsx` (`100/500 → 150/1000`), and backend default limits (`backend/travel_api.py`, `backend/places_api.py`: default `500`, max `1000`) so Explore & pickers display all `463` curated Đà Lạt places without truncation.
-
----
-
-## [2026-12-08] — Curated Catalog Expansion (228 Places), Dynamic Import Toolkit & UI Count Sync
-
-### Added
-- **Dynamic Catalog Import Toolkit** (`backend/catalog_import_utils.py`, `backend/scripts/import_places.py`, `backend/data/places_import_template.csv`, `backend/data/IMPORT_TEMPLATE_GUIDE.md`, `backend/tests/test_catalog_import.py`):
-  - Added SQLite `catalog_places_overrides` table and persistent `place_photos/` storage in `backend/upgrade_store.py` so newly imported places & photos appear live without redeploying code.
-  - Added fail-closed `X-Admin-Token` endpoints `POST /api/v1/places/admin/import` and `GET /api/v1/places/admin/export` in `backend/places_api.py`.
-  - Built zero-dependency CSV/XLSX/JSON CLI importer with strict coordinate/hours/price validation, `< 150m` smart duplicate upsert, local/URL photo caching, `--dry-run`, and `--export-snapshot`.
-- **120 Cleaned Verified Đà Lạt Places + Real Photos** (`backend/data/dalat_rich_catalog.json`, `backend/static/places/`):
-  - Cleaned & deduplicated 200 Apify Google Maps rows into 120 verified additions (`+41 STAY`, `+35 FOOD`, `+27 COFFEE`, `+17 SIGHTSEEING`), expanding the catalog from `108 → 228` total records (`208` in-city curated Đà Lạt places).
-  - Downloaded all 120 Google Maps photos locally and optimized all 219 static place photos (`49.18 MB → 11.26 MB`, 640px progressive JPEG).
-
-### Changed & Fixed
-- **Cross-Layer UI & API Place Count Sync**:
-  - Updated `GET /api/v3/explore/places` (`backend/travel_api.py`) to compute and return true `total` matched records before applying `limit` (raised `limit <= 1000`, default `250`) and added `places_count` to `GET /api/v3/destinations/search`.
-  - Updated `mobile/src/app/(tabs)/explore.tsx` (`limit: 500`, rendering API `res.total` on both Map pill & List header) so Explore displays all `208` curated Đà Lạt places instead of truncating at `120`.
-  - Raised picker limits in `mobile/src/components/travel/PreferredLocationPickerModal.tsx` (`100` stays / `180` places) and `mobile/src/components/v2/PlanBuilderModal.tsx` (`100` stays / `500` places), and made `backend/ai_service.py` catalog count copy & citations dynamic.
-- **Mobile Route Type Fix & PythonAnywhere Deploy Reliability**:
-  - Fixed stale `router.replace('/plan') → '/(tabs)/trip'` in `mobile/src/components/glass/travel-ui.tsx`.
-  - Added automatic stale release archive pruning and non-secret HTTP error logging in `backend/scripts/deploy_pythonanywhere.py`.
-
----
-
-## [Unreleased · 2026-12-08] — Create Trip Module Overhaul (`vndt4-personal-dev`)
+## [Unreleased · 2026-12-08] — Dedicated Search Engine, White & Light Blue Theme, Dynamic Explore Backdrop, 1-Click Launcher & Create Trip Overhaul (`vndt4-personal-dev`)
 
 > Detailed breakdown: [2026-12-08-create-trip-overhaul.md](./2026-12-08-create-trip-overhaul.md)
 
 ### Added
+- **Currency & Expense Formatter Utility + Tests** (`mobile/src/utils/currency.ts`, `mobile/tests/currency.test.mjs`):
+  - Extracted dependency-free VND formatters (`formatCurrencyVnd`, `formatCompactVnd`, `formatExpenseVnd`, `formatPriceRangeV3`) with configurable `zeroLabel` (`ZERO_EXPENSE_LABEL = '0 VND'`) and re-exported them through `mobile/src/services/travel-api.ts`.
+- **Dedicated Search Engine Screen (`Công cụ tìm kiếm`)** (`mobile/src/app/search.tsx`, `mobile/src/services/search-history.ts`, `mobile/src/services/search-history-core.ts`, `mobile/tests/search-history.test.mjs`):
+  - Full-screen dedicated `/search` route launched from both `Khám phá` (`(tabs)/index.tsx`) and `Bản đồ` (`(tabs)/explore.tsx`) with auto-focused search input, category filters (`Tất cả`, `Lưu trú`, `Ẩm thực`, `Cà phê`, `Tham quan`), and smooth slide/fade transition in `_layout.tsx`.
+  - **Persistent Search History (`Tìm kiếm gần đây`)**: saves up to 12 deduplicated recent queries, destinations, and places (`expo-secure-store` on native / `localStorage` on web), prominently displayed at the top with per-item remove (`✕`), `"Xóa tất cả"`, and quick-starter keyword chips when empty.
+  - **Contextual 2-Column Visual Grid Suggestions & Results**: completely removed **Điểm đến thịnh hành** (Trending Destinations); displays active-location context badge (`Đang tìm tại <location>`), location-specific quick-starter keywords from `activeDestination.highlights`, and 2-column visual image grids strictly scoped to the user's currently selected location (`Gợi ý khám phá tại <location>` and live debounced search results) plus a `"Xem trên Bản đồ"` hand-off CTA.
+- **Dynamic Destination Background & AEROFLY-Inspired `Khám phá` Redesign** (`mobile/src/components/travel/DynamicDestinationBackdrop.tsx`, `mobile/src/app/(tabs)/index.tsx`):
+  - Added full-bleed `DynamicDestinationBackdrop` that dynamically switches to the currently selected destination's photography with a smooth 480ms Reanimated crossfade and SVG white/sky-blue atmospheric mist gradients.
+  - Redesigned `Khám phá` (`Explore`) with an editorial destination header (`Region` / bold city switcher), frosted pill search bar + AI shortcut, floating destination badge, dual frosted weather & active-trip widgets, white pastel-tinted quick category cards, and visual photo-thumbnail destination switcher cards.
+  - Set `FALLBACK_DALAT.hero_image_url` in `mobile/src/features/travel/context.tsx` so the initial Đà Lạt backdrop paints immediately.
+- **2-Column Visual Accommodation Grid & Category Bar Fix** (`mobile/src/components/travel/PreferredLocationPickerModal.tsx`):
+  - Upgraded **Gợi ý lưu trú** (Accommodation Suggestions) from plain text rows into a 2-column visual image grid using `expo-image` + `resolveAssetUrl`, with floating `★ rating` pills, top-right selection badges, 2-line stay titles, addresses, and nightly prices.
+  - Added photo thumbnails to **Điểm muốn ghé** (Places to Visit) rows and fixed the top category filter bar rendering bug by wrapping horizontal strips in non-collapsing `flexShrink: 0` containers with fixed-height icon+label chips and explicit `flex: 1` on the main results scroll view.
+- **1-Click Windows App Launcher** (`start-app.bat`):
+  - Double-click root batch script launching both the **FastAPI backend** (`port 8002`, `--reload`) and **Expo Mobile & Web dev server** (`port 8081`, `--lan`) in dedicated titled terminal windows.
+  - Auto-detects the machine's active LAN IPv4 address, syncs `mobile/.env` (`EXPO_PUBLIC_API_URL`, UTF-8 without BOM), and passes `--clear` to Expo automatically whenever the IP changes.
+  - Validates Python (`backend/.venv` with fallback to Python 3.12 / PATH), loads `backend/.env` if present, installs `mobile/node_modules` via `npm ci` if missing, skips duplicate backend startup if port `8002` is already listening, and supports `--check` preflight dry-run mode.
+- **Persistent Changelog Rule** (`.agent/rules/project-rules.md`):
+  - Added Section 4 (`Mandatory Features & Changes Log`) requiring every feature, UI/UX update, API change, or bug fix to update `Updates/CHANGELOG.md` (newest first).
 - **Traveloka-Style Date Range Calendar Modal** (`mobile/src/components/travel/TravelDateRangeModal.tsx`):
   - Full-sheet vertically scrollable 12-month calendar with sky-blue header (`Ngày Ở · Thời gian đi`), sticky active month header with month-jump chevrons (`∧` / `∨`), and Monday–Sunday weekday grid (`Cn` and fixed Vietnamese holidays highlighted in red).
   - Connected blue range selection strip with ringed white start/end date circles, disabled past dates, and 1–14 day trip-span enforcement.
@@ -59,11 +42,23 @@ Reverse-chronological log of product features, UI/UX improvements, backend APIs,
   - Added `test_ai_budget_estimation_and_ai_handover_trip_generation` verifying budget estimation across 1-day, 3-day, curated, and non-curated cities, 14-day validation, full AI hand-off, and must-visit place pinning.
 
 ### Changed
+- **Expense Tracking Zero Display (`Thực tế đã chi`)** (`mobile/src/utils/currency.ts`, `mobile/src/services/travel-api.ts`, `mobile/src/app/(tabs)/trip.tsx`, `mobile/src/app/(tabs)/index.tsx`, `mobile/src/app/(tabs)/assistant.tsx`, `mobile/src/components/travel/TripWizardModal.tsx`):
+  - Updated `Thực tế đã chi`, `Đã chi`, `Còn lại`, trip estimated totals/breakdowns, and expense cards to display **`0 VND`** whenever there are no logged expenses (`<= 0`) instead of `"Miễn phí"` ("Free"), while keeping `"Miễn phí"` strictly for free-admission attractions.
+- **Itinerary Stop Card Interactions** (`mobile/src/app/(tabs)/trip.tsx`):
+  - Decoupled stop card taps from edit mode: tapping an itinerary location box now navigates directly to the place detail view (`/place/[id]`, with a subtle right chevron cue when `place_id` is linked), while the edit sheet (`setEditingItem`) is strictly bound to the dedicated bottom-right pencil button (`Sửa điểm`).
+  - Separated card controls (`Đánh dấu đến`, reorder arrows, edit button) into a dedicated sibling footer row so native/web press events never collide, and made the `PREP` tab Stay card open `/place/[id]` when linked.
+- **Global Clean Sans-Serif Typography** (`mobile/src/theme/tokens.ts`, `mobile/src/app/_layout.tsx`, `mobile/src/constants/theme.ts`, `mobile/src/global.css`, `mobile/src/components/themed-text.tsx`, `mobile/tests/theme-contrast.test.mjs`):
+  - Unified the entire app onto clean **`Be Vietnam Pro`** sans-serif (with system sans-serif fallback on web/native), removing `JetBrains Mono`, `Playfair Display`, `ui-serif`, and `ui-monospace` tokens and font imports across native and web CSS, and updated web `:focus-visible` outline to `#006EC7`.
+- **Global White & Light Blue Theme + Dark Mode Removed** (`mobile/src/theme/tokens.ts`, `mobile/src/theme/ThemeProvider.tsx`, `mobile/src/hooks/use-color-scheme*.ts`, `mobile/app.json`, `mobile/src/components/ui/travel-primitives.tsx`, `mobile/src/app/login.tsx`, `mobile/src/app/register.tsx`, `mobile/src/app/(tabs)/profile.tsx`):
+  - Shifted the entire app to a clean **white & light blue** palette (`#F2F8FF` cloud-blue canvas, `#FFFFFF` pure white surfaces, `#D6E8FB` sky borders, `#006EC7` azure primary, `#0270C4` sky-blue hero surfaces) verified against WCAG AA (≥ 4.5:1) contrast.
+  - Permanently disabled dark mode across native and web (`userInterfaceStyle: "light"`, `resolveThemeScheme` / `getPalette` / `ThemeProvider` / `useColorScheme` locked to light) and removed all dark mode toggles and segmented appearance controls from every screen.
 - **Step 1 — Time / Duration (`Thời gian`)** (`mobile/src/components/travel/TripWizardModal.tsx`):
   - Replaced duration preset chips, day stepper, and manual `YYYY-MM-DD` text input with a Traveloka-style date range card launching `TravelDateRangeModal`, keeping arrival/departure time inputs underneath.
-- **Step 2 — Budget (`Ngân sách`)** (`mobile/src/components/travel/TripWizardModal.tsx`):
-  - Removed all preset budget chips (`BUDGET_PRESETS`) and enforced **mandatory** custom VND input (`>= 200.000 đ`) with live thousand-separator formatting and inline validation.
-  - Added **"Gợi ý từ AI (AI Suggestion)"** directly beneath the budget input: activating it fetches and renders the AI-estimated budget & category breakdown inline on screen and hands accommodation and itinerary selection completely over to AI (`ai_suggested_budget: true`).
+- **Step 2 — Budget (`Ngân sách dự kiến`)** (`mobile/src/components/travel/TripWizardModal.tsx`, `backend/planner_engine.py`, `backend/travel_api.py`):
+  - Positioned the entire Budget section at the **very bottom** of Step 2 (after `Địa điểm mong muốn`, directly above the action CTA buttons) and removed all preset budget chips (`BUDGET_PRESETS`).
+  - Added an **always-live Dynamic AI Cost Preview** (`POST /api/v3/trips/estimate-budget`) that dynamically calculates optimal trip cost from all independent prior selections (dates, transport, group, pace, interests, chosen accommodation, and `must_include_place_ids`).
+  - **Strict No-Overwriting Guarantee:** AI acts strictly as a cost calculator/estimator and **never** changes, overwrites, or resets the user's chosen dates, accommodation, or must-visit locations (enforced in both frontend and backend `generate_realistic_trip`).
+  - **Default to AI + Conditional Manual Override:** Defaults automatically to the calculated AI-suggested budget if the user does not override it (including manual blank trip fallback in `POST /api/v3/trips`); manual VND entry (`>= 200.000 đ`) is required only when the user explicitly opts to override the AI estimate.
 - **Step 2 — Accommodation → Preferred Location Selector** (`mobile/src/components/travel/TripWizardModal.tsx`):
   - Replaced the basic 3-chip stay selector with a combined stay/area & must-visit place card connected to `PreferredLocationPickerModal`, plus a clear AI-managed state card when Budget AI Suggestion mode is active.
 

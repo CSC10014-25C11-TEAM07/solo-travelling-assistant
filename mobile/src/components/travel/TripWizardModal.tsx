@@ -105,15 +105,15 @@ export function TripWizardModal({
   const [pace, setPace] = useState<TripPace>('BALANCED');
   const [interests, setInterests] = useState<string[]>(['nature', 'food', 'cafe']);
 
-  // Budget state: mandatory custom input OR AI Suggestion hand-off (zero presets)
-  const [budgetMode, setBudgetMode] = useState<'MANUAL' | 'AI'>('MANUAL');
+  // Budget state: defaults automatically to dynamic AI Cost Preview; manual entry required only when overriding
+  const [budgetMode, setBudgetMode] = useState<'AI' | 'MANUAL'>('AI');
   const [customBudgetText, setCustomBudgetText] = useState('');
   const [budgetError, setBudgetError] = useState('');
   const [aiEstimate, setAiEstimate] = useState<TripBudgetEstimateV3 | null>(null);
   const [loadedEstimateKey, setLoadedEstimateKey] = useState('');
   const [aiEstimateErr, setAiEstimateErr] = useState('');
 
-  // Upgraded Preferred Location Selector (Stay + Must-Visit Places)
+  // Upgraded Preferred Location Selector (Stay + Must-Visit Places) — strictly preserved, never overwritten by AI
   const [staySelection, setStaySelection] = useState<PreferredStaySelection>({ mode: 'AI' });
   const [mustVisitPlaces, setMustVisitPlaces] = useState<PlaceV3[]>([]);
 
@@ -134,7 +134,7 @@ export function TripWizardModal({
       setDestination(initialDestination || activeDestination);
       setStartDate(defaultStartDate);
       setEndDate(addDaysIso(defaultStartDate, 2));
-      setBudgetMode('MANUAL');
+      setBudgetMode('AI');
       setCustomBudgetText('');
       setAiEstimate(null);
       setLoadedEstimateKey('');
@@ -150,14 +150,35 @@ export function TripWizardModal({
   const isSelfDrive = transport === 'CAR' || transport === 'MOTORBIKE';
   const parsedManualBudget = parseDigits(customBudgetText);
   const interestKey = interests.join(',');
-  const estimateKey = `${destination.destination_id}|${startDate}|${endDate}|${transport}|${group}|${pace}|${interestKey}`;
-  const aiEstimateLoading = budgetMode === 'AI' && loadedEstimateKey !== estimateKey;
+  const mustIdsKey = mustVisitPlaces.map(p => p.place_id).join(',');
+  const stayKey =
+    staySelection.mode === 'AI'
+      ? 'AI'
+      : staySelection.mode === 'CATALOG'
+        ? `CAT:${staySelection.place.place_id}`
+        : `CUST:${staySelection.name}:${staySelection.price_per_night_vnd}`;
 
-  // Automatically fetch/refresh AI-estimated budget whenever AI Suggestion mode is active
+  const estimateKey = `${destination.destination_id}|${startDate}|${endDate}|${transport}|${group}|${pace}|${interestKey}|${stayKey}|${mustIdsKey}`;
+  const aiEstimateLoading = visible && step === 2 && loadedEstimateKey !== estimateKey;
+
+  // Always calculate live AI cost preview on Step 2 from ALL independent prior selections (without modifying them)
   useEffect(() => {
-    if (!visible || budgetMode !== 'AI') return;
+    if (!visible || step !== 2) return;
     let cancelled = false;
     const reqKey = estimateKey;
+
+    const stayPlaceId = staySelection.mode === 'CATALOG' ? staySelection.place.place_id : null;
+    const customStayPayload =
+      staySelection.mode === 'CUSTOM'
+        ? {
+            name: staySelection.name,
+            address: staySelection.address || destination.name,
+            lat: staySelection.lat,
+            lng: staySelection.lng,
+            price_per_night_vnd: Math.max(150_000, staySelection.price_per_night_vnd || 650_000),
+          }
+        : null;
+
     estimateTripBudgetV3({
       destination_id: destination.destination_id,
       destination_name: destination.name,
@@ -169,6 +190,9 @@ export function TripWizardModal({
       travel_group: group,
       pace,
       interests: interestKey ? interestKey.split(',') : ['nature', 'food', 'cafe'],
+      stay_place_id: stayPlaceId,
+      custom_stay: customStayPayload,
+      must_include_place_ids: mustIdsKey ? mustIdsKey.split(',') : [],
     })
       .then(est => {
         if (cancelled) return;
@@ -180,7 +204,9 @@ export function TripWizardModal({
         if (cancelled) return;
         setAiEstimate(null);
         setAiEstimateErr(
-          e instanceof Error ? e.message : 'Chưa thể ước tính ngân sách lúc này. Bạn vẫn có thể tiếp tục để AI tự tính.'
+          e instanceof Error
+            ? e.message
+            : 'Chưa thể ước tính chi phí lúc này. Hệ thống sẽ tự tính khi bạn tạo chuyến đi.'
         );
         setLoadedEstimateKey(reqKey);
       });
@@ -190,7 +216,7 @@ export function TripWizardModal({
     };
   }, [
     visible,
-    budgetMode,
+    step,
     estimateKey,
     destination.destination_id,
     destination.name,
@@ -204,6 +230,8 @@ export function TripWizardModal({
     group,
     pace,
     interestKey,
+    staySelection,
+    mustIdsKey,
   ]);
 
   function handleSelectDestination(nextDest: Destination) {
@@ -224,24 +252,20 @@ export function TripWizardModal({
     setCustomBudgetText(formatDigitsInput(val));
     setBudgetError('');
     setError('');
-    if (budgetMode === 'AI') {
-      setBudgetMode('MANUAL');
-    }
+    setBudgetMode('MANUAL');
   }
 
-  function handleActivateAiSuggestion() {
+  function handleUseAiBudget() {
+    // Strictly select AI budget estimate only — NEVER overwrite dates, accommodation, or locations.
     setBudgetError('');
     setError('');
     setBudgetMode('AI');
-    // Hand over planning & accommodation selection completely to AI
-    setStaySelection({ mode: 'AI' });
-    setMustVisitPlaces([]);
   }
 
-  function handleSwitchToManualBudget() {
-    setBudgetMode('MANUAL');
+  function handleOverrideBudget() {
     setBudgetError('');
     setError('');
+    setBudgetMode('MANUAL');
   }
 
   function validateStep1(): boolean {
@@ -261,27 +285,26 @@ export function TripWizardModal({
     setError('');
     setBudgetError('');
 
-    const isAiHandover = budgetMode === 'AI';
-    if (!isAiHandover) {
+    const usingManualOverride = budgetMode === 'MANUAL';
+    if (usingManualOverride) {
       if (!customBudgetText.trim() || parsedManualBudget < MIN_BUDGET_VND) {
         setBudgetError(
-          'Vui lòng nhập ngân sách dự kiến (tối thiểu 200.000 đ) hoặc chọn "Gợi ý từ AI" bên dưới.'
+          'Vui lòng nhập ngân sách tự chọn tối thiểu 200.000 đ, hoặc chọn dùng mức AI dự toán ở trên.'
         );
         return;
       }
     }
 
-    const effectiveMode: 'AI' | 'MANUAL' = isAiHandover ? 'AI' : mode;
-    setBusyMode(effectiveMode);
+    setBusyMode(mode);
     try {
-      const budgetToSend = isAiHandover
-        ? (aiEstimate?.recommended_budget_vnd ?? null)
-        : parsedManualBudget;
+      const budgetToSend = usingManualOverride
+        ? parsedManualBudget
+        : (aiEstimate?.recommended_budget_vnd ?? null);
 
-      const stayPlaceId =
-        !isAiHandover && staySelection.mode === 'CATALOG' ? staySelection.place.place_id : null;
+      // Always strictly honor the user's prior stay & must-visit location selections
+      const stayPlaceId = staySelection.mode === 'CATALOG' ? staySelection.place.place_id : null;
       const customStay =
-        !isAiHandover && staySelection.mode === 'CUSTOM'
+        staySelection.mode === 'CUSTOM'
           ? {
               name: staySelection.name,
               address: staySelection.address || destination.name,
@@ -290,10 +313,10 @@ export function TripWizardModal({
               price_per_night_vnd: Math.max(150_000, staySelection.price_per_night_vnd || 650_000),
             }
           : null;
-      const mustIds = !isAiHandover ? mustVisitPlaces.map(p => p.place_id) : [];
+      const mustIds = mustVisitPlaces.map(p => p.place_id);
 
       let trip: TripDetailV3;
-      if (effectiveMode === 'AI') {
+      if (mode === 'AI') {
         trip = await generateTripV3({
           destination_id: destination.destination_id,
           destination_name: destination.name,
@@ -308,7 +331,7 @@ export function TripWizardModal({
           pace,
           interests,
           budget_vnd: budgetToSend,
-          ai_suggested_budget: isAiHandover,
+          ai_suggested_budget: !usingManualOverride,
           stay_place_id: stayPlaceId,
           custom_stay: customStay,
           must_include_place_ids: mustIds,
@@ -356,6 +379,13 @@ export function TripWizardModal({
         ? `${formatCompactVnd(staySelection.place.price_min_vnd)}/đêm · ★ ${staySelection.place.rating.toFixed(1)} · ${staySelection.place.address || destination.name}`
         : `${formatCompactVnd(staySelection.price_per_night_vnd)}/đêm · ${staySelection.address || destination.name}`;
 
+  const activeBudgetDisplay =
+    budgetMode === 'MANUAL' && parsedManualBudget >= MIN_BUDGET_VND
+      ? formatCompactVnd(parsedManualBudget)
+      : aiEstimate
+        ? formatCompactVnd(aiEstimate.recommended_budget_vnd)
+        : '';
+
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <View style={[styles.backdrop, { backgroundColor: theme.scrim }]}>
@@ -366,7 +396,7 @@ export function TripWizardModal({
           <View style={styles.header}>
             <View style={{ flex: 1 }}>
               <Text style={[styles.stepTag, { color: theme.primary }]}>
-                BƯỚC {step} / 2 · {step === 1 ? 'THÔNG TIN CHUYẾN ĐI' : 'NGÂN SÁCH & ĐỊA ĐIỂM MONG MUỐN'}
+                BƯỚC {step} / 2 · {step === 1 ? 'THÔNG TIN CHUYẾN ĐI' : 'PHONG CÁCH, ĐỊA ĐIỂM & NGÂN SÁCH'}
               </Text>
               <Text accessibilityRole="header" style={[styles.title, { color: theme.ink }]}>
                 Tạo chuyến đi mới
@@ -591,7 +621,7 @@ export function TripWizardModal({
                 )}
 
                 <ActionButton
-                  label="Tiếp tục: Ngân sách & Địa điểm"
+                  label="Tiếp tục: Địa điểm & Ngân sách"
                   icon="arrowRight"
                   onPress={() => {
                     if (validateStep1()) setStep(2);
@@ -660,282 +690,280 @@ export function TripWizardModal({
                   </View>
                 </View>
 
-                {/* Budget — Mandatory Custom Input (Zero Presets) + AI Suggestion Below */}
-                <View style={styles.fieldGroup}>
-                  <View style={styles.labelRow}>
-                    <Text style={[styles.label, { color: theme.ink }]}>
-                      Ngân sách dự kiến <Text style={{ color: theme.danger }}>*</Text>
-                    </Text>
-                    {budgetMode === 'AI' && aiEstimate ? (
-                      <Text style={[styles.dateRangeBadge, { color: theme.primary }]}>
-                        AI · {formatCurrencyVnd(aiEstimate.recommended_budget_vnd)}
-                      </Text>
-                    ) : parsedManualBudget >= MIN_BUDGET_VND ? (
-                      <Text style={[styles.dateRangeBadge, { color: theme.primary }]}>
-                        {formatCurrencyVnd(parsedManualBudget)}
-                      </Text>
-                    ) : (
-                      <Text style={[styles.requiredTag, { color: theme.muted }]}>Bắt buộc nhập</Text>
-                    )}
-                  </View>
-
-                  <View
-                    style={[
-                      styles.budgetInputWrap,
-                      {
-                        backgroundColor: theme.surface,
-                        borderColor: budgetError
-                          ? theme.danger
-                          : budgetMode === 'AI'
-                            ? theme.border
-                            : theme.borderStrong,
-                        opacity: budgetMode === 'AI' ? 0.65 : 1,
-                      },
-                    ]}
-                  >
-                    <AppIcon
-                      name="wallet"
-                      size={18}
-                      color={budgetError ? theme.danger : theme.primary}
-                      weight="duotone"
-                    />
-                    <TextInput
-                      value={customBudgetText}
-                      onChangeText={handleBudgetTextChange}
-                      keyboardType="numeric"
-                      placeholder="Nhập ngân sách của bạn (VD: 5.000.000)"
-                      placeholderTextColor={theme.muted}
-                      accessibilityLabel="Nhập ngân sách dự kiến bằng VNĐ"
-                      style={[styles.budgetInput, { color: theme.ink }]}
-                    />
-                    <Text style={[styles.currencyTag, { color: theme.muted }]}>VNĐ</Text>
-                  </View>
-
-                  {!!budgetError && (
-                    <Text style={[styles.inlineErr, { color: theme.danger }]}>{budgetError}</Text>
-                  )}
-
-                  {/* AI Suggestion Option Directly Below Budget Input */}
-                  {budgetMode !== 'AI' ? (
-                    <Pressable
-                      onPress={handleActivateAiSuggestion}
-                      accessibilityRole="button"
-                      accessibilityLabel="Gợi ý từ AI cho ngân sách và kế hoạch chuyến đi"
-                      style={({ pressed }) => [
-                        styles.aiSuggestBtn,
-                        {
-                          backgroundColor: theme.primarySoft,
-                          borderColor: theme.primaryBorder,
-                          opacity: pressed ? 0.88 : 1,
-                        },
-                      ]}
-                    >
-                      <View style={[styles.aiSparkCircle, { backgroundColor: theme.primary }]}>
-                        <AppIcon name="sparkle" size={16} color={theme.onPrimary} weight="fill" />
-                      </View>
-                      <View style={{ flex: 1, gap: 2 }}>
-                        <Text style={[styles.aiSuggestTitle, { color: theme.primary }]}>
-                          Gợi ý từ AI (AI Suggestion)
-                        </Text>
-                        <Text style={[styles.aiSuggestSub, { color: theme.inkSecondary }]}>
-                          Giao toàn bộ việc chọn chỗ ở & lập lịch cho AI và xem ngân sách đề xuất
-                        </Text>
-                      </View>
-                      <AppIcon name="caretRight" size={16} color={theme.primary} weight="bold" />
-                    </Pressable>
-                  ) : (
-                    <View
-                      style={[
-                        styles.aiEstimateCard,
-                        {
-                          backgroundColor: theme.primarySoft,
-                          borderColor: theme.primary,
-                        },
-                      ]}
-                    >
-                      <View style={styles.aiEstimateTop}>
-                        <View style={styles.aiBadgeRow}>
-                          <AppIcon name="sparkle" size={16} color={theme.primary} weight="fill" />
-                          <Text style={[styles.aiBadgeLabel, { color: theme.primary }]}>
-                            NGÂN SÁCH AI ĐỀ XUẤT · TỰ ĐỘNG LẬP KẾ HOẠCH
-                          </Text>
-                        </View>
-                        <Pressable onPress={handleSwitchToManualBudget} hitSlop={8}>
-                          <Text style={[styles.switchManualLink, { color: theme.primary }]}>Tự nhập</Text>
-                        </Pressable>
-                      </View>
-
-                      {aiEstimateLoading ? (
-                        <View style={styles.aiLoadingRow}>
-                          <ActivityIndicator size="small" color={theme.primary} />
-                          <Text style={[styles.aiLoadingText, { color: theme.inkSecondary }]}>
-                            AI đang ước tính ngân sách phù hợp cho {destination.name} ({formatDurationLabel(numDays)})...
-                          </Text>
-                        </View>
-                      ) : aiEstimate ? (
-                        <>
-                          <View style={styles.aiAmountRow}>
-                            <Text style={[styles.aiAmountBig, { color: theme.ink }]}>
-                              {formatCurrencyVnd(aiEstimate.recommended_budget_vnd)}
-                            </Text>
-                            <Text style={[styles.aiAmountRange, { color: theme.muted }]}>
-                              Khoảng {formatCompactVnd(aiEstimate.range_min_vnd)} –{' '}
-                              {formatCompactVnd(aiEstimate.range_max_vnd)}
-                            </Text>
-                          </View>
-
-                          <View style={styles.breakdownGrid}>
-                            {aiEstimate.breakdown.stay_vnd > 0 && (
-                              <View style={[styles.breakdownPill, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-                                <Text style={[styles.breakdownLabel, { color: theme.muted }]}>Lưu trú</Text>
-                                <Text style={[styles.breakdownVal, { color: theme.ink }]}>
-                                  {formatCompactVnd(aiEstimate.breakdown.stay_vnd)}
-                                </Text>
-                              </View>
-                            )}
-                            <View style={[styles.breakdownPill, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-                              <Text style={[styles.breakdownLabel, { color: theme.muted }]}>Di chuyển</Text>
-                              <Text style={[styles.breakdownVal, { color: theme.ink }]}>
-                                {formatCompactVnd(aiEstimate.breakdown.transport_vnd)}
-                              </Text>
-                            </View>
-                            <View style={[styles.breakdownPill, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-                              <Text style={[styles.breakdownLabel, { color: theme.muted }]}>Ăn uống</Text>
-                              <Text style={[styles.breakdownVal, { color: theme.ink }]}>
-                                {formatCompactVnd(aiEstimate.breakdown.food_vnd)}
-                              </Text>
-                            </View>
-                            <View style={[styles.breakdownPill, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-                              <Text style={[styles.breakdownLabel, { color: theme.muted }]}>Tham quan</Text>
-                              <Text style={[styles.breakdownVal, { color: theme.ink }]}>
-                                {formatCompactVnd(aiEstimate.breakdown.activities_vnd)}
-                              </Text>
-                            </View>
-                            <View style={[styles.breakdownPill, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-                              <Text style={[styles.breakdownLabel, { color: theme.muted }]}>Dự phòng</Text>
-                              <Text style={[styles.breakdownVal, { color: theme.ink }]}>
-                                {formatCompactVnd(aiEstimate.breakdown.buffer_vnd)}
-                              </Text>
-                            </View>
-                          </View>
-
-                          <Text style={[styles.aiExplainText, { color: theme.inkSecondary }]}>
-                            {aiEstimate.explanation}
-                          </Text>
-                        </>
-                      ) : (
-                        <Text style={[styles.aiExplainText, { color: theme.inkSecondary }]}>
-                          {aiEstimateErr || 'AI sẽ tự ước tính ngân sách và tối ưu toàn bộ hành trình khi bạn tạo chuyến đi.'}
-                        </Text>
-                      )}
-                    </View>
-                  )}
-                </View>
-
-                {/* Upgraded Preferred Location Selector (Accommodation + Must-Visit Places) */}
+                {/* Preferred Location Selector — Always Editable & Strictly Preserved */}
                 <View style={styles.fieldGroup}>
                   <Text style={[styles.label, { color: theme.ink }]}>
                     Địa điểm mong muốn (Lưu trú & Điểm ghé thăm)
                   </Text>
 
-                  {budgetMode === 'AI' ? (
-                    <View
+                  <View style={{ gap: 10 }}>
+                    {/* Stay / Area Selector Row */}
+                    <Pressable
+                      onPress={() => setLocationPickerTab('STAY')}
+                      accessibilityRole="button"
+                      accessibilityLabel="Tìm và chọn nơi lưu trú mong muốn"
                       style={[
-                        styles.aiHandoverCard,
-                        { backgroundColor: theme.surface, borderColor: theme.primaryBorder },
+                        styles.pickerRow,
+                        {
+                          backgroundColor: theme.surface,
+                          borderColor: staySelection.mode !== 'AI' ? theme.primary : theme.border,
+                        },
                       ]}
                     >
-                      <View style={[styles.iconBox, { backgroundColor: theme.primarySoft }]}>
-                        <AppIcon name="sparkle" size={18} color={theme.primary} weight="duotone" />
+                      <View style={[styles.iconBox, { backgroundColor: theme.catStaySoft }]}>
+                        <AppIcon name="home" size={18} color={theme.catStay} weight="duotone" />
                       </View>
                       <View style={{ flex: 1, gap: 2 }}>
-                        <Text style={[styles.pickerMain, { color: theme.ink }]}>
-                          AI đảm nhận chọn lưu trú & điểm đến tối ưu
+                        <Text style={[styles.miniLabel, { color: theme.muted }]}>
+                          Nơi lưu trú / Khu vực mong muốn
                         </Text>
-                        <Text style={[styles.pickerSub, { color: theme.muted }]}>
-                          {aiEstimate?.recommended_stay
-                            ? `Gợi ý lưu trú: ${aiEstimate.recommended_stay.name} (${formatCompactVnd(aiEstimate.recommended_stay.price_per_night_vnd)}/đêm)`
-                            : 'Hệ thống sẽ tự chọn chỗ ở và tuyến tham quan cân đối nhất theo ngân sách AI đề xuất.'}
+                        <Text numberOfLines={1} style={[styles.pickerMain, { color: theme.ink }]}>
+                          {stayDisplayTitle}
+                        </Text>
+                        <Text numberOfLines={1} style={[styles.pickerSub, { color: theme.muted }]}>
+                          {stayDisplaySub}
                         </Text>
                       </View>
+                      <Text style={[styles.changeLink, { color: theme.primary }]}>Chọn</Text>
+                    </Pressable>
+
+                    {/* Must-Visit Places Selector Card */}
+                    <View
+                      style={[
+                        styles.mustVisitCard,
+                        { backgroundColor: theme.surface, borderColor: theme.border },
+                      ]}
+                    >
+                      <View style={styles.mustVisitHeader}>
+                        <View style={{ flex: 1, gap: 1 }}>
+                          <Text style={[styles.miniLabel, { color: theme.muted }]}>
+                            Địa điểm ưu tiên ghé thăm ({mustVisitPlaces.length}/10)
+                          </Text>
+                          <Text style={[styles.pickerSub, { color: theme.muted }]}>
+                            Chọn các điểm tham quan, quán ăn, cà phê bạn muốn chắc chắn có trong lịch
+                          </Text>
+                        </View>
+                        <Pressable
+                          onPress={() => setLocationPickerTab('PLACES')}
+                          style={[styles.addSpotBtn, { backgroundColor: theme.primarySoft }]}
+                        >
+                          <AppIcon name="search" size={14} color={theme.primary} weight="bold" />
+                          <Text style={[styles.addSpotBtnText, { color: theme.primary }]}>Tìm điểm</Text>
+                        </Pressable>
+                      </View>
+
+                      {mustVisitPlaces.length > 0 && (
+                        <View style={styles.chipRow}>
+                          {mustVisitPlaces.map(p => (
+                            <Pressable
+                              key={p.place_id}
+                              onPress={() =>
+                                setMustVisitPlaces(prev => prev.filter(x => x.place_id !== p.place_id))
+                              }
+                              style={[
+                                styles.pinnedChip,
+                                { backgroundColor: theme.primarySoft, borderColor: theme.primaryBorder },
+                              ]}
+                            >
+                              <Text numberOfLines={1} style={[styles.pinnedChipText, { color: theme.primary }]}>
+                                {p.name}
+                              </Text>
+                              <AppIcon name="close" size={12} color={theme.primary} weight="bold" />
+                            </Pressable>
+                          ))}
+                        </View>
+                      )}
                     </View>
+                  </View>
+                </View>
+
+                {/* Budget — Very Bottom of Form: Live Dynamic AI Cost Preview (Default) + Optional Manual Override (Zero Presets) */}
+                <View style={styles.fieldGroup}>
+                  <View style={styles.labelRow}>
+                    <Text style={[styles.label, { color: theme.ink }]}>Ngân sách dự kiến</Text>
+                    <View
+                      style={[
+                        styles.budgetStatusBadge,
+                        {
+                          backgroundColor: budgetMode === 'AI' ? theme.primarySoft : theme.surfaceMuted,
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.budgetStatusText, { color: theme.primary }]}>
+                        {budgetMode === 'AI' ? 'Mặc định · AI dự toán' : 'Tự nhập ghi đè'}
+                      </Text>
+                    </View>
+                  </View>
+
+                  {/* Always-Live Dynamic AI Cost Preview Card (strictly calculates from prior choices without changing them) */}
+                  <Pressable
+                    onPress={budgetMode === 'MANUAL' ? handleUseAiBudget : undefined}
+                    style={[
+                      styles.aiEstimateCard,
+                      {
+                        backgroundColor: budgetMode === 'AI' ? theme.primarySoft : theme.surface,
+                        borderColor: budgetMode === 'AI' ? theme.primary : theme.border,
+                      },
+                    ]}
+                  >
+                    <View style={styles.aiEstimateTop}>
+                      <View style={styles.aiBadgeRow}>
+                        <AppIcon
+                          name="sparkle"
+                          size={15}
+                          color={theme.primary}
+                          weight={budgetMode === 'AI' ? 'fill' : 'duotone'}
+                        />
+                        <Text style={[styles.aiBadgeLabel, { color: theme.primary }]}>
+                          {budgetMode === 'AI'
+                            ? 'DỰ TOÁN CHI PHÍ AI · ĐANG ÁP DỤNG'
+                            : 'DỰ TOÁN CHI PHÍ AI (THAM KHẢO)'}
+                        </Text>
+                      </View>
+                      {budgetMode === 'MANUAL' ? (
+                        <Pressable onPress={handleUseAiBudget} hitSlop={8}>
+                          <Text style={[styles.switchManualLink, { color: theme.primary }]}>Dùng mức này</Text>
+                        </Pressable>
+                      ) : (
+                        <AppIcon name="checkCircle" size={18} color={theme.primary} weight="fill" />
+                      )}
+                    </View>
+
+                    {aiEstimateLoading ? (
+                      <View style={styles.aiLoadingRow}>
+                        <ActivityIndicator size="small" color={theme.primary} />
+                        <Text style={[styles.aiLoadingText, { color: theme.inkSecondary }]}>
+                          Đang tính dự toán theo lựa chọn tại {destination.name} ({formatDurationLabel(numDays)})...
+                        </Text>
+                      </View>
+                    ) : aiEstimate ? (
+                      <>
+                        <View style={styles.aiAmountRow}>
+                          <Text style={[styles.aiAmountBig, { color: theme.ink }]}>
+                            {formatCurrencyVnd(aiEstimate.recommended_budget_vnd)}
+                          </Text>
+                          <Text style={[styles.aiAmountRange, { color: theme.muted }]}>
+                            ({formatCompactVnd(aiEstimate.range_min_vnd)} –{' '}
+                            {formatCompactVnd(aiEstimate.range_max_vnd)})
+                          </Text>
+                        </View>
+
+                        <View style={styles.breakdownGrid}>
+                          {aiEstimate.breakdown.stay_vnd > 0 && (
+                            <View style={[styles.breakdownPill, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+                              <Text style={[styles.breakdownLabel, { color: theme.muted }]}>Lưu trú</Text>
+                              <Text style={[styles.breakdownVal, { color: theme.ink }]}>
+                                {formatCompactVnd(aiEstimate.breakdown.stay_vnd, '0 VND')}
+                              </Text>
+                            </View>
+                          )}
+                          <View style={[styles.breakdownPill, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+                            <Text style={[styles.breakdownLabel, { color: theme.muted }]}>Di chuyển</Text>
+                            <Text style={[styles.breakdownVal, { color: theme.ink }]}>
+                              {formatCompactVnd(aiEstimate.breakdown.transport_vnd, '0 VND')}
+                            </Text>
+                          </View>
+                          <View style={[styles.breakdownPill, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+                            <Text style={[styles.breakdownLabel, { color: theme.muted }]}>Ăn uống</Text>
+                            <Text style={[styles.breakdownVal, { color: theme.ink }]}>
+                              {formatCompactVnd(aiEstimate.breakdown.food_vnd, '0 VND')}
+                            </Text>
+                          </View>
+                          <View style={[styles.breakdownPill, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+                            <Text style={[styles.breakdownLabel, { color: theme.muted }]}>Tham quan</Text>
+                            <Text style={[styles.breakdownVal, { color: theme.ink }]}>
+                              {formatCompactVnd(aiEstimate.breakdown.activities_vnd, '0 VND')}
+                            </Text>
+                          </View>
+                          <View style={[styles.breakdownPill, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+                            <Text style={[styles.breakdownLabel, { color: theme.muted }]}>Dự phòng</Text>
+                            <Text style={[styles.breakdownVal, { color: theme.ink }]}>
+                              {formatCompactVnd(aiEstimate.breakdown.buffer_vnd, '0 VND')}
+                            </Text>
+                          </View>
+                        </View>
+
+                        <Text style={[styles.aiExplainText, { color: theme.inkSecondary }]}>
+                          {aiEstimate.explanation} AI chỉ ước tính chi phí và giữ nguyên toàn bộ ngày đi, chỗ ở & điểm đến bạn đã chọn.
+                        </Text>
+                      </>
+                    ) : (
+                      <Text style={[styles.aiExplainText, { color: theme.inkSecondary }]}>
+                        {aiEstimateErr ||
+                          'Hệ thống sẽ tự động ước tính ngân sách tối ưu dựa trên các lựa chọn của bạn.'}
+                      </Text>
+                    )}
+                  </Pressable>
+
+                  {/* Optional Manual Budget Override (Mandatory input ONLY when overriding AI default; zero presets) */}
+                  {budgetMode === 'AI' ? (
+                    <Pressable
+                      onPress={handleOverrideBudget}
+                      accessibilityRole="button"
+                      accessibilityLabel="Tự nhập ngân sách riêng để ghi đè dự toán AI"
+                      style={({ pressed }) => [
+                        styles.overrideToggleBtn,
+                        {
+                          backgroundColor: theme.surface,
+                          borderColor: theme.border,
+                          opacity: pressed ? 0.88 : 1,
+                        },
+                      ]}
+                    >
+                      <AppIcon name="pencil" size={15} color={theme.primary} weight="duotone" />
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.overrideToggleTitle, { color: theme.ink }]}>
+                          Tự nhập ngân sách khác (tùy chọn)
+                        </Text>
+                        <Text style={[styles.overrideToggleSub, { color: theme.muted }]}>
+                          Nếu không nhập, hệ thống mặc định áp dụng mức dự toán AI phía trên
+                        </Text>
+                      </View>
+                      <AppIcon name="caretRight" size={15} color={theme.muted} weight="bold" />
+                    </Pressable>
                   ) : (
-                    <View style={{ gap: 10 }}>
-                      {/* Stay / Area Selector Row */}
-                      <Pressable
-                        onPress={() => setLocationPickerTab('STAY')}
-                        accessibilityRole="button"
-                        accessibilityLabel="Tìm và chọn nơi lưu trú mong muốn"
+                    <View style={styles.manualOverrideBox}>
+                      <View style={styles.labelRow}>
+                        <Text style={[styles.miniLabel, { color: theme.ink }]}>
+                          Ngân sách tự nhập <Text style={{ color: theme.danger }}>*</Text>
+                        </Text>
+                        <Pressable onPress={handleUseAiBudget} hitSlop={8}>
+                          <Text style={[styles.switchManualLink, { color: theme.primary }]}>
+                            Quay lại mặc định AI
+                          </Text>
+                        </Pressable>
+                      </View>
+
+                      <View
                         style={[
-                          styles.pickerRow,
+                          styles.budgetInputWrap,
                           {
                             backgroundColor: theme.surface,
-                            borderColor: staySelection.mode !== 'AI' ? theme.primary : theme.border,
+                            borderColor: budgetError ? theme.danger : theme.primary,
                           },
                         ]}
                       >
-                        <View style={[styles.iconBox, { backgroundColor: theme.catStaySoft }]}>
-                          <AppIcon name="home" size={18} color={theme.catStay} weight="duotone" />
-                        </View>
-                        <View style={{ flex: 1, gap: 2 }}>
-                          <Text style={[styles.miniLabel, { color: theme.muted }]}>Nơi lưu trú / Khu vực mong muốn</Text>
-                          <Text numberOfLines={1} style={[styles.pickerMain, { color: theme.ink }]}>
-                            {stayDisplayTitle}
-                          </Text>
-                          <Text numberOfLines={1} style={[styles.pickerSub, { color: theme.muted }]}>
-                            {stayDisplaySub}
-                          </Text>
-                        </View>
-                        <Text style={[styles.changeLink, { color: theme.primary }]}>Chọn</Text>
-                      </Pressable>
-
-                      {/* Must-Visit Places Selector Card */}
-                      <View
-                        style={[
-                          styles.mustVisitCard,
-                          { backgroundColor: theme.surface, borderColor: theme.border },
-                        ]}
-                      >
-                        <View style={styles.mustVisitHeader}>
-                          <View style={{ flex: 1, gap: 1 }}>
-                            <Text style={[styles.miniLabel, { color: theme.muted }]}>
-                              Địa điểm ưu tiên ghé thăm ({mustVisitPlaces.length}/10)
-                            </Text>
-                            <Text style={[styles.pickerSub, { color: theme.muted }]}>
-                              Chọn các điểm tham quan, quán ăn, cà phê bạn muốn chắc chắn có trong lịch
-                            </Text>
-                          </View>
-                          <Pressable
-                            onPress={() => setLocationPickerTab('PLACES')}
-                            style={[styles.addSpotBtn, { backgroundColor: theme.primarySoft }]}
-                          >
-                            <AppIcon name="search" size={14} color={theme.primary} weight="bold" />
-                            <Text style={[styles.addSpotBtnText, { color: theme.primary }]}>Tìm điểm</Text>
-                          </Pressable>
-                        </View>
-
-                        {mustVisitPlaces.length > 0 && (
-                          <View style={styles.chipRow}>
-                            {mustVisitPlaces.map(p => (
-                              <Pressable
-                                key={p.place_id}
-                                onPress={() =>
-                                  setMustVisitPlaces(prev => prev.filter(x => x.place_id !== p.place_id))
-                                }
-                                style={[
-                                  styles.pinnedChip,
-                                  { backgroundColor: theme.primarySoft, borderColor: theme.primaryBorder },
-                                ]}
-                              >
-                                <Text numberOfLines={1} style={[styles.pinnedChipText, { color: theme.primary }]}>
-                                  {p.name}
-                                </Text>
-                                <AppIcon name="close" size={12} color={theme.primary} weight="bold" />
-                              </Pressable>
-                            ))}
-                          </View>
-                        )}
+                        <AppIcon
+                          name="wallet"
+                          size={18}
+                          color={budgetError ? theme.danger : theme.primary}
+                          weight="duotone"
+                        />
+                        <TextInput
+                          value={customBudgetText}
+                          onChangeText={handleBudgetTextChange}
+                          keyboardType="numeric"
+                          placeholder="Nhập ngân sách cụ thể (VD: 5.000.000)"
+                          placeholderTextColor={theme.muted}
+                          accessibilityLabel="Nhập ngân sách tự chọn bằng VNĐ"
+                          style={[styles.budgetInput, { color: theme.ink }]}
+                        />
+                        <Text style={[styles.currencyTag, { color: theme.muted }]}>VNĐ</Text>
                       </View>
+
+                      {!!budgetError && (
+                        <Text style={[styles.inlineErr, { color: theme.danger }]}>{budgetError}</Text>
+                      )}
                     </View>
                   )}
                 </View>
@@ -952,26 +980,22 @@ export function TripWizardModal({
                     label={
                       busyMode === 'AI'
                         ? 'Đang lập lịch tối ưu tuyến...'
-                        : budgetMode === 'AI'
-                          ? `Để AI tạo trọn gói${aiEstimate ? ` · ${formatCompactVnd(aiEstimate.recommended_budget_vnd)}` : ''}`
-                          : 'Tạo lịch trình thông minh với AI'
+                        : `Tạo lịch trình thông minh${activeBudgetDisplay ? ` · ${activeBudgetDisplay}` : ''}`
                     }
                     icon="sparkle"
                     variant="primary"
                     loading={busyMode === 'AI'}
-                    disabled={busyMode !== null || (budgetMode === 'AI' && aiEstimateLoading)}
+                    disabled={busyMode !== null}
                     onPress={() => void handleCreate('AI')}
                   />
-                  {budgetMode !== 'AI' && (
-                    <ActionButton
-                      label={busyMode === 'MANUAL' ? 'Đang khởi tạo...' : 'Tạo chuyến đi trống để tự xếp'}
-                      icon="calendar"
-                      variant="secondary"
-                      loading={busyMode === 'MANUAL'}
-                      disabled={busyMode !== null}
-                      onPress={() => void handleCreate('MANUAL')}
-                    />
-                  )}
+                  <ActionButton
+                    label={busyMode === 'MANUAL' ? 'Đang khởi tạo...' : 'Tạo chuyến đi trống để tự xếp'}
+                    icon="calendar"
+                    variant="secondary"
+                    loading={busyMode === 'MANUAL'}
+                    disabled={busyMode !== null}
+                    onPress={() => void handleCreate('MANUAL')}
+                  />
                   <Pressable onPress={() => setStep(1)} style={styles.backBtn}>
                     <AppIcon name="arrowLeft" size={15} color={theme.muted} weight="bold" />
                     <Text style={[styles.backBtnText, { color: theme.muted }]}>Quay lại Bước 1</Text>
@@ -1094,13 +1118,14 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontFamily: fonts.sansSemiBold,
   },
-  dateRangeBadge: {
-    fontSize: 12,
-    fontFamily: fonts.monoBold,
+  budgetStatusBadge: {
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
   },
-  requiredTag: {
-    fontSize: 11.5,
-    fontFamily: fonts.sansMedium,
+  budgetStatusText: {
+    fontSize: 11,
+    fontFamily: fonts.sansBold,
   },
   durationPill: {
     paddingHorizontal: 10,
@@ -1253,52 +1278,6 @@ const styles = StyleSheet.create({
     fontFamily: fonts.sans,
     marginTop: 2,
   },
-  budgetInputWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    minHeight: 48,
-    borderRadius: radius.md,
-    borderWidth: 1.5,
-    paddingHorizontal: 12,
-  },
-  budgetInput: {
-    flex: 1,
-    fontSize: 15,
-    fontFamily: fonts.monoBold,
-    paddingVertical: 10,
-  },
-  currencyTag: {
-    fontSize: 12.5,
-    fontFamily: fonts.monoBold,
-  },
-  inlineErr: {
-    fontSize: 12,
-    fontFamily: fonts.sansMedium,
-  },
-  aiSuggestBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    padding: 12,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-  },
-  aiSparkCircle: {
-    width: 34,
-    height: 34,
-    borderRadius: radius.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  aiSuggestTitle: {
-    fontSize: 14,
-    fontFamily: fonts.sansBold,
-  },
-  aiSuggestSub: {
-    fontSize: 12,
-    fontFamily: fonts.sans,
-  },
   aiEstimateCard: {
     borderRadius: radius.lg,
     borderWidth: 1.5,
@@ -1377,13 +1356,48 @@ const styles = StyleSheet.create({
     fontFamily: fonts.sans,
     lineHeight: 17,
   },
-  aiHandoverCard: {
+  overrideToggleBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
     padding: 12,
-    borderRadius: radius.lg,
+    borderRadius: radius.md,
     borderWidth: 1,
+  },
+  overrideToggleTitle: {
+    fontSize: 13,
+    fontFamily: fonts.sansBold,
+  },
+  overrideToggleSub: {
+    fontSize: 11.5,
+    fontFamily: fonts.sans,
+    marginTop: 1,
+  },
+  manualOverrideBox: {
+    gap: 6,
+  },
+  budgetInputWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 48,
+    borderRadius: radius.md,
+    borderWidth: 1.5,
+    paddingHorizontal: 12,
+  },
+  budgetInput: {
+    flex: 1,
+    fontSize: 15,
+    fontFamily: fonts.monoBold,
+    paddingVertical: 10,
+  },
+  currencyTag: {
+    fontSize: 12.5,
+    fontFamily: fonts.monoBold,
+  },
+  inlineErr: {
+    fontSize: 12,
+    fontFamily: fonts.sansMedium,
   },
   mustVisitCard: {
     borderRadius: radius.md,

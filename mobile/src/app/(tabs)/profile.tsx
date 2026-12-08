@@ -14,7 +14,7 @@ import { AddToTripSheet } from '@/components/travel/AddToTripSheet';
 import { PlaceCardV3 } from '@/components/travel/PlaceCardV3';
 import { TripWizardModal } from '@/components/travel/TripWizardModal';
 import { AppIcon } from '@/components/ui/AppIcon';
-import { ActionButton, ThemeModeSegmentedControl } from '@/components/ui/travel-primitives';
+import { ActionButton } from '@/components/ui/travel-primitives';
 import { logout } from '@/features/plan/api';
 import { usePlan } from '@/features/plan/state';
 import { useTravel } from '@/features/travel/context';
@@ -412,12 +412,6 @@ export default function SavedAndProfileScreen() {
                 loading={saving}
                 onPress={() => void handleSaveProfile()}
               />
-            </View>
-
-            {/* Appearance */}
-            <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-              <Text style={[styles.cardTitle, { color: theme.ink }]}>Giao diện hiển thị</Text>
-              <ThemeModeSegmentedControl />
             </View>
 
             {/* Sign out */}

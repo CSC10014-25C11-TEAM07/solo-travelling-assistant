@@ -35,7 +35,7 @@ const FALLBACK_DALAT: Destination = {
   lng: 108.4583,
   center_lat: 11.9424,
   center_lng: 108.4375,
-  hero_image_url: '',
+  hero_image_url: '/api/v1/places/photos/dl-sg-008.jpg',
   catalog_status: 'CURATED',
 };
 

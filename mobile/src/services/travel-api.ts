@@ -502,6 +502,7 @@ export async function estimateTripBudgetV3(input: {
   interests: string[];
   stay_place_id?: string | null;
   custom_stay?: { name: string; address: string; lat?: number; lng?: number; price_per_night_vnd: number } | null;
+  must_include_place_ids?: string[];
 }): Promise<TripBudgetEstimateV3> {
   const res = await request('/api/v3/trips/estimate-budget', { method: 'POST', body: JSON.stringify(input) });
   return res.estimate;
@@ -822,26 +823,13 @@ export async function updateProfileV3(updates: Partial<TravelerProfileV3>): Prom
 
 // ==================== DISPLAY HELPERS ====================
 
-export function formatCurrencyVnd(amount?: number | null): string {
-  if (!amount || amount <= 0) return 'Miễn phí';
-  return `${Math.round(amount).toLocaleString('vi-VN')}đ`;
-}
-
-export function formatCompactVnd(amount?: number | null): string {
-  if (!amount || amount <= 0) return 'Miễn phí';
-  if (amount >= 1_000_000) {
-    const m = amount / 1_000_000;
-    return `${m % 1 === 0 ? m.toFixed(0) : m.toFixed(1)}tr`;
-  }
-  return `${Math.round(amount / 1000)}k`;
-}
-
-export function formatPriceRangeV3(min?: number, max?: number, suffix = ''): string {
-  if ((!min || min === 0) && (!max || max === 0)) return 'Miễn phí';
-  if (!max || max === min) return `${formatCompactVnd(min)}${suffix}`;
-  if (!min || min === 0) return `Đến ${formatCompactVnd(max)}${suffix}`;
-  return `${formatCompactVnd(min)} – ${formatCompactVnd(max)}${suffix}`;
-}
+export {
+  ZERO_EXPENSE_LABEL,
+  formatCompactVnd,
+  formatCurrencyVnd,
+  formatExpenseVnd,
+  formatPriceRangeV3,
+} from '@/utils/currency';
 
 export const TRANSPORT_LABELS: Record<TransportMode, string> = {
   FLIGHT: 'Máy bay',

@@ -1,3 +1,5 @@
+import '@/global.css';
+
 import {
   BeVietnamPro_400Regular,
   BeVietnamPro_500Medium,
@@ -5,10 +7,6 @@ import {
   BeVietnamPro_700Bold,
   BeVietnamPro_800ExtraBold,
 } from '@expo-google-fonts/be-vietnam-pro';
-import {
-  JetBrainsMono_500Medium,
-  JetBrainsMono_700Bold,
-} from '@expo-google-fonts/jetbrains-mono';
 import { useFonts } from 'expo-font';
 import { Stack, router, useSegments } from 'expo-router';
 import { useEffect, useRef } from 'react';
@@ -62,7 +60,9 @@ function ThemedRootStack() {
           headerShown: false,
           contentStyle: { backgroundColor: theme.bg },
         }}
-      />
+      >
+        <Stack.Screen name="search" options={{ animation: 'fade_from_bottom' }} />
+      </Stack>
     </>
   );
 }
@@ -74,8 +74,6 @@ export default function Layout() {
     BeVietnamPro_600SemiBold,
     BeVietnamPro_700Bold,
     BeVietnamPro_800ExtraBold,
-    JetBrainsMono_500Medium,
-    JetBrainsMono_700Bold,
   });
 
   return (

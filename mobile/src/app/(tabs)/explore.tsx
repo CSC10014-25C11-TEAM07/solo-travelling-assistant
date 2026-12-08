@@ -1,4 +1,4 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams, type RelativePathString } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -6,7 +6,6 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
   useWindowDimensions,
 } from 'react-native';
@@ -179,16 +178,30 @@ export default function ExploreMapScreen() {
           </Pressable>
 
           <View style={[styles.searchInputWrap, { backgroundColor: theme.bg, borderColor: theme.border }]}>
-            <AppIcon name="search" size={16} color={theme.muted} weight="bold" />
-            <TextInput
-              value={query}
-              onChangeText={setQuery}
-              placeholder="Tìm tên quán, địa điểm..."
-              placeholderTextColor={theme.muted}
-              style={[styles.searchInput, { color: theme.ink }]}
-            />
+            <Pressable
+              onPress={() =>
+                router.push({
+                  pathname: '/search' as RelativePathString,
+                  params: {
+                    q: query || undefined,
+                    category: category === 'ALL' ? undefined : category,
+                  },
+                })
+              }
+              accessibilityRole="search"
+              accessibilityLabel="Mở trang tìm kiếm chuyên biệt"
+              style={styles.searchTriggerInner}
+            >
+              <AppIcon name="search" size={16} color={theme.primary} weight="bold" />
+              <Text
+                numberOfLines={1}
+                style={[styles.searchInput, { color: query ? theme.ink : theme.muted }]}
+              >
+                {query || 'Tìm điểm đến, quán ăn, khách sạn...'}
+              </Text>
+            </Pressable>
             {!!query && (
-              <Pressable onPress={() => setQuery('')} hitSlop={6}>
+              <Pressable onPress={() => setQuery('')} hitSlop={6} accessibilityLabel="Xóa bộ lọc từ khóa">
                 <AppIcon name="close" size={15} color={theme.muted} weight="bold" />
               </Pressable>
             )}
@@ -435,6 +448,12 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     borderWidth: 1,
     paddingHorizontal: 11,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  searchTriggerInner: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
