@@ -845,9 +845,13 @@ def estimate_trip_budget(
     interests: list[str] | None = None,
     stay_place_id: str | None = None,
     custom_stay: dict[str, Any] | None = None,
+    must_include_place_ids: list[str] | None = None,
     origin: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Compute a grounded, realistic AI-recommended trip budget with category breakdown."""
+    """Compute a grounded, realistic AI-recommended trip budget preview strictly honoring
+    all user-chosen options (dates, transport, stay, and preferred must-visit places)
+    without modifying or overriding any prior user selection.
+    """
     days_count = max(1, (end_date - start_date).days + 1)
     nights = max(0, days_count - 1)
     center_lat = float(destination.get("center_lat") or destination["lat"])
@@ -857,6 +861,7 @@ def estimate_trip_budget(
     budget_tier = profile.get("budget_tier", "MODERATE")
 
     transport_vnd = _estimate_transport_cost(transport_mode, days_count, origin, center_lat, center_lng)
+    has_user_stay = bool(stay_place_id or (custom_stay and custom_stay.get("name")))
     recommended_stay = select_stay_for_trip(
         user_id=user_id,
         destination=destination,
@@ -881,13 +886,38 @@ def estimate_trip_budget(
     pace_act = {"RELAXED": 130_000, "BALANCED": 190_000, "PACKED": 260_000}.get(pace_key, 190_000)
 
     group_key = (travel_group or "SOLO").upper()
-    # Stay room is typically shared for couples/small groups; food/activities scale lightly per profile
     group_food_mult = {"SOLO": 1.0, "COUPLE": 1.15, "FRIENDS": 1.1, "FAMILY": 1.25}.get(group_key, 1.0)
     interest_set = {str(x).lower() for x in (interests or [])}
     interest_act_bonus = 35_000 if ({"adventure", "culture", "photo"} & interest_set) else 0
 
-    food_vnd = _round_50k(days_count * pace_food * city_factor * group_food_mult)
-    activities_vnd = _round_50k(days_count * (pace_act + interest_act_bonus) * city_factor)
+    base_food_vnd = days_count * pace_food * city_factor * group_food_mult
+    base_act_vnd = days_count * (pace_act + interest_act_bonus) * city_factor
+
+    # Factor in actual pricing of user-selected must-visit places when provided
+    pinned_food_sum = 0
+    pinned_act_sum = 0
+    pinned_count = 0
+    if must_include_place_ids:
+        cat_map = tstore.catalog_by_id(user_id, include_en_route=False)
+        seen_pins: set[str] = set()
+        for pid in must_include_place_ids:
+            if not pid or pid in seen_pins:
+                continue
+            place = cat_map.get(pid)
+            if not place:
+                continue
+            seen_pins.add(pid)
+            pinned_count += 1
+            p_cost = avg_price(place)
+            if place.get("category") in ("FOOD", "CAFE"):
+                pinned_food_sum += p_cost
+            elif place.get("category") in ("SIGHTSEEING", "EXPERIENCE", "ACTIVITY"):
+                pinned_act_sum += p_cost
+
+    # Blend pinned costs cleanly so choosing pricey restaurants/tickets visibly adjusts the preview
+    food_vnd = _round_50k(max(base_food_vnd, pinned_food_sum + max(0, days_count * 2 - pinned_count) * 95_000))
+    activities_vnd = _round_50k(max(base_act_vnd, pinned_act_sum + days_count * 80_000))
+
     subtotal = stay_vnd + transport_vnd + food_vnd + activities_vnd
     buffer_vnd = _round_50k(max(150_000, subtotal * 0.12))
     recommended_total = _round_50k(subtotal + buffer_vnd)
@@ -905,14 +935,18 @@ def estimate_trip_budget(
     pace_vi = {"RELAXED": "thư giãn", "BALANCED": "cân bằng", "PACKED": "khám phá trọn vẹn"}.get(
         pace_key, "cân bằng"
     )
-    stay_note = (
-        f" lưu trú {nights} đêm (gợi ý {recommended_stay['name']}),"
-        if (recommended_stay and nights > 0)
-        else ""
-    )
+    if recommended_stay and nights > 0:
+        stay_note = (
+            f" lưu trú {nights} đêm tại {recommended_stay['name']} (bạn đã chọn),"
+            if has_user_stay
+            else f" lưu trú {nights} đêm (ước tính theo {recommended_stay['name']}),"
+        )
+    else:
+        stay_note = ""
+    pin_note = f" {pinned_count} địa điểm ưu tiên đã chọn," if pinned_count > 0 else ""
     explanation = (
-        f"AI ước tính ngân sách hợp lý cho hành trình {days_count}N{nights}Đ tại {destination['name']} "
-        f"({mode_vi}, nhịp độ {pace_vi}): bao gồm{stay_note} chi phí di chuyển, ăn uống, vé tham quan và ~12% dự phòng."
+        f"Ước tính chi phí cho {days_count}N{nights}Đ tại {destination['name']} ({mode_vi}, {pace_vi}): "
+        f"bao gồm{stay_note}{pin_note} di chuyển, ăn uống, tham quan và ~12% dự phòng."
     )
 
     return {
@@ -966,6 +1000,7 @@ def generate_realistic_trip(
     interest_set = set(interests or ["nature", "food", "coffee"])
 
     if ai_suggested_budget or budget_vnd is None:
+        # AI acts strictly as a cost estimator — never overwrite user's chosen stay or must-visit places.
         est = estimate_trip_budget(
             user_id=user_id,
             destination=destination,
@@ -975,15 +1010,12 @@ def generate_realistic_trip(
             travel_group=travel_group,
             pace=pace,
             interests=list(interest_set),
-            stay_place_id=None if ai_suggested_budget else stay_place_id,
-            custom_stay=None if ai_suggested_budget else custom_stay,
+            stay_place_id=stay_place_id,
+            custom_stay=custom_stay,
+            must_include_place_ids=must_include_place_ids,
             origin=origin,
         )
         budget_vnd = est["recommended_budget_vnd"]
-        if ai_suggested_budget:
-            # Hand full stay & planning selection over to AI
-            stay_place_id = None
-            custom_stay = None
 
     profile = tstore.get_traveler_profile(user_id)
     budget_tier = profile.get("budget_tier", "MODERATE")

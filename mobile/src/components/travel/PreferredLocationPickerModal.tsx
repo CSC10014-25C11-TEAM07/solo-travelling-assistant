@@ -1,3 +1,4 @@
+import { Image } from 'expo-image';
 import { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -13,6 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppIcon } from '@/components/ui/AppIcon';
 import { ActionButton } from '@/components/ui/travel-primitives';
+import { resolveAssetUrl } from '@/features/plan/api';
 import { useTravel } from '@/features/travel/context';
 import {
   explorePlacesV3,
@@ -22,7 +24,7 @@ import {
   type PlaceV3,
 } from '@/services/travel-api';
 import { useAppTheme } from '@/theme/ThemeProvider';
-import { fonts, radius, spacing } from '@/theme/highland';
+import { fonts, radius, spacing, type AppIconName } from '@/theme/highland';
 
 export type PreferredStaySelection =
   | { mode: 'AI' }
@@ -43,13 +45,13 @@ export type PreferredLocationResult = {
 
 const MAX_MUST_VISIT = 10;
 
-const PLACE_FILTER_TABS = [
-  { id: 'ALL', label: 'Tất cả' },
-  { id: 'SIGHTSEEING', label: 'Tham quan' },
-  { id: 'FOOD', label: 'Ẩm thực' },
-  { id: 'CAFE', label: 'Cà phê' },
-  { id: 'SAVED', label: 'Đã lưu' },
-] as const;
+const PLACE_FILTER_TABS: { id: 'ALL' | 'SIGHTSEEING' | 'FOOD' | 'CAFE' | 'SAVED'; label: string; icon: AppIconName }[] = [
+  { id: 'ALL', label: 'Tất cả', icon: 'compass' },
+  { id: 'SIGHTSEEING', label: 'Tham quan', icon: 'camera' },
+  { id: 'FOOD', label: 'Ẩm thực', icon: 'food' },
+  { id: 'CAFE', label: 'Cà phê', icon: 'coffee' },
+  { id: 'SAVED', label: 'Đã lưu', icon: 'heart' },
+];
 
 type GeocodeHit = {
   place_id: string;
@@ -168,7 +170,17 @@ export function PreferredLocationPickerModal({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [visible, tab, stayQuery, destination.destination_id, destination.name, destination.center_lat, destination.center_lng, destination.lat, destination.lng]);
+  }, [
+    visible,
+    tab,
+    stayQuery,
+    destination.destination_id,
+    destination.name,
+    destination.center_lat,
+    destination.center_lng,
+    destination.lat,
+    destination.lng,
+  ]);
 
   // Fetch must-visit candidate places
   useEffect(() => {
@@ -201,6 +213,15 @@ export function PreferredLocationPickerModal({
       clearTimeout(timer);
     };
   }, [visible, tab, placeQuery, placeFilter, destination.destination_id]);
+
+  // Pair stays into balanced 2-column rows for a crisp visual grid across all screen widths
+  const stayGridRows = useMemo(() => {
+    const rows: [PlaceV3, PlaceV3 | null][] = [];
+    for (let i = 0; i < stayResults.length; i += 2) {
+      rows.push([stayResults[i], stayResults[i + 1] ?? null]);
+    }
+    return rows;
+  }, [stayResults]);
 
   const savedForDestination = useMemo(() => {
     const q = placeQuery.trim().toLowerCase();
@@ -257,6 +278,80 @@ export function PreferredLocationPickerModal({
     staySelection.mode === 'AI'
       ? 'Lưu trú: AI tự chọn'
       : `Lưu trú: ${staySelection.mode === 'CATALOG' ? staySelection.place.name : staySelection.name}`;
+
+  function renderStayGridCard(st: PlaceV3) {
+    const selected = staySelection.mode === 'CATALOG' && staySelection.place.place_id === st.place_id;
+    const imgUri = resolveAssetUrl(st.image_url);
+
+    return (
+      <Pressable
+        key={st.place_id}
+        onPress={() => {
+          setStaySelection({ mode: 'CATALOG', place: st });
+          setCustomExpanded(false);
+        }}
+        accessibilityRole="button"
+        accessibilityState={{ selected }}
+        accessibilityLabel={`${st.name}, ${st.price_min_vnd > 0 ? `${formatCompactVnd(st.price_min_vnd)} một đêm` : 'giá linh hoạt'}`}
+        style={({ pressed }) => [
+          styles.stayGridCard,
+          {
+            backgroundColor: selected ? theme.primarySoft : theme.surface,
+            borderColor: selected ? theme.primary : theme.border,
+            borderWidth: selected ? 2 : 1,
+            opacity: pressed ? 0.94 : 1,
+          },
+        ]}
+      >
+        <View style={[styles.stayGridMedia, { backgroundColor: theme.surfaceMuted }]}>
+          {imgUri ? (
+            <Image
+              source={{ uri: imgUri }}
+              contentFit="cover"
+              transition={200}
+              style={StyleSheet.absoluteFill}
+            />
+          ) : (
+            <View style={[StyleSheet.absoluteFill, styles.stayFallback, { backgroundColor: theme.catStaySoft }]}>
+              <AppIcon name="home" size={28} color={theme.catStay} weight="duotone" />
+            </View>
+          )}
+
+          {/* Top-left rating badge */}
+          {st.rating > 0 && (
+            <View style={styles.ratingOverlayBadge}>
+              <AppIcon name="star" size={11} color="#FBBF24" weight="fill" />
+              <Text style={styles.ratingOverlayText}>{st.rating.toFixed(1)}</Text>
+            </View>
+          )}
+
+          {/* Top-right selection indicator */}
+          <View
+            style={[
+              styles.selectOverlayBadge,
+              selected
+                ? { backgroundColor: theme.primary, borderColor: '#FFFFFF' }
+                : { backgroundColor: 'rgba(15, 23, 42, 0.48)', borderColor: 'rgba(255, 255, 255, 0.85)' },
+            ]}
+          >
+            {selected && <AppIcon name="check" size={12} color="#FFFFFF" weight="bold" />}
+          </View>
+        </View>
+
+        <View style={styles.stayGridBody}>
+          <Text numberOfLines={2} style={[styles.stayGridTitle, { color: theme.ink }]}>
+            {st.name}
+          </Text>
+          <Text numberOfLines={1} style={[styles.stayGridAddr, { color: theme.muted }]}>
+            {st.address || destination.name}
+          </Text>
+          <Text numberOfLines={1} style={[styles.stayGridPrice, { color: theme.primary }]}>
+            {st.price_min_vnd > 0 ? `${formatCompactVnd(st.price_min_vnd)}/đêm` : 'Giá linh hoạt'}
+          </Text>
+        </View>
+      </Pressable>
+    );
+  }
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
@@ -352,7 +447,11 @@ export function PreferredLocationPickerModal({
                 ) : null}
               </View>
 
-              <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.listContent}>
+              <ScrollView
+                style={styles.mainScroll}
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={styles.listContent}
+              >
                 {/* AI Auto Stay Option */}
                 <Pressable
                   onPress={() => {
@@ -382,17 +481,25 @@ export function PreferredLocationPickerModal({
                 </Pressable>
 
                 {/* Manual / Custom Stay Accordion */}
-                <View style={[styles.customBox, { backgroundColor: theme.surface, borderColor: customExpanded || staySelection.mode === 'CUSTOM' ? theme.primary : theme.border }]}>
-                  <Pressable
-                    onPress={() => setCustomExpanded(v => !v)}
-                    style={styles.customHeader}
-                  >
+                <View
+                  style={[
+                    styles.customBox,
+                    {
+                      backgroundColor: theme.surface,
+                      borderColor:
+                        customExpanded || staySelection.mode === 'CUSTOM' ? theme.primary : theme.border,
+                    },
+                  ]}
+                >
+                  <Pressable onPress={() => setCustomExpanded(v => !v)} style={styles.customHeader}>
                     <View style={[styles.iconCircle, { backgroundColor: theme.surfaceMuted }]}>
                       <AppIcon name="pencil" size={16} color={theme.primary} weight="duotone" />
                     </View>
                     <View style={{ flex: 1 }}>
                       <Text style={[styles.rowTitle, { color: theme.ink }]}>
-                        {staySelection.mode === 'CUSTOM' ? staySelection.name : 'Nhập tên / địa chỉ chỗ ở bạn muốn'}
+                        {staySelection.mode === 'CUSTOM'
+                          ? staySelection.name
+                          : 'Nhập tên / địa chỉ chỗ ở bạn muốn'}
                       </Text>
                       <Text style={[styles.rowSub, { color: theme.muted }]} numberOfLines={1}>
                         {staySelection.mode === 'CUSTOM'
@@ -415,7 +522,10 @@ export function PreferredLocationPickerModal({
                         onChangeText={setCustomName}
                         placeholder="Tên khách sạn / Homestay / Khu vực *"
                         placeholderTextColor={theme.muted}
-                        style={[styles.fieldInput, { backgroundColor: theme.bg, borderColor: theme.border, color: theme.ink }]}
+                        style={[
+                          styles.fieldInput,
+                          { backgroundColor: theme.bg, borderColor: theme.border, color: theme.ink },
+                        ]}
                       />
                       <View style={styles.twoCol}>
                         <TextInput
@@ -423,7 +533,10 @@ export function PreferredLocationPickerModal({
                           onChangeText={setCustomAddress}
                           placeholder="Địa chỉ (không bắt buộc)"
                           placeholderTextColor={theme.muted}
-                          style={[styles.fieldInput, { flex: 1.4, backgroundColor: theme.bg, borderColor: theme.border, color: theme.ink }]}
+                          style={[
+                            styles.fieldInput,
+                            { flex: 1.4, backgroundColor: theme.bg, borderColor: theme.border, color: theme.ink },
+                          ]}
                         />
                         <TextInput
                           value={customPrice}
@@ -431,7 +544,10 @@ export function PreferredLocationPickerModal({
                           keyboardType="numeric"
                           placeholder="Giá/đêm (VNĐ)"
                           placeholderTextColor={theme.muted}
-                          style={[styles.fieldInput, { flex: 1, backgroundColor: theme.bg, borderColor: theme.border, color: theme.ink }]}
+                          style={[
+                            styles.fieldInput,
+                            { flex: 1, backgroundColor: theme.bg, borderColor: theme.border, color: theme.ink },
+                          ]}
                         />
                       </View>
                       <ActionButton
@@ -445,52 +561,20 @@ export function PreferredLocationPickerModal({
                   )}
                 </View>
 
-                {/* Curated / Catalog Stays */}
+                {/* Visual 2-Column Image Grid for Accommodation Suggestions */}
                 {stayResults.length > 0 && (
-                  <Text style={[styles.sectionHeading, { color: theme.muted }]}>
-                    GỢI Ý LƯU TRÚ TẠI {destination.name.toUpperCase()}
-                  </Text>
+                  <View style={styles.gridSection}>
+                    <Text style={[styles.sectionHeading, { color: theme.muted }]}>
+                      GỢI Ý LƯU TRÚ TẠI {destination.name.toUpperCase()} ({stayResults.length})
+                    </Text>
+                    {stayGridRows.map(([left, right]) => (
+                      <View key={left.place_id} style={styles.stayGridRow}>
+                        {renderStayGridCard(left)}
+                        {right ? renderStayGridCard(right) : <View style={styles.stayGridSpacer} />}
+                      </View>
+                    ))}
+                  </View>
                 )}
-                {stayResults.map(st => {
-                  const selected = staySelection.mode === 'CATALOG' && staySelection.place.place_id === st.place_id;
-                  return (
-                    <Pressable
-                      key={st.place_id}
-                      onPress={() => {
-                        setStaySelection({ mode: 'CATALOG', place: st });
-                        setCustomExpanded(false);
-                      }}
-                      style={[
-                        styles.cardRow,
-                        {
-                          backgroundColor: selected ? theme.primarySoft : theme.surface,
-                          borderColor: selected ? theme.primary : theme.border,
-                        },
-                      ]}
-                    >
-                      <View style={[styles.iconCircle, { backgroundColor: theme.catStaySoft }]}>
-                        <AppIcon name="home" size={17} color={theme.catStay} weight="duotone" />
-                      </View>
-                      <View style={{ flex: 1, gap: 2 }}>
-                        <Text numberOfLines={1} style={[styles.rowTitle, { color: theme.ink }]}>
-                          {st.name}
-                        </Text>
-                        <Text numberOfLines={1} style={[styles.rowSub, { color: theme.muted }]}>
-                          {st.address || destination.name}
-                        </Text>
-                        <Text style={[styles.priceMeta, { color: theme.primary }]}>
-                          {st.price_min_vnd > 0 ? `${formatCompactVnd(st.price_min_vnd)}/đêm` : 'Giá linh hoạt'} · ★{' '}
-                          {st.rating.toFixed(1)}
-                        </Text>
-                      </View>
-                      {selected ? (
-                        <AppIcon name="checkCircle" size={20} color={theme.primary} weight="fill" />
-                      ) : (
-                        <AppIcon name="plusCircle" size={20} color={theme.muted} weight="regular" />
-                      )}
-                    </Pressable>
-                  );
-                })}
 
                 {/* Live Geocode Results (any hotel/area on map) */}
                 {stayGeoHits.length > 0 && (
@@ -575,62 +659,85 @@ export function PreferredLocationPickerModal({
                 ) : null}
               </View>
 
-              {/* Category filter chips */}
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.filterRow}
-                style={{ flexGrow: 0 }}
-              >
-                {PLACE_FILTER_TABS.map(ft => {
-                  const active = placeFilter === ft.id;
-                  return (
-                    <Pressable
-                      key={ft.id}
-                      onPress={() => setPlaceFilter(ft.id)}
-                      style={[
-                        styles.filterChip,
-                        {
-                          backgroundColor: active ? theme.primary : theme.surface,
-                          borderColor: active ? theme.primary : theme.border,
-                        },
-                      ]}
-                    >
-                      <Text style={[styles.filterText, { color: active ? theme.onPrimary : theme.ink }]}>
-                        {ft.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-
-              {/* Selected Must-Visit Pills */}
-              {mustVisit.length > 0 && (
+              {/* Non-collapsing Category Filter Bar (fixes vertical squishing/clipping on native & web) */}
+              <View style={styles.filterBarWrap}>
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.selectedStrip}
-                  style={{ flexGrow: 0 }}
+                  style={styles.horizontalStrip}
+                  contentContainerStyle={styles.filterRow}
                 >
-                  {mustVisit.map(p => (
-                    <Pressable
-                      key={p.place_id}
-                      onPress={() => toggleMustVisit(p)}
-                      style={[styles.selectedPill, { backgroundColor: theme.primarySoft, borderColor: theme.primary }]}
-                    >
-                      <Text numberOfLines={1} style={[styles.selectedPillText, { color: theme.primary }]}>
-                        {p.name}
-                      </Text>
-                      <AppIcon name="close" size={12} color={theme.primary} weight="bold" />
-                    </Pressable>
-                  ))}
+                  {PLACE_FILTER_TABS.map(ft => {
+                    const active = placeFilter === ft.id;
+                    return (
+                      <Pressable
+                        key={ft.id}
+                        onPress={() => setPlaceFilter(ft.id)}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: active }}
+                        style={[
+                          styles.filterChip,
+                          {
+                            backgroundColor: active ? theme.primary : theme.surface,
+                            borderColor: active ? theme.primary : theme.border,
+                          },
+                        ]}
+                      >
+                        <AppIcon
+                          name={ft.icon}
+                          size={14}
+                          color={active ? theme.onPrimary : theme.muted}
+                          weight={active ? 'fill' : 'regular'}
+                        />
+                        <Text
+                          numberOfLines={1}
+                          style={[styles.filterText, { color: active ? theme.onPrimary : theme.ink }]}
+                        >
+                          {ft.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
                 </ScrollView>
+              </View>
+
+              {/* Non-collapsing Selected Must-Visit Pills */}
+              {mustVisit.length > 0 && (
+                <View style={styles.selectedBarWrap}>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    style={styles.horizontalStrip}
+                    contentContainerStyle={styles.selectedStrip}
+                  >
+                    {mustVisit.map(p => (
+                      <Pressable
+                        key={p.place_id}
+                        onPress={() => toggleMustVisit(p)}
+                        style={[
+                          styles.selectedPill,
+                          { backgroundColor: theme.primarySoft, borderColor: theme.primary },
+                        ]}
+                      >
+                        <Text numberOfLines={1} style={[styles.selectedPillText, { color: theme.primary }]}>
+                          {p.name}
+                        </Text>
+                        <AppIcon name="close" size={12} color={theme.primary} weight="bold" />
+                      </Pressable>
+                    ))}
+                  </ScrollView>
+                </View>
               )}
 
-              <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.listContent}>
+              <ScrollView
+                style={styles.mainScroll}
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={styles.listContent}
+              >
                 {displayedPlaces.map(place => {
                   const picked = mustVisitIds.has(place.place_id);
                   const reachedLimit = !picked && mustVisit.length >= MAX_MUST_VISIT;
+                  const imgUri = resolveAssetUrl(place.image_url);
                   return (
                     <Pressable
                       key={place.place_id}
@@ -645,19 +752,28 @@ export function PreferredLocationPickerModal({
                         },
                       ]}
                     >
-                      <View style={[styles.iconCircle, { backgroundColor: theme.surfaceMuted }]}>
-                        <AppIcon
-                          name={
-                            place.category === 'FOOD'
-                              ? 'food'
-                              : place.category === 'CAFE'
-                                ? 'coffee'
-                                : 'camera'
-                          }
-                          size={17}
-                          color={theme.primary}
-                          weight="duotone"
-                        />
+                      <View style={[styles.placeThumb, { backgroundColor: theme.surfaceMuted }]}>
+                        {imgUri ? (
+                          <Image
+                            source={{ uri: imgUri }}
+                            contentFit="cover"
+                            transition={180}
+                            style={StyleSheet.absoluteFill}
+                          />
+                        ) : (
+                          <AppIcon
+                            name={
+                              place.category === 'FOOD'
+                                ? 'food'
+                                : place.category === 'CAFE'
+                                  ? 'coffee'
+                                  : 'camera'
+                            }
+                            size={19}
+                            color={theme.primary}
+                            weight="duotone"
+                          />
+                        )}
                       </View>
                       <View style={{ flex: 1, gap: 2 }}>
                         <Text numberOfLines={1} style={[styles.rowTitle, { color: theme.ink }]}>
@@ -712,10 +828,7 @@ export function PreferredLocationPickerModal({
                   : 'Chưa ghim điểm tham quan riêng (AI tự chọn tối ưu)'}
               </Text>
             </View>
-            <Pressable
-              onPress={handleConfirm}
-              style={[styles.confirmBtn, { backgroundColor: theme.primary }]}
-            >
+            <Pressable onPress={handleConfirm} style={[styles.confirmBtn, { backgroundColor: theme.primary }]}>
               <Text style={[styles.confirmBtnText, { color: theme.onPrimary }]}>Xác nhận</Text>
             </Pressable>
           </View>
@@ -747,11 +860,13 @@ const styles = StyleSheet.create({
     height: 4,
     borderRadius: 2,
     alignSelf: 'center',
+    flexShrink: 0,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
+    flexShrink: 0,
   },
   title: {
     fontSize: 19,
@@ -777,6 +892,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     borderWidth: 1,
     gap: 4,
+    flexShrink: 0,
   },
   segmentBtn: {
     flex: 1,
@@ -801,6 +917,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     paddingHorizontal: 12,
     minHeight: 44,
+    flexShrink: 0,
   },
   searchInput: {
     flex: 1,
@@ -808,47 +925,149 @@ const styles = StyleSheet.create({
     fontFamily: fonts.sans,
     paddingVertical: 8,
   },
+  filterBarWrap: {
+    flexShrink: 0,
+    minHeight: 40,
+    justifyContent: 'center',
+  },
+  selectedBarWrap: {
+    flexShrink: 0,
+    minHeight: 36,
+    justifyContent: 'center',
+  },
+  horizontalStrip: {
+    flexGrow: 0,
+    flexShrink: 0,
+  },
   filterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
     paddingVertical: 2,
+    paddingRight: 8,
   },
   filterChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 36,
+    paddingHorizontal: 13,
     borderRadius: radius.pill,
     borderWidth: 1,
+    flexShrink: 0,
   },
   filterText: {
-    fontSize: 12,
+    fontSize: 12.5,
     fontFamily: fonts.sansSemiBold,
+    includeFontPadding: false,
   },
   selectedStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 6,
     paddingVertical: 2,
+    paddingRight: 8,
   },
   selectedPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    height: 32,
     paddingHorizontal: 10,
-    paddingVertical: 5,
     borderRadius: radius.pill,
     borderWidth: 1,
     maxWidth: 200,
+    flexShrink: 0,
   },
   selectedPillText: {
     fontSize: 12,
     fontFamily: fonts.sansSemiBold,
   },
+  mainScroll: {
+    flex: 1,
+  },
   listContent: {
-    gap: 8,
+    gap: 10,
     paddingBottom: 20,
   },
   sectionHeading: {
     fontSize: 11,
     fontFamily: fonts.monoBold,
     letterSpacing: 0.4,
-    marginTop: 6,
+    marginTop: 4,
+  },
+  gridSection: {
+    gap: 10,
+  },
+  stayGridRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  stayGridSpacer: {
+    flex: 1,
+  },
+  stayGridCard: {
+    flex: 1,
+    borderRadius: radius.lg,
+    overflow: 'hidden',
+  },
+  stayGridMedia: {
+    height: 112,
+    width: '100%',
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  stayFallback: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ratingOverlayBadge: {
+    position: 'absolute',
+    top: 8,
+    left: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+    backgroundColor: 'rgba(15, 23, 42, 0.72)',
+  },
+  ratingOverlayText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontFamily: fonts.monoBold,
+  },
+  selectOverlayBadge: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stayGridBody: {
+    padding: 10,
+    gap: 3,
+  },
+  stayGridTitle: {
+    fontSize: 13,
+    fontFamily: fonts.sansBold,
+    lineHeight: 17,
+    minHeight: 34,
+  },
+  stayGridAddr: {
+    fontSize: 11,
+    fontFamily: fonts.sans,
+  },
+  stayGridPrice: {
+    fontSize: 12,
+    fontFamily: fonts.monoBold,
+    marginTop: 2,
   },
   cardRow: {
     flexDirection: 'row',
@@ -864,6 +1083,15 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  placeThumb: {
+    width: 52,
+    height: 52,
+    borderRadius: radius.md,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
   },
   rowTitle: {
     fontSize: 14,
@@ -917,6 +1145,7 @@ const styles = StyleSheet.create({
     gap: 12,
     borderTopWidth: 1,
     paddingTop: 12,
+    flexShrink: 0,
   },
   footerTitle: {
     fontSize: 13,

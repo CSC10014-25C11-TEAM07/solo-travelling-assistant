@@ -375,7 +375,34 @@ class TravelV3CommercialTests(unittest.TestCase):
         )
         self.assertEqual(bad_span.status_code, 422)
 
-        # 5. Full AI hand-off generation persists AI-recommended budget & stays within budget
+        # 5. CRITICAL CONSTRAINT: AI budget default MUST NOT overwrite user's chosen stay or must-visit locations
+        sights = self.client.get(
+            "/api/v3/explore/places?destination_id=dalat&category=SIGHTSEEING&limit=5",
+            headers=self.headers,
+        ).json()["places"]
+        self.assertGreaterEqual(len(sights), 1)
+        pinned_id = sights[0]["place_id"]
+
+        est_custom_res = self.client.post(
+            "/api/v3/trips/estimate-budget",
+            headers=self.headers,
+            json={
+                "destination_id": "dalat",
+                "start_date": "2026-12-10",
+                "end_date": "2026-12-12",
+                "transport_mode": "FLIGHT",
+                "travel_group": "SOLO",
+                "pace": "BALANCED",
+                "custom_stay": {"name": "Boutique Villa User Picked", "price_per_night_vnd": 2_000_000},
+                "must_include_place_ids": [pinned_id],
+            },
+        )
+        self.assertEqual(est_custom_res.status_code, 200)
+        est_custom = est_custom_res.json()["estimate"]
+        self.assertEqual(est_custom["breakdown"]["stay_vnd"], 4_000_000)
+        self.assertGreater(est_custom["recommended_budget_vnd"], est["recommended_budget_vnd"])
+        self.assertIn("Boutique Villa User Picked", est_custom["explanation"])
+
         ai_gen = self.client.post(
             "/api/v3/trips/generate",
             headers=self.headers,
@@ -387,22 +414,24 @@ class TravelV3CommercialTests(unittest.TestCase):
                 "travel_group": "SOLO",
                 "pace": "BALANCED",
                 "ai_suggested_budget": True,
-                "custom_stay": {"name": "Should Be Ignored In Full AI Mode", "price_per_night_vnd": 9_000_000},
+                "custom_stay": {"name": "Boutique Villa User Picked", "price_per_night_vnd": 2_000_000},
+                "must_include_place_ids": [pinned_id],
             },
         )
         self.assertEqual(ai_gen.status_code, 201)
         ai_trip = ai_gen.json()["trip"]
-        self.assertEqual(ai_trip["budget_vnd"], est["recommended_budget_vnd"])
-        self.assertNotEqual(ai_trip["stay"]["name"], "Should Be Ignored In Full AI Mode")
+        self.assertEqual(ai_trip["budget_vnd"], est_custom["recommended_budget_vnd"])
+        self.assertEqual(ai_trip["stay"]["name"], "Boutique Villa User Picked")
+        self.assertEqual(ai_trip["stay"]["price_per_night_vnd"], 2_000_000)
+        ai_place_ids = {
+            it.get("place_id")
+            for d in ai_trip["days"]
+            for it in d["items"]
+        }
+        self.assertIn(pinned_id, ai_place_ids)
         self.assertNotEqual(ai_trip["budget_summary"]["status"], "OVER_BUDGET")
 
-        # 6. Manual budget + preferred must-visit location is honored
-        sights = self.client.get(
-            "/api/v3/explore/places?destination_id=dalat&category=SIGHTSEEING&limit=5",
-            headers=self.headers,
-        ).json()["places"]
-        self.assertGreaterEqual(len(sights), 1)
-        pinned_id = sights[0]["place_id"]
+        # 6. Manual budget override + preferred must-visit location is honored
         custom_gen = self.client.post(
             "/api/v3/trips/generate",
             headers=self.headers,
@@ -418,6 +447,7 @@ class TravelV3CommercialTests(unittest.TestCase):
             },
         )
         self.assertEqual(custom_gen.status_code, 201)
+        self.assertEqual(custom_gen.json()["trip"]["budget_vnd"], 4_200_000)
         all_place_ids = {
             it.get("place_id")
             for d in custom_gen.json()["trip"]["days"]

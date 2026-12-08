@@ -122,6 +122,7 @@ class EstimateBudgetInput(BaseModel):
     interests: list[str] = Field(default_factory=lambda: ["nature", "food", "coffee"])
     stay_place_id: str | None = None
     custom_stay: CustomStayPayload | None = None
+    must_include_place_ids: list[str] = Field(default_factory=list, max_length=15)
     origin: OriginPayload | None = None
 
     @field_validator("start_date", "end_date", mode="before")
@@ -652,6 +653,7 @@ def estimate_trip_budget_v3(
         interests=payload.interests,
         stay_place_id=payload.stay_place_id,
         custom_stay=payload.custom_stay.model_dump() if payload.custom_stay else None,
+        must_include_place_ids=payload.must_include_place_ids,
         origin=payload.origin.model_dump() if payload.origin else None,
     )
     stay = estimate.get("recommended_stay")
@@ -747,6 +749,20 @@ def create_manual_trip(
         stay=stay,
         nights=nights,
     )
+    effective_budget = payload.budget_vnd
+    if effective_budget is None:
+        est = planner.estimate_trip_budget(
+            user_id=user_id,
+            destination=dest,
+            start_date=payload.start_date,
+            end_date=payload.end_date,
+            transport_mode=payload.transport_mode,
+            travel_group=payload.travel_group,
+            stay_place_id=payload.stay_place_id,
+            custom_stay=payload.custom_stay.model_dump() if payload.custom_stay else None,
+        )
+        effective_budget = est["recommended_budget_vnd"]
+
     saved = tstore.create_trip(
         user_id,
         trip_meta={
@@ -763,7 +779,7 @@ def create_manual_trip(
             "transport_mode": payload.transport_mode,
             "travel_group": payload.travel_group,
             "pace": "BALANCED",
-            "budget_vnd": payload.budget_vnd,
+            "budget_vnd": effective_budget,
             "interests": [],
             "origin": None,
             "stay": stay,

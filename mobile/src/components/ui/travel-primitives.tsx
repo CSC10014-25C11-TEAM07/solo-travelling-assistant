@@ -1,8 +1,7 @@
-import { useState, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Platform,
-  Pressable,
   StyleSheet,
   Text,
   View,
@@ -13,12 +12,10 @@ import Animated, {
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
-  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 
 import {
-  LiquidGlassCard,
   LiquidGlassPressable,
   glassShadow,
 } from '@/components/glass/LiquidGlass';
@@ -26,15 +23,11 @@ import { AppIcon } from '@/components/ui/AppIcon';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import {
   fonts,
-  iconSize,
   mapWeatherIconName,
-  motion,
   radius,
   spacing,
-  touchTarget,
   type AppIconName,
   type AppPalette,
-  type ThemeMode,
 } from '@/theme/highland';
 
 export type { AppIconName };
@@ -44,145 +37,20 @@ export function cardShadow(theme: AppPalette): ViewStyle {
 }
 
 /**
- * 1-tap Liquid Glass Sun / Moon theme switcher button with tactile spring feedback (>=44pt).
+ * Dark mode is disabled; theme switchers are intentionally rendered as no-ops.
  */
-export function ThemeToggleButton({
-  variant = 'surface',
-  compact = false,
-}: {
+export function ThemeToggleButton(_props: {
   variant?: 'surface' | 'hero';
   compact?: boolean;
 }) {
-  const { theme, isDark, toggleTheme } = useAppTheme();
-
-  const iconColor = variant === 'hero' ? theme.heroInk : isDark ? theme.warning : theme.pine;
-
-  return (
-    <LiquidGlassPressable
-      onPress={toggleTheme}
-      accessibilityRole="button"
-      accessibilityLabel={isDark ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối'}
-      accessibilityState={{ selected: isDark }}
-      hitSlop={4}
-    >
-      <LiquidGlassCard
-        variant={variant === 'hero' ? 'canopy' : 'clear'}
-        borderRadius={radius.pill}
-        contentStyle={[styles.themeBtn, compact && styles.themeBtnCompact]}
-      >
-        <AppIcon name={isDark ? 'sun' : 'moon'} size={iconSize.md} color={iconColor} weight="duotone" />
-      </LiquidGlassCard>
-    </LiquidGlassPressable>
-  );
+  return null;
 }
 
 /**
- * Animated Spring Liquid Glass 3-mode Appearance switcher (Sáng / Tối / Tự động).
+ * Dark mode is disabled; theme mode control is intentionally rendered as a no-op.
  */
 export function ThemeModeSegmentedControl() {
-  const { theme, mode, setMode, isDark } = useAppTheme();
-  const reducedMotion = useReducedMotion();
-  const [trackWidth, setTrackWidth] = useState(0);
-
-  const options: { id: ThemeMode; label: string; icon: AppIconName }[] = [
-    { id: 'light', label: 'Sáng', icon: 'sun' },
-    { id: 'dark', label: 'Tối', icon: 'moon' },
-    { id: 'system', label: 'Tự động', icon: 'device' },
-  ];
-
-  const activeIdx = Math.max(0, options.findIndex(o => o.id === mode));
-  const pillWidth = trackWidth > 8 ? (trackWidth - 8) / 3 : 0;
-
-  const indicatorStyle = useAnimatedStyle(() => {
-    const targetX = activeIdx * pillWidth;
-    return {
-      transform: [
-        {
-          translateX: reducedMotion
-            ? targetX
-            : withSpring(targetX, {
-                damping: motion.pillDamping,
-                stiffness: motion.pillStiffness,
-                mass: motion.pillMass,
-              }),
-        },
-      ],
-    };
-  }, [activeIdx, pillWidth, reducedMotion]);
-
-  return (
-    <View style={{ gap: spacing.xs }}>
-      <View
-        onLayout={e => setTrackWidth(e.nativeEvent.layout.width)}
-        style={[
-          styles.segmentedTrack,
-          {
-            backgroundColor: theme.glassInset,
-            borderColor: theme.border,
-          },
-        ]}
-        accessibilityRole="radiogroup"
-        accessibilityLabel="Chế độ hiển thị giao diện"
-      >
-        {pillWidth > 0 && (
-          <Animated.View
-            pointerEvents="none"
-            style={[
-              styles.segmentedActiveThumb,
-              {
-                width: pillWidth,
-                backgroundColor: theme.surfaceElevated,
-                borderColor: theme.glassRimTop,
-              },
-              glassShadow(theme, 'surface'),
-              indicatorStyle,
-            ]}
-          />
-        )}
-        {options.map(opt => {
-          const active = mode === opt.id;
-          return (
-            <Pressable
-              key={opt.id}
-              onPress={() => setMode(opt.id)}
-              accessibilityRole="radio"
-              accessibilityState={{ selected: active, checked: active }}
-              accessibilityLabel={`Giao diện ${opt.label}`}
-              style={({ pressed }) => [
-                styles.segmentedItem,
-                pressed && !active && { opacity: 0.72 },
-              ]}
-            >
-              <AppIcon
-                name={opt.icon}
-                size={iconSize.sm}
-                color={active ? theme.pine : theme.muted}
-                weight={active ? 'duotone' : 'regular'}
-              />
-              <Text
-                style={[
-                  styles.segmentedLabel,
-                  {
-                    color: active ? theme.ink : theme.muted,
-                    fontFamily: active ? fonts.sansBold : fonts.sansSemiBold,
-                  },
-                ]}
-              >
-                {opt.label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-      <Text style={[styles.modeHint, { color: theme.muted }]}>
-        {mode === 'system'
-          ? `Đang đồng bộ theo giao diện hệ thống (hiện tại: ${isDark ? 'Chế độ Tối' : 'Chế độ Sáng'}).`
-          : isDark
-            ? 'Chế độ Tối — dịu mắt khi xem bản đồ và lịch trình vào buổi tối.'
-            : 'Chế độ Sáng — sắc nét, độ tương phản cao khi di chuyển ngoài trời.'}
-      </Text>
-    </View>
-  );
+  return null;
 }
 
 /**
@@ -491,49 +359,6 @@ export function WeatherConditionIcon({
 }
 
 const styles = StyleSheet.create({
-  themeBtn: {
-    width: touchTarget.minWidth,
-    height: touchTarget.minHeight,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  themeBtnCompact: {
-    width: 44,
-    height: 44,
-  },
-  segmentedTrack: {
-    flexDirection: 'row',
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    padding: 4,
-    position: 'relative',
-  },
-  segmentedActiveThumb: {
-    position: 'absolute',
-    top: 4,
-    bottom: 4,
-    left: 4,
-    borderRadius: 13,
-    borderWidth: 1,
-  },
-  segmentedItem: {
-    flex: 1,
-    minHeight: 44,
-    borderRadius: 13,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    zIndex: 1,
-  },
-  segmentedLabel: {
-    fontSize: 13,
-  },
-  modeHint: {
-    fontSize: 12,
-    lineHeight: 18,
-    fontFamily: fonts.sans,
-  },
   pill: {
     flexDirection: 'row',
     alignItems: 'center',

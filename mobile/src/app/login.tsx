@@ -13,7 +13,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppIcon } from '@/components/ui/AppIcon';
-import { ActionButton, ThemeToggleButton } from '@/components/ui/travel-primitives';
+import { ActionButton } from '@/components/ui/travel-primitives';
 import { login } from '@/features/plan/api';
 import { usePlan } from '@/features/plan/state';
 import { useTravel } from '@/features/travel/context';
@@ -90,7 +90,6 @@ export default function Login() {
               </View>
               <Text style={[styles.logoText, { color: theme.ink }]}>Solo Travelling</Text>
             </View>
-            <ThemeToggleButton compact />
           </View>
 
           {/* Clean Commercial Hero Banner */}

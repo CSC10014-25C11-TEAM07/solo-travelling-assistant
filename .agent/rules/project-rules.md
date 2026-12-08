@@ -24,4 +24,4 @@
 ## 4. Mandatory Features & Changes Log (`Updates/`)
 
 - After every feature addition, UI/UX update, backend/API change, or bug fix, **always** update `Updates/CHANGELOG.md` (reverse-chronological, newest changes at the top) before finishing the task.
-- For substantial feature updates or module overhauls, also create or update a dated summary file in `Updates/YYYY-MM-DD-<short-slug>.md` detailing what changed, affected files, API contracts, and verification results, and link it from `Updates/CHANGELOG.md`.
+- **One updates file per day**: Whenever changes are made on a **new calendar day** (`YYYY-MM-DD`), always create a **new** dated summary file `Updates/YYYY-MM-DD-<short-slug>.md` (do not append new-day changes into a previous day's file) detailing what changed, affected files, API contracts, and verification results, and link it at the top of `Updates/CHANGELOG.md`. For multiple updates on the same day, update that day's file and `Updates/CHANGELOG.md`.

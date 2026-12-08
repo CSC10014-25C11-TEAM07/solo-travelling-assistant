@@ -620,6 +620,7 @@ export default function TripWorkspaceScreen() {
                   const cat = catMap[item.item_type] ?? catMap.SIGHTSEEING;
                   const visited = item.status === 'VISITED';
                   const skipped = item.status === 'SKIPPED';
+                  const hasPlaceDetail = Boolean(item.place_id);
                   return (
                     <View key={item.item_id} style={{ gap: 6 }}>
                       {/* Compact Transit Connector Chip */}
@@ -642,8 +643,7 @@ export default function TripWorkspaceScreen() {
                       )}
 
                       {/* Stop Card */}
-                      <Pressable
-                        onPress={() => setEditingItem(item)}
+                      <View
                         style={[
                           styles.stopCard,
                           {
@@ -653,124 +653,146 @@ export default function TripWorkspaceScreen() {
                           },
                         ]}
                       >
-                        <View style={styles.stopLeft}>
-                          <View
-                            style={[
-                              styles.orderBadge,
-                              {
-                                backgroundColor: visited ? theme.success : theme.primary,
-                              },
-                            ]}
-                          >
-                            {visited ? (
-                              <AppIcon name="check" size={13} color="#FFFFFF" weight="bold" />
-                            ) : (
-                              <Text style={styles.orderNum}>{idx + 1}</Text>
-                            )}
-                          </View>
-                          <Text style={[styles.timeStart, { color: theme.ink }]}>{item.start_time}</Text>
-                          <Text style={[styles.timeEnd, { color: theme.muted }]}>{item.end_time}</Text>
-                        </View>
-
-                        <View style={styles.stopBody}>
-                          <View style={styles.stopTopLine}>
-                            <View style={[styles.stopCatPill, { backgroundColor: cat.bg }]}>
-                              <AppIcon name={cat.icon} size={11} color={cat.color} weight="duotone" />
-                              <Text style={[styles.stopCatText, { color: cat.color }]}>{cat.short}</Text>
-                            </View>
-                            {item.estimated_cost_vnd > 0 && (
-                              <Text style={[styles.stopCost, { color: theme.primary }]}>
-                                {formatCompactVnd(item.estimated_cost_vnd)}
-                              </Text>
-                            )}
-                            {!!item.booking_code && (
-                              <View style={[styles.codePill, { backgroundColor: theme.warningSoft }]}>
-                                <Text style={[styles.codeText, { color: theme.warning }]}>
-                                  #{item.booking_code}
-                                </Text>
-                              </View>
-                            )}
-                          </View>
-
-                          <Text style={[styles.stopTitle, { color: theme.ink }]}>{item.title}</Text>
-
-                          {!!item.address && (
-                            <Text numberOfLines={1} style={[styles.stopAddr, { color: theme.muted }]}>
-                              {item.address}
-                            </Text>
-                          )}
-
-                          {!!item.notes && (
-                            <Text numberOfLines={2} style={[styles.stopNote, { color: theme.inkSecondary }]}>
-                              {item.notes}
-                            </Text>
-                          )}
-
-                          <View style={styles.stopControls}>
-                            <Pressable
-                              onPress={() => void handleToggleVisited(item)}
+                        <Pressable
+                          disabled={!hasPlaceDetail}
+                          onPress={() => {
+                            if (item.place_id) {
+                              router.push(`/place/${encodeURIComponent(item.place_id)}`);
+                            }
+                          }}
+                          accessibilityRole={hasPlaceDetail ? 'button' : undefined}
+                          accessibilityLabel={
+                            hasPlaceDetail ? `Xem chi tiết địa điểm ${item.title}` : item.title
+                          }
+                          style={({ pressed }) => [
+                            styles.stopMainRow,
+                            hasPlaceDetail && pressed && { opacity: 0.72 },
+                          ]}
+                        >
+                          <View style={styles.stopLeft}>
+                            <View
                               style={[
-                                styles.miniCtrl,
+                                styles.orderBadge,
                                 {
-                                  backgroundColor: visited ? theme.successSoft : theme.bg,
-                                  borderColor: visited ? theme.successBorder : theme.border,
+                                  backgroundColor: visited ? theme.success : theme.primary,
                                 },
                               ]}
                             >
-                              <AppIcon
-                                name="checkCircle"
-                                size={13}
-                                color={visited ? theme.success : theme.muted}
-                                weight={visited ? 'fill' : 'regular'}
-                              />
-                              <Text
-                                style={[
-                                  styles.miniCtrlText,
-                                  { color: visited ? theme.success : theme.inkSecondary },
-                                ]}
-                              >
-                                {visited ? 'Đã đến' : 'Đánh dấu đến'}
-                              </Text>
-                            </Pressable>
-
-                            <View style={styles.orderArrows}>
-                              <Pressable
-                                disabled={idx === 0 || busyAction}
-                                onPress={() => void handleMoveOrder(idx, -1)}
-                                style={[
-                                  styles.arrowBtn,
-                                  { backgroundColor: theme.bg, borderColor: theme.border, opacity: idx === 0 ? 0.35 : 1 },
-                                ]}
-                                accessibilityLabel="Đưa lên trước"
-                              >
-                                <AppIcon name="caretUp" size={14} color={theme.ink} weight="bold" />
-                              </Pressable>
-                              <Pressable
-                                disabled={idx === currentDay.items.length - 1 || busyAction}
-                                onPress={() => void handleMoveOrder(idx, 1)}
-                                style={[
-                                  styles.arrowBtn,
-                                  {
-                                    backgroundColor: theme.bg,
-                                    borderColor: theme.border,
-                                    opacity: idx === currentDay.items.length - 1 ? 0.35 : 1,
-                                  },
-                                ]}
-                                accessibilityLabel="Đưa xuống sau"
-                              >
-                                <AppIcon name="caretDown" size={14} color={theme.ink} weight="bold" />
-                              </Pressable>
-                              <Pressable
-                                onPress={() => setEditingItem(item)}
-                                style={[styles.arrowBtn, { backgroundColor: theme.bg, borderColor: theme.border }]}
-                                accessibilityLabel="Sửa điểm"
-                              >
-                                <AppIcon name="pencil" size={13} color={theme.primary} weight="duotone" />
-                              </Pressable>
+                              {visited ? (
+                                <AppIcon name="check" size={13} color="#FFFFFF" weight="bold" />
+                              ) : (
+                                <Text style={styles.orderNum}>{idx + 1}</Text>
+                              )}
                             </View>
+                            <Text style={[styles.timeStart, { color: theme.ink }]}>{item.start_time}</Text>
+                            <Text style={[styles.timeEnd, { color: theme.muted }]}>{item.end_time}</Text>
+                          </View>
+
+                          <View style={styles.stopBody}>
+                            <View style={styles.stopTopLine}>
+                              <View style={[styles.stopCatPill, { backgroundColor: cat.bg }]}>
+                                <AppIcon name={cat.icon} size={11} color={cat.color} weight="duotone" />
+                                <Text style={[styles.stopCatText, { color: cat.color }]}>{cat.short}</Text>
+                              </View>
+                              {item.estimated_cost_vnd > 0 && (
+                                <Text style={[styles.stopCost, { color: theme.primary }]}>
+                                  {formatCompactVnd(item.estimated_cost_vnd)}
+                                </Text>
+                              )}
+                              {!!item.booking_code && (
+                                <View style={[styles.codePill, { backgroundColor: theme.warningSoft }]}>
+                                  <Text style={[styles.codeText, { color: theme.warning }]}>
+                                    #{item.booking_code}
+                                  </Text>
+                                </View>
+                              )}
+                              {hasPlaceDetail && (
+                                <View style={styles.stopDetailCaret}>
+                                  <AppIcon name="caretRight" size={14} color={theme.muted} weight="bold" />
+                                </View>
+                              )}
+                            </View>
+
+                            <Text style={[styles.stopTitle, { color: theme.ink }]}>{item.title}</Text>
+
+                            {!!item.address && (
+                              <Text numberOfLines={1} style={[styles.stopAddr, { color: theme.muted }]}>
+                                {item.address}
+                              </Text>
+                            )}
+
+                            {!!item.notes && (
+                              <Text numberOfLines={2} style={[styles.stopNote, { color: theme.inkSecondary }]}>
+                                {item.notes}
+                              </Text>
+                            )}
+                          </View>
+                        </Pressable>
+
+                        <View style={[styles.stopControls, { borderTopColor: theme.border }]}>
+                          <Pressable
+                            onPress={() => void handleToggleVisited(item)}
+                            style={[
+                              styles.miniCtrl,
+                              {
+                                backgroundColor: visited ? theme.successSoft : theme.bg,
+                                borderColor: visited ? theme.successBorder : theme.border,
+                              },
+                            ]}
+                          >
+                            <AppIcon
+                              name="checkCircle"
+                              size={13}
+                              color={visited ? theme.success : theme.muted}
+                              weight={visited ? 'fill' : 'regular'}
+                            />
+                            <Text
+                              style={[
+                                styles.miniCtrlText,
+                                { color: visited ? theme.success : theme.inkSecondary },
+                              ]}
+                            >
+                              {visited ? 'Đã đến' : 'Đánh dấu đến'}
+                            </Text>
+                          </Pressable>
+
+                          <View style={styles.orderArrows}>
+                            <Pressable
+                              disabled={idx === 0 || busyAction}
+                              onPress={() => void handleMoveOrder(idx, -1)}
+                              style={[
+                                styles.arrowBtn,
+                                { backgroundColor: theme.bg, borderColor: theme.border, opacity: idx === 0 ? 0.35 : 1 },
+                              ]}
+                              accessibilityLabel="Đưa lên trước"
+                            >
+                              <AppIcon name="caretUp" size={14} color={theme.ink} weight="bold" />
+                            </Pressable>
+                            <Pressable
+                              disabled={idx === currentDay.items.length - 1 || busyAction}
+                              onPress={() => void handleMoveOrder(idx, 1)}
+                              style={[
+                                styles.arrowBtn,
+                                {
+                                  backgroundColor: theme.bg,
+                                  borderColor: theme.border,
+                                  opacity: idx === currentDay.items.length - 1 ? 0.35 : 1,
+                                },
+                              ]}
+                              accessibilityLabel="Đưa xuống sau"
+                            >
+                              <AppIcon name="caretDown" size={14} color={theme.ink} weight="bold" />
+                            </Pressable>
+                            <Pressable
+                              onPress={() => setEditingItem(item)}
+                              style={[styles.arrowBtn, { backgroundColor: theme.bg, borderColor: theme.border }]}
+                              accessibilityLabel="Sửa điểm"
+                            >
+                              <AppIcon name="pencil" size={13} color={theme.primary} weight="duotone" />
+                            </Pressable>
                           </View>
                         </View>
-                      </Pressable>
+                      </View>
                     </View>
                   );
                 })}
@@ -896,14 +918,30 @@ export default function TripWorkspaceScreen() {
                 <Text style={[styles.cardTitle, { color: theme.ink }]}>Nơi lưu trú</Text>
               </View>
               {activeTrip.stay ? (
-                <View style={{ gap: 4 }}>
-                  <Text style={[styles.stayName, { color: theme.ink }]}>{activeTrip.stay.name}</Text>
-                  <Text style={[styles.stayAddr, { color: theme.muted }]}>{activeTrip.stay.address}</Text>
-                  <Text style={[styles.stayPrice, { color: theme.primary }]}>
-                    {formatCompactVnd(activeTrip.stay.price_per_night_vnd)}/đêm
-                    {activeTrip.stay.confirmation_code ? ` · Mã: ${activeTrip.stay.confirmation_code}` : ''}
-                  </Text>
-                </View>
+                <Pressable
+                  disabled={!activeTrip.stay.place_id}
+                  onPress={() => {
+                    if (activeTrip.stay?.place_id) {
+                      router.push(`/place/${encodeURIComponent(activeTrip.stay.place_id)}`);
+                    }
+                  }}
+                  style={({ pressed }) => [
+                    styles.stayDetailLink,
+                    Boolean(activeTrip.stay?.place_id) && pressed && { opacity: 0.72 },
+                  ]}
+                >
+                  <View style={{ flex: 1, gap: 4 }}>
+                    <Text style={[styles.stayName, { color: theme.ink }]}>{activeTrip.stay.name}</Text>
+                    <Text style={[styles.stayAddr, { color: theme.muted }]}>{activeTrip.stay.address}</Text>
+                    <Text style={[styles.stayPrice, { color: theme.primary }]}>
+                      {formatCompactVnd(activeTrip.stay.price_per_night_vnd, '0 VND')}/đêm
+                      {activeTrip.stay.confirmation_code ? ` · Mã: ${activeTrip.stay.confirmation_code}` : ''}
+                    </Text>
+                  </View>
+                  {Boolean(activeTrip.stay.place_id) && (
+                    <AppIcon name="caretRight" size={16} color={theme.muted} weight="bold" />
+                  )}
+                </Pressable>
               ) : (
                 <Text style={[styles.emptyDaySub, { color: theme.muted }]}>
                   Chưa chọn khách sạn/homestay. Bạn có thể chọn ở tab Khám phá.
@@ -1143,26 +1181,26 @@ export default function TripWorkspaceScreen() {
                 <View style={[styles.kpiBox, { backgroundColor: theme.bg }]}>
                   <Text style={[styles.kpiLabel, { color: theme.muted }]}>Ngân sách đặt ra</Text>
                   <Text style={[styles.kpiValue, { color: theme.ink }]}>
-                    {budget.budget_vnd ? formatCompactVnd(budget.budget_vnd) : 'Chưa đặt'}
+                    {budget.budget_vnd ? formatCompactVnd(budget.budget_vnd, '0 VND') : 'Chưa đặt'}
                   </Text>
                 </View>
                 <View style={[styles.kpiBox, { backgroundColor: theme.bg }]}>
                   <Text style={[styles.kpiLabel, { color: theme.muted }]}>Ước tính lịch trình</Text>
                   <Text style={[styles.kpiValue, { color: theme.primary }]}>
-                    {formatCompactVnd(budget.total_estimated_vnd)}
+                    {formatCompactVnd(budget.total_estimated_vnd, '0 VND')}
                   </Text>
                 </View>
                 <View style={[styles.kpiBox, { backgroundColor: theme.bg }]}>
                   <Text style={[styles.kpiLabel, { color: theme.muted }]}>Thực tế đã chi</Text>
                   <Text style={[styles.kpiValue, { color: theme.accent }]}>
-                    {formatCompactVnd(budget.actual_spent_vnd)}
+                    {formatCompactVnd(budget.actual_spent_vnd, '0 VND')}
                   </Text>
                 </View>
                 <View style={[styles.kpiBox, { backgroundColor: theme.bg }]}>
                   <Text style={[styles.kpiLabel, { color: theme.muted }]}>Còn lại</Text>
                   <Text style={[styles.kpiValue, { color: theme.success }]}>
                     {budget.remaining_budget_vnd !== null
-                      ? formatCompactVnd(Math.max(0, budget.remaining_budget_vnd))
+                      ? formatCompactVnd(Math.max(0, budget.remaining_budget_vnd), '0 VND')
                       : '—'}
                   </Text>
                 </View>
@@ -1171,10 +1209,10 @@ export default function TripWorkspaceScreen() {
               {/* Estimated Breakdown */}
               <View style={{ gap: 6, marginTop: 4 }}>
                 <Text style={[styles.miniHead, { color: theme.muted }]}>
-                  Dự toán: Lưu trú {formatCompactVnd(budget.stay_estimated_vnd)} · Di chuyển{' '}
-                  {formatCompactVnd(budget.transport_estimated_vnd)} · Ăn uống{' '}
-                  {formatCompactVnd(budget.food_estimated_vnd)} · Hoạt động{' '}
-                  {formatCompactVnd(budget.activities_estimated_vnd)}
+                  Dự toán: Lưu trú {formatCompactVnd(budget.stay_estimated_vnd, '0 VND')} · Di chuyển{' '}
+                  {formatCompactVnd(budget.transport_estimated_vnd, '0 VND')} · Ăn uống{' '}
+                  {formatCompactVnd(budget.food_estimated_vnd, '0 VND')} · Hoạt động{' '}
+                  {formatCompactVnd(budget.activities_estimated_vnd, '0 VND')}
                 </Text>
               </View>
             </View>
@@ -1252,7 +1290,7 @@ export default function TripWorkspaceScreen() {
                       </Text>
                     </View>
                     <Text style={[styles.rowAmount, { color: theme.ink }]}>
-                      {formatCurrencyVnd(ex.amount_vnd)}
+                      {formatCurrencyVnd(ex.amount_vnd, '0 VND')}
                     </Text>
                     <Pressable
                       onPress={() =>
@@ -1669,11 +1707,23 @@ const styles = StyleSheet.create({
     fontFamily: fonts.sansSemiBold,
   },
   stopCard: {
-    flexDirection: 'row',
     padding: 13,
     borderRadius: radius.lg,
     borderWidth: 1,
+    gap: 10,
+  },
+  stopMainRow: {
+    flexDirection: 'row',
     gap: 12,
+  },
+  stopDetailCaret: {
+    marginLeft: 'auto',
+    alignSelf: 'center',
+  },
+  stayDetailLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
   stopLeft: {
     width: 54,
@@ -1754,7 +1804,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 4,
+    paddingTop: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
     gap: 8,
   },
   miniCtrl: {

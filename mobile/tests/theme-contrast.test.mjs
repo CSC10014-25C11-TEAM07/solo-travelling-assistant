@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import {
   darkPalette,
+  fonts,
   getCategoryMeta,
   getDifficultyMeta,
   getPalette,
@@ -88,13 +89,13 @@ for (const palette of [lightPalette, darkPalette]) {
   });
 }
 
-test('resolveThemeScheme honors explicit light/dark overrides and system fallback', () => {
+test('resolveThemeScheme and getPalette enforce light-only white & light-blue mode (dark mode disabled)', () => {
   assert.equal(resolveThemeScheme('light', 'dark'), 'light');
-  assert.equal(resolveThemeScheme('dark', 'light'), 'dark');
-  assert.equal(resolveThemeScheme('system', 'dark'), 'dark');
+  assert.equal(resolveThemeScheme('dark', 'light'), 'light');
+  assert.equal(resolveThemeScheme('system', 'dark'), 'light');
   assert.equal(resolveThemeScheme('system', 'light'), 'light');
   assert.equal(resolveThemeScheme('system', null), 'light');
-  assert.equal(getPalette('dark').isDark, true);
+  assert.equal(getPalette('dark').isDark, false);
   assert.equal(getPalette('light').isDark, false);
 });
 
@@ -128,4 +129,15 @@ test('buildLeafletHtml includes ONLY OSM & Esri Satellite (no CartoDB), touch-sa
 
   assert.match(darkHtml, /#0B1220/);
   assert.match(lightHtml, /#EEF2F7/);
+});
+
+test('global font tokens exclusively use clean BeVietnamPro sans-serif weights', () => {
+  for (const [token, family] of Object.entries(fonts)) {
+    assert.match(
+      family,
+      /^BeVietnamPro_/,
+      `font token "${token}" must use BeVietnamPro sans-serif, got "${family}"`
+    );
+    assert.doesNotMatch(family, /JetBrains|Playfair|Mono|Serif/i);
+  }
 });

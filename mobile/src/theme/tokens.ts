@@ -1,11 +1,10 @@
 /**
- * Solo Travelling — Commercial Travel Design System Tokens
- * Clean, destination-neutral Light & Dark palettes benchmarked against
- * Agoda, Traveloka, Airbnb, and Google Maps with WCAG AA/AAA contrast.
+ * Solo Travelling — Clean White & Light Blue Travel Design System Tokens
+ * Light-only palette inspired by modern editorial travel apps with WCAG AA/AAA contrast.
  */
 
-export type ThemeMode = 'system' | 'light' | 'dark';
-export type ResolvedScheme = 'light' | 'dark';
+export type ThemeMode = 'light';
+export type ResolvedScheme = 'light';
 
 export type AppIconName =
   | 'compass'
@@ -121,6 +120,11 @@ export const primitives = {
   coral100: '#FFF0F0',
 } as const;
 
+/**
+ * Unified clean sans-serif typography scale (`Be Vietnam Pro`).
+ * Legacy keys (`serif*`, `mono*`) remain as sans-serif weight aliases so all
+ * headings, body text, KPIs, timestamps, and badges share one cohesive sans-serif family.
+ */
 export const fonts = {
   serif: 'BeVietnamPro_600SemiBold',
   serifBold: 'BeVietnamPro_700Bold',
@@ -130,8 +134,8 @@ export const fonts = {
   sansSemiBold: 'BeVietnamPro_600SemiBold',
   sansBold: 'BeVietnamPro_700Bold',
   sansExtraBold: 'BeVietnamPro_800ExtraBold',
-  mono: 'JetBrainsMono_500Medium',
-  monoBold: 'JetBrainsMono_700Bold',
+  mono: 'BeVietnamPro_500Medium',
+  monoBold: 'BeVietnamPro_700Bold',
 } as const;
 
 export const motion = {
@@ -244,57 +248,57 @@ export interface AppPalette {
 export const lightPalette: AppPalette = {
   scheme: 'light',
   isDark: false,
-  bg: '#F6F8FB',
+  bg: '#F2F8FF',
   surface: '#FFFFFF',
   surfaceElevated: '#FFFFFF',
-  surfaceMuted: '#EEF2F7',
-  surfaceSubtle: '#F1F5F9',
-  glassSurface: 'rgba(255, 255, 255, 0.96)',
-  glassClear: 'rgba(255, 255, 255, 0.92)',
-  glassInset: '#F1F5F9',
-  glassCanopy: '#0056B8',
+  surfaceMuted: '#E6F2FF',
+  surfaceSubtle: '#EDF6FF',
+  glassSurface: 'rgba(255, 255, 255, 0.92)',
+  glassClear: 'rgba(255, 255, 255, 0.86)',
+  glassInset: '#EDF6FF',
+  glassCanopy: '#0273C8',
   glassRimTop: 'rgba(255, 255, 255, 0.96)',
-  glassRimLeft: 'rgba(255, 255, 255, 0.85)',
-  glassRimBottom: 'rgba(15, 23, 42, 0.08)',
-  glassSheen: 'linear-gradient(180deg, rgba(255,255,255,0.6) 0%, rgba(255,255,255,0) 100%)',
-  glassCanopySheen: 'linear-gradient(135deg, rgba(59,158,255,0.28) 0%, rgba(0,86,184,0.12) 100%)',
-  backdropVeilTop: 'rgba(246, 248, 251, 0.96)',
-  backdropVeilMid: 'rgba(246, 248, 251, 0.98)',
-  backdropVeilBottom: '#F6F8FB',
-  border: '#E2E8F0',
-  borderStrong: '#CBD5E1',
-  primary: '#0060C7',
-  primaryDark: '#004CA0',
-  primarySoft: '#EBF4FF',
-  primaryBorder: '#BFDBFE',
+  glassRimLeft: 'rgba(255, 255, 255, 0.88)',
+  glassRimBottom: 'rgba(2, 115, 200, 0.10)',
+  glassSheen: 'linear-gradient(180deg, rgba(255,255,255,0.72) 0%, rgba(235,245,255,0) 100%)',
+  glassCanopySheen: 'linear-gradient(135deg, rgba(96,192,255,0.34) 0%, rgba(2,115,200,0.12) 100%)',
+  backdropVeilTop: 'rgba(242, 248, 255, 0.94)',
+  backdropVeilMid: 'rgba(242, 248, 255, 0.96)',
+  backdropVeilBottom: '#F2F8FF',
+  border: '#D6E8FB',
+  borderStrong: '#B4D4F7',
+  primary: '#006EC7',
+  primaryDark: '#0056A3',
+  primarySoft: '#EBF5FF',
+  primaryBorder: '#BAE0FF',
   onPrimary: '#FFFFFF',
-  pine: '#0060C7',
-  pineDark: '#004CA0',
-  pineSoft: '#EBF4FF',
-  pineBorder: '#BFDBFE',
+  pine: '#006EC7',
+  pineDark: '#0056A3',
+  pineSoft: '#EBF5FF',
+  pineBorder: '#BAE0FF',
   onPine: '#FFFFFF',
-  coolAccent: '#0369A1',
-  coolAccentSoft: '#E0F2FE',
-  coolAccentBorder: '#BAE6FD',
-  accent: '#CC2F34',
-  accentDark: '#A82328',
-  accentSoft: '#FFF0F0',
-  accentBorder: '#FECACA',
+  coolAccent: '#026AA7',
+  coolAccentSoft: '#E6F6FF',
+  coolAccentBorder: '#B3E5FC',
+  accent: '#C93A22',
+  accentDark: '#A82B16',
+  accentSoft: '#FFF2EE',
+  accentBorder: '#FECDC3',
   onAccent: '#FFFFFF',
-  heroBg: '#0B3B8C',
-  heroSurface: 'rgba(255, 255, 255, 0.14)',
-  heroBorder: 'rgba(255, 255, 255, 0.24)',
+  heroBg: '#0270C4',
+  heroSurface: 'rgba(255, 255, 255, 0.18)',
+  heroBorder: 'rgba(255, 255, 255, 0.30)',
   heroInk: '#FFFFFF',
-  heroSub: '#DBEAFE',
-  heroBadgeBg: 'rgba(255, 255, 255, 0.18)',
+  heroSub: '#F0F8FF',
+  heroBadgeBg: 'rgba(255, 255, 255, 0.22)',
   heroBadgeText: '#FFFFFF',
   heroPrimaryBtnBg: '#FFFFFF',
-  heroPrimaryBtnText: '#0056B8',
-  heroSecondaryBtnBg: 'rgba(255, 255, 255, 0.16)',
+  heroPrimaryBtnText: '#0056A3',
+  heroSecondaryBtnBg: 'rgba(255, 255, 255, 0.20)',
   heroSecondaryBtnText: '#FFFFFF',
-  ink: '#0F172A',
-  inkSecondary: '#334155',
-  muted: '#4E5D70',
+  ink: '#0F243D',
+  inkSecondary: '#2D4A68',
+  muted: '#4A6480',
   danger: '#B91C1C',
   dangerSoft: '#FEF2F2',
   dangerBorder: '#FECACA',
@@ -311,113 +315,27 @@ export const lightPalette: AppPalette = {
   info: '#0369A1',
   infoSoft: '#E0F2FE',
   infoBorder: '#BAE6FD',
-  scrim: 'rgba(15, 23, 42, 0.50)',
-  floatingBg: 'rgba(255, 255, 255, 0.95)',
-  floatingDarkBg: 'rgba(15, 23, 42, 0.82)',
-  shadow: '#0F172A',
+  scrim: 'rgba(15, 36, 61, 0.44)',
+  floatingBg: 'rgba(255, 255, 255, 0.94)',
+  floatingDarkBg: 'rgba(15, 36, 61, 0.80)',
+  shadow: '#0F243D',
   white: '#FFFFFF',
-  catStay: '#6D28D9',
-  catStaySoft: '#F3E8FF',
+  catStay: '#0062B8',
+  catStaySoft: '#E8F4FF',
   catCoffee: '#9A3412',
-  catCoffeeSoft: '#FFEDD5',
+  catCoffeeSoft: '#FFF4E6',
   catFood: '#C2410C',
-  catFoodSoft: '#FFF7ED',
-  catSight: '#0056B8',
-  catSightSoft: '#EBF4FF',
+  catFoodSoft: '#FFF3EC',
+  catSight: '#026AA7',
+  catSightSoft: '#E6F6FF',
   catRest: '#0369A1',
   catRestSoft: '#E0F2FE',
-  catUtility: '#475569',
-  catUtilitySoft: '#F1F5F9',
+  catUtility: '#3B5570',
+  catUtilitySoft: '#EDF5FC',
 };
 
-export const darkPalette: AppPalette = {
-  scheme: 'dark',
-  isDark: true,
-  bg: '#0B1220',
-  surface: '#131D31',
-  surfaceElevated: '#1A2740',
-  surfaceMuted: '#1E2D47',
-  surfaceSubtle: '#152036',
-  glassSurface: 'rgba(19, 29, 49, 0.96)',
-  glassClear: 'rgba(19, 29, 49, 0.92)',
-  glassInset: '#1A2740',
-  glassCanopy: '#0F2B5B',
-  glassRimTop: 'rgba(148, 163, 184, 0.22)',
-  glassRimLeft: 'rgba(148, 163, 184, 0.14)',
-  glassRimBottom: 'rgba(15, 23, 42, 0.45)',
-  glassSheen: 'linear-gradient(180deg, rgba(255,255,255,0.06) 0%, rgba(255,255,255,0) 100%)',
-  glassCanopySheen: 'linear-gradient(135deg, rgba(59,158,255,0.20) 0%, rgba(15,43,91,0.12) 100%)',
-  backdropVeilTop: 'rgba(11, 18, 32, 0.96)',
-  backdropVeilMid: 'rgba(11, 18, 32, 0.98)',
-  backdropVeilBottom: '#0B1220',
-  border: '#253552',
-  borderStrong: '#33476B',
-  primary: '#3B9EFF',
-  primaryDark: '#2584E8',
-  primarySoft: '#13284A',
-  primaryBorder: '#1E437A',
-  onPrimary: '#061529',
-  pine: '#3B9EFF',
-  pineDark: '#2584E8',
-  pineSoft: '#13284A',
-  pineBorder: '#1E437A',
-  onPine: '#061529',
-  coolAccent: '#38BDF8',
-  coolAccentSoft: '#0E293D',
-  coolAccentBorder: '#1C4B6E',
-  accent: '#FF6B6B',
-  accentDark: '#FF8A8A',
-  accentSoft: '#3A1920',
-  accentBorder: '#6B2A35',
-  onAccent: '#1F0709',
-  heroBg: '#0F2954',
-  heroSurface: 'rgba(255, 255, 255, 0.10)',
-  heroBorder: 'rgba(148, 163, 184, 0.24)',
-  heroInk: '#F8FAFC',
-  heroSub: '#BFDBFE',
-  heroBadgeBg: 'rgba(59, 158, 255, 0.24)',
-  heroBadgeText: '#E0F2FE',
-  heroPrimaryBtnBg: '#3B9EFF',
-  heroPrimaryBtnText: '#061529',
-  heroSecondaryBtnBg: 'rgba(255, 255, 255, 0.12)',
-  heroSecondaryBtnText: '#F8FAFC',
-  ink: '#F1F5F9',
-  inkSecondary: '#CBD5E1',
-  muted: '#94A3B8',
-  danger: '#F87171',
-  dangerSoft: '#35181C',
-  dangerBorder: '#692C33',
-  dangerSolid: '#DC2626',
-  onDangerSolid: '#FFFFFF',
-  warning: '#FBBF24',
-  warningSoft: '#332510',
-  warningBorder: '#664B1F',
-  success: '#34D399',
-  successSoft: '#103126',
-  successBorder: '#1E5E49',
-  successSolid: '#15803D',
-  onSuccessSolid: '#FFFFFF',
-  info: '#38BDF8',
-  infoSoft: '#0E293D',
-  infoBorder: '#1C4B6E',
-  scrim: 'rgba(2, 6, 23, 0.72)',
-  floatingBg: 'rgba(19, 29, 49, 0.94)',
-  floatingDarkBg: 'rgba(11, 18, 32, 0.90)',
-  shadow: '#000000',
-  white: '#FFFFFF',
-  catStay: '#C4B5FD',
-  catStaySoft: '#271E45',
-  catCoffee: '#FDBA74',
-  catCoffeeSoft: '#362315',
-  catFood: '#FB923C',
-  catFoodSoft: '#382012',
-  catSight: '#3B9EFF',
-  catSightSoft: '#13284A',
-  catRest: '#38BDF8',
-  catRestSoft: '#0E293D',
-  catUtility: '#94A3B8',
-  catUtilitySoft: '#1E2D47',
-};
+// Dark mode is intentionally disabled; alias darkPalette to lightPalette for compatibility.
+export const darkPalette: AppPalette = lightPalette;
 
 export const spacing = {
   xxs: 4,
@@ -452,15 +370,15 @@ export const touchTarget = {
 } as const;
 
 export function resolveThemeScheme(
-  mode: ThemeMode,
-  systemScheme?: string | null
+  _mode?: string | null,
+  _systemScheme?: string | null
 ): ResolvedScheme {
-  if (mode === 'light' || mode === 'dark') return mode;
-  return systemScheme === 'dark' ? 'dark' : 'light';
+  // Dark mode is permanently disabled; always operate in the clean white & light-blue theme.
+  return 'light';
 }
 
-export function getPalette(scheme: ResolvedScheme): AppPalette {
-  return scheme === 'dark' ? darkPalette : lightPalette;
+export function getPalette(_scheme?: string | null): AppPalette {
+  return lightPalette;
 }
 
 export type CategoryMetaItem = {
