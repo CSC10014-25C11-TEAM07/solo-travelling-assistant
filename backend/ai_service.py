@@ -660,7 +660,7 @@ def retrieve_knowledge_and_places(
             })
     if top_places:
         citations.append({
-            "doc_id": "CATALOG-VERIFIED-108",
+            "doc_id": f"CATALOG-VERIFIED-{len(all_places)}",
             "source": "Kho Địa điểm Xác minh Đà Lạt – QL20",
             "title": f"{len(top_places)} địa điểm khớp trực tiếp ({', '.join(p['place_id'] for p in top_places)})",
         })
@@ -1428,7 +1428,7 @@ def chat_with_copilot(
             tool_calls.append("honest_abstention_no_catalog_match")
             grounding_status = "ABSTAINED"
             reply_text = (
-                "Mình xin trả lời trung thực: mình đã tìm trong **kho dữ liệu 108 địa điểm đã xác minh tại Đà Lạt – QL20** "
+                f"Mình xin trả lời trung thực: mình đã tìm trong **kho dữ liệu {len(catalog_map)} địa điểm đã xác minh tại Đà Lạt – QL20** "
                 "nhưng **chưa có địa điểm nào khớp chính xác** với trải nghiệm bạn vừa hỏi.\n\n"
                 "Thay vì gợi ý bừa một địa điểm không liên quan, bạn có thể cho mình biết thêm:\n"
                 "- Bạn muốn trải nghiệm tương tự nào tại Đà Lạt (ví dụ: **trượt phao khô ở Mongo Land / Puppy Farm**, **săn mây Đồi Đa Phú**, **cafe view thông**, **điểm trong nhà tránh mưa**)?\n"

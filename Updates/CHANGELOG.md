@@ -4,6 +4,28 @@ Reverse-chronological log of product features, UI/UX improvements, backend APIs,
 
 ---
 
+## [2026-12-08] — Curated Catalog Expansion (228 Places), Dynamic Import Toolkit & UI Count Sync
+
+### Added
+- **Dynamic Catalog Import Toolkit** (`backend/catalog_import_utils.py`, `backend/scripts/import_places.py`, `backend/data/places_import_template.csv`, `backend/data/IMPORT_TEMPLATE_GUIDE.md`, `backend/tests/test_catalog_import.py`):
+  - Added SQLite `catalog_places_overrides` table and persistent `place_photos/` storage in `backend/upgrade_store.py` so newly imported places & photos appear live without redeploying code.
+  - Added fail-closed `X-Admin-Token` endpoints `POST /api/v1/places/admin/import` and `GET /api/v1/places/admin/export` in `backend/places_api.py`.
+  - Built zero-dependency CSV/XLSX/JSON CLI importer with strict coordinate/hours/price validation, `< 150m` smart duplicate upsert, local/URL photo caching, `--dry-run`, and `--export-snapshot`.
+- **120 Cleaned Verified Đà Lạt Places + Real Photos** (`backend/data/dalat_rich_catalog.json`, `backend/static/places/`):
+  - Cleaned & deduplicated 200 Apify Google Maps rows into 120 verified additions (`+41 STAY`, `+35 FOOD`, `+27 COFFEE`, `+17 SIGHTSEEING`), expanding the catalog from `108 → 228` total records (`208` in-city curated Đà Lạt places).
+  - Downloaded all 120 Google Maps photos locally and optimized all 219 static place photos (`49.18 MB → 11.26 MB`, 640px progressive JPEG).
+
+### Changed & Fixed
+- **Cross-Layer UI & API Place Count Sync**:
+  - Updated `GET /api/v3/explore/places` (`backend/travel_api.py`) to compute and return true `total` matched records before applying `limit` (raised `limit <= 1000`, default `250`) and added `places_count` to `GET /api/v3/destinations/search`.
+  - Updated `mobile/src/app/(tabs)/explore.tsx` (`limit: 500`, rendering API `res.total` on both Map pill & List header) so Explore displays all `208` curated Đà Lạt places instead of truncating at `120`.
+  - Raised picker limits in `mobile/src/components/travel/PreferredLocationPickerModal.tsx` (`100` stays / `180` places) and `mobile/src/components/v2/PlanBuilderModal.tsx` (`100` stays / `500` places), and made `backend/ai_service.py` catalog count copy & citations dynamic.
+- **Mobile Route Type Fix & PythonAnywhere Deploy Reliability**:
+  - Fixed stale `router.replace('/plan') → '/(tabs)/trip'` in `mobile/src/components/glass/travel-ui.tsx`.
+  - Added automatic stale release archive pruning and non-secret HTTP error logging in `backend/scripts/deploy_pythonanywhere.py`.
+
+---
+
 ## [Unreleased · 2026-12-08] — Create Trip Module Overhaul (`vndt4-personal-dev`)
 
 > Detailed breakdown: [2026-12-08-create-trip-overhaul.md](./2026-12-08-create-trip-overhaul.md)
