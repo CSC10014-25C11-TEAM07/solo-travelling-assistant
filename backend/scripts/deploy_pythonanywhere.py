@@ -20,7 +20,7 @@ def check_health(client: httpx.Client, health_url: str) -> str:
 
 
 def wait_for_release(client: httpx.Client, health_url: str, revision: str) -> None:
-    for _ in range(12):
+    for _ in range(24):
         time.sleep(5)
         try:
             if check_health(client, health_url) == revision:
@@ -41,8 +41,8 @@ def main() -> None:
     reload_url = f"{api}/v1/user/{username}/websites/{domain}/reload/"
     health_url = f"https://{domain}/health"
 
-    with httpx.Client(timeout=15) as public, httpx.Client(
-        timeout=30, headers={"Authorization": f"Token {os.environ['PYTHONANYWHERE_API_TOKEN']}"}
+    with httpx.Client(timeout=20) as public, httpx.Client(
+        timeout=90, headers={"Authorization": f"Token {os.environ['PYTHONANYWHERE_API_TOKEN']}"}
     ) as private:
         previous = check_health(public, health_url)
         if previous == revision:
