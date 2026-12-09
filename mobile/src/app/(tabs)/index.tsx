@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { router, type Href } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Platform,
@@ -78,10 +78,12 @@ export default function HomeDiscoveryScreen() {
   const [sights, setSights] = useState<PlaceV3[]>([]);
   const [loadedDestId, setLoadedDestId] = useState<string>('');
   const [refreshing, setRefreshing] = useState(false);
+  const feedReqIdRef = useRef(0);
 
   const loadingFeed = loadedDestId !== activeDestination.destination_id;
 
   const loadDestinationFeed = useCallback(async (destId: string, lat: number, lng: number, name: string) => {
+    const reqId = ++feedReqIdRef.current;
     try {
       const [wRes, stayRes, foodRes, cafeRes, sightRes] = await Promise.all([
         fetchWeatherV3({ destination_id: destId, lat, lng, city_name: name, days: 4 }).catch(() => null),
@@ -90,13 +92,16 @@ export default function HomeDiscoveryScreen() {
         explorePlacesV3({ destination_id: destId, category: 'CAFE', sort: 'rating', limit: 8 }).catch(() => ({ places: [] })),
         explorePlacesV3({ destination_id: destId, category: 'SIGHTSEEING', sort: 'rating', limit: 8 }).catch(() => ({ places: [] })),
       ]);
+      if (reqId !== feedReqIdRef.current) return;
       setWeather(wRes);
       setStays(stayRes.places);
       setFoods(foodRes.places);
       setCafes(cafeRes.places);
       setSights(sightRes.places);
     } finally {
-      setLoadedDestId(destId);
+      if (reqId === feedReqIdRef.current) {
+        setLoadedDestId(destId);
+      }
     }
   }, []);
 

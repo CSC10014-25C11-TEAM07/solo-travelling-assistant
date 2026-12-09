@@ -16,6 +16,62 @@ export type SearchHistoryItem = {
 };
 
 export const MAX_SEARCH_HISTORY = 12;
+/** Keep serialized SecureStore payload well under Android/iOS 2048-byte key cap. */
+export const MAX_SECURE_STORE_BYTES = 1800;
+
+function utf8ByteLength(str: string): number {
+  if (typeof TextEncoder !== 'undefined') {
+    return new TextEncoder().encode(str).length;
+  }
+  let bytes = 0;
+  for (let i = 0; i < str.length; i++) {
+    const code = str.charCodeAt(i);
+    if (code < 0x80) bytes += 1;
+    else if (code < 0x800) bytes += 2;
+    else if (code >= 0xd800 && code <= 0xdbff) {
+      bytes += 4;
+      i += 1;
+    } else bytes += 3;
+  }
+  return bytes;
+}
+
+function compactEntry(item: SearchHistoryItem): SearchHistoryItem {
+  const compact: SearchHistoryItem = {
+    id: item.id,
+    query: item.query.trim().slice(0, 80),
+    kind: item.kind,
+    timestamp: item.timestamp,
+  };
+  if (item.destinationId) compact.destinationId = item.destinationId;
+  if (item.placeId) compact.placeId = item.placeId;
+  if (item.subtitle) compact.subtitle = item.subtitle.trim().slice(0, 48);
+  return compact;
+}
+
+export function serializeHistoryWithinLimit(
+  list: SearchHistoryItem[],
+  maxBytes = MAX_SECURE_STORE_BYTES
+): string {
+  const compacted = list.slice(0, MAX_SEARCH_HISTORY).map(compactEntry);
+  let json = JSON.stringify(compacted);
+  while (compacted.length > 0 && utf8ByteLength(json) > maxBytes) {
+    compacted.pop();
+    json = JSON.stringify(compacted);
+  }
+  return json;
+}
+
+export function filterHistoryByDestination(
+  list: SearchHistoryItem[],
+  destinationId?: string | null
+): SearchHistoryItem[] {
+  if (!destinationId) return list;
+  const target = destinationId.trim().toLowerCase();
+  return list.filter(
+    item => !item.destinationId || item.destinationId.trim().toLowerCase() === target
+  );
+}
 
 function normalizeKey(item: Pick<SearchHistoryItem, 'query' | 'kind' | 'placeId' | 'destinationId'>): string {
   if (item.kind === 'PLACE' && item.placeId) return `place:${item.placeId}`;

@@ -82,7 +82,7 @@ set "ENV_CHANGED=0"
 set "STA_MOBILE_DIR=%MOBILE_DIR%"
 set "STA_PORT=%PORT%"
 
-for /f "usebackq tokens=1,2 delims=|" %%A in (`powershell -NoProfile -ExecutionPolicy Bypass -Command "$ip = (Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway -and $_.IPv4Address } | Select-Object -First 1).IPv4Address.IPAddress; if (-not $ip) { $ip = '127.0.0.1' }; $envPath = Join-Path $env:STA_MOBILE_DIR '.env'; $exPath = Join-Path $env:STA_MOBILE_DIR '.env.example'; if (-not (Test-Path $envPath) -and (Test-Path $exPath)) { Copy-Item $exPath $envPath }; $target = 'EXPO_PUBLIC_API_URL=http://' + $ip + ':' + $env:STA_PORT; $changed = '0'; $utf8NoBom = New-Object System.Text.UTF8Encoding $false; if (Test-Path $envPath) { $lines = Get-Content -LiteralPath $envPath; $found = $false; $out = [string[]]@(foreach ($l in $lines) { if ($l -match '^EXPO_PUBLIC_API_URL=') { $found = $true; if ($l -ne $target) { $changed = '1' }; $target } else { $l } }); if (-not $found) { $out = [string[]]@($out + $target); $changed = '1' }; if ($changed -eq '1') { [System.IO.File]::WriteAllLines($envPath, $out, $utf8NoBom) } } else { [System.IO.File]::WriteAllLines($envPath, [string[]]@($target, 'EXPO_PUBLIC_ADAPT_MOCK_ENABLED=false'), $utf8NoBom); $changed = '1' }; Write-Output ($ip + '|' + $changed)"`) do (
+for /f "usebackq tokens=1,2 delims=|" %%A in (`powershell -NoProfile -ExecutionPolicy Bypass -Command "$virt = 'vEthernet|WSL|Docker|Tailscale|ZeroTier|VirtualBox|VMware|TAP|Loopback|Bluetooth|Hyper-V'; $ip = $null; try { $cfgs = @(Get-NetIPConfiguration -ErrorAction Stop | Where-Object { $_.IPv4DefaultGateway -and $_.IPv4Address }); $phys = @($cfgs | Where-Object { $_.InterfaceAlias -notmatch $virt }); $pick = if ($phys.Count -gt 0) { $phys[0] } elseif ($cfgs.Count -gt 0) { $cfgs[0] } else { $null }; if ($pick) { $ip = ($pick.IPv4Address | Select-Object -First 1).IPAddress } } catch { }; if (-not $ip) { try { $nics = @([System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() | Where-Object { $_.OperationalStatus -eq 'Up' -and $_.NetworkInterfaceType -ne 'Loopback' -and $_.Name -notmatch $virt -and $_.Description -notmatch $virt }); foreach ($n in $nics) { $props = $n.GetIPProperties(); if ($props.GatewayAddresses.Count -gt 0) { $addr = $props.UnicastAddresses | Where-Object { $_.Address.AddressFamily -eq 'InterNetwork' } | Select-Object -First 1; if ($addr) { $ip = $addr.Address.IPAddressToString; break } } } } catch { } }; if (-not $ip) { $ip = '127.0.0.1' }; $envPath = Join-Path $env:STA_MOBILE_DIR '.env'; $exPath = Join-Path $env:STA_MOBILE_DIR '.env.example'; if (-not (Test-Path $envPath) -and (Test-Path $exPath)) { Copy-Item $exPath $envPath }; $target = 'EXPO_PUBLIC_API_URL=http://' + $ip + ':' + $env:STA_PORT; $changed = '0'; $utf8NoBom = New-Object System.Text.UTF8Encoding $false; if (Test-Path $envPath) { $lines = Get-Content -LiteralPath $envPath; $found = $false; $out = [string[]]@(foreach ($l in $lines) { if ($l -match '^EXPO_PUBLIC_API_URL=') { $found = $true; if ($l -ne $target) { $changed = '1' }; $target } else { $l } }); if (-not $found) { $out = [string[]]@($out + $target); $changed = '1' }; if ($changed -eq '1') { [System.IO.File]::WriteAllLines($envPath, $out, $utf8NoBom) } } else { [System.IO.File]::WriteAllLines($envPath, [string[]]@($target, 'EXPO_PUBLIC_ADAPT_MOCK_ENABLED=false'), $utf8NoBom); $changed = '1' }; Write-Output ($ip + '|' + $changed)"`) do (
   set "LAN_IP=%%A"
   set "ENV_CHANGED=%%B"
 )
@@ -141,12 +141,14 @@ REM ------------------------------------------------------------
 REM 6. Launch Backend & Expo in dedicated windows
 REM ------------------------------------------------------------
 echo.
-set "BACKEND_RUNNING=0"
-powershell -NoProfile -Command "if (Get-NetTCPConnection -LocalPort %PORT% -State Listen -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }" >nul 2>&1
-if not errorlevel 1 set "BACKEND_RUNNING=1"
+set "BACKEND_STATUS=STOPPED"
+for /f "usebackq delims=" %%S in (`powershell -NoProfile -Command "$listen = Get-NetTCPConnection -LocalPort %PORT% -State Listen -ErrorAction SilentlyContinue; if (-not $listen) { 'STOPPED'; exit 0 }; try { $r = Invoke-RestMethod -Uri ('http://127.0.0.1:' + %PORT% + '/health') -TimeoutSec 2; if ($r.status -eq 'ok') { 'HEALTHY' } else { 'OCCUPIED' } } catch { 'OCCUPIED' }"`) do set "BACKEND_STATUS=%%S"
 
-if "%BACKEND_RUNNING%"=="1" (
-  echo [INFO] Backend is already listening on port %PORT% - skipping duplicate launch.
+if /I "%BACKEND_STATUS%"=="HEALTHY" (
+  echo [INFO] Backend is already healthy on port %PORT% ^(/health ok^) - skipping duplicate launch.
+) else if /I "%BACKEND_STATUS%"=="OCCUPIED" (
+  echo [WARN] Port %PORT% is already in use by another process that did not pass /health!
+  echo        Free port %PORT% or stop the conflicting process before starting the backend.
 ) else (
   echo [START] Launching FastAPI Backend on http://0.0.0.0:%PORT% ...
   start "Solo Travelling - Backend" /D "%BACKEND_DIR%" cmd /k call "%~f0" --worker-backend
