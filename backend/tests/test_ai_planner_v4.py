@@ -778,6 +778,67 @@ class TestHybridAIPlannerAndAdapt(unittest.TestCase):
             self.assertGreaterEqual(len(captured_prompts[1]["active_trip"]["days"]), 2)
             self.assertIsNotNone(captured_prompts[2]["live_weather"])
 
+            # 7) Exact screenshot regression: "tôi muốn thay đổi địa điểm số 2 ngày 1 bằng một địa điểm tham quan"
+            #    MUST parse "số 2" immediately, pass required_categories=["EXPERIENCE","SIGHTSEEING"], send ONLY
+            #    sightseeing/experience candidates to LLM, and produce a clean 1-row before/after swap diff!
+            captured_adapt: list[dict] = []
+
+            def _capture_adapt(**kwargs):
+                captured_adapt.append(kwargs)
+                # Return a valid SIGHTSEEING candidate from kwargs["candidates"]
+                cands = kwargs["candidates"]
+                rep = next(p for p in cands if p["category"] in ("SIGHTSEEING", "EXPERIENCE"))
+                return (
+                    {
+                        "headline": f"Đổi sang điểm tham quan {rep['name']}",
+                        "advice": "Đã chọn điểm tham quan đang mở cửa gần tuyến di chuyển của bạn.",
+                        "options": [
+                            {
+                                "badge": "THAM QUAN · GẦN NHẤT",
+                                "title": f"Đổi sang {rep['name']}",
+                                "summary": f"Chuyển sang tham quan {rep['name']} phù hợp khung giờ.",
+                                "tradeoff": "Giữ nguyên nhịp lịch trình trong ngày.",
+                                "actions": [
+                                    {
+                                        "op": "REPLACE",
+                                        "target_item_id": kwargs["target_item_id"],
+                                        "replacement_place_id": rep["place_id"],
+                                        "delay_minutes": 0,
+                                        "duration_min": 60,
+                                        "reason_vi": "Điểm tham quan gần tuyến đi.",
+                                    }
+                                ],
+                            }
+                        ],
+                    },
+                    {"provider": "openai", "model": "gpt-6.2-sol", "latency_ms": 180},
+                )
+
+            with patch.object(self.ai_planner, "propose_replan_with_ai", side_effect=_capture_adapt):
+                swap_res = client.post(
+                    "/api/v3/assistant/chat",
+                    headers=headers,
+                    json={
+                        "message": "tôi muốn thay đổi địa điểm số 2 ngày 1 bằng một địa điểm tham quan",
+                        "trip_id": tid,
+                        "destination_id": "dalat",
+                    },
+                )
+            self.assertEqual(swap_res.status_code, 200)
+            self.assertEqual(len(captured_adapt), 1)
+            self.assertIn("tham quan", captured_adapt[0]["user_note"].lower())
+            self.assertEqual(set(captured_adapt[0]["required_categories"]), {"SIGHTSEEING", "EXPERIENCE"})
+            self.assertTrue(
+                all(p["category"] in ("SIGHTSEEING", "EXPERIENCE") for p in captured_adapt[0]["candidates"]),
+                "Candidates for sightseeing swap MUST exclude FOOD/CAFE venues!",
+            )
+            swap_cards = [c for c in swap_res.json()["message"]["rich_cards"] if c["type"] == "REPLAN_PREVIEW"]
+            self.assertEqual(len(swap_cards), 1)
+            # Clean 1-row swap diff (neither before nor after is "—" on the replaced item)
+            first_diff = swap_cards[0]["changes"][0]
+            self.assertNotEqual(first_diff["before"], "—")
+            self.assertNotEqual(first_diff["after"], "—")
+
 
 if __name__ == "__main__":
     unittest.main()

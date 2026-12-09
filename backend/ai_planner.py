@@ -527,14 +527,18 @@ NGUYÊN TẮC BẮT BUỘC:
 1. TUYỆT ĐỐI KHÔNG động vào bất kỳ điểm nào có `"editable": false`, `"time_locked": true`, `"status": "VISITED"` hoặc `"item_type"` là `"STAY"` / `"TRANSPORT"`.
 2. Mọi `replacement_place_id` (khi `op` là `"REPLACE"` hoặc `"INSERT_AFTER"`) BẮT BUỘC phải tồn tại chính xác trong `candidates` và đang mở cửa trong khung giờ `start_time..end_time` của điểm đích. Không tự bịa địa điểm.
 3. Không dùng `replacement_place_id` trùng với điểm đã có trong ngày.
-4. Nếu tình huống là `WEATHER_RAIN` hoặc yêu cầu nói về trời mưa/lạnh: ưu tiên thay điểm ngoài trời (`OUTDOOR` / `MIXED`) bằng điểm `INDOOR` gần nhất trong `candidates`.
-5. Nếu tình huống là `FREEFORM_AI`: phân tích kỹ `user_note` (VD: đổi sang quán cafe ấm cúng, ăn lẩu sớm hơn, bỏ bớt điểm xa, dời giờ muộn hơn...) và đưa ra 2-3 phương án có đánh đổi rõ ràng (VD: phương án 1 giữ đủ trải nghiệm gần nhất; phương án 2 nhẹ lịch/tiết kiệm thời gian hơn).
-6. Nếu tình huống là `RUNNING_LATE`: đề xuất phương án dời giờ (`SHIFT_DELAY`) và phương án rút gọn (`SKIP`) 1 điểm ít ưu tiên để giữ giờ kết thúc đẹp.
-7. Mỗi phương án phải có:
-   - `badge`: nhãn ngắn in hoa tiếng Việt (VD: "ĐỀ XUẤT HÀNG ĐẦU", "TRONG NHÀ · GẦN NHẤT", "NHẸ LỊCH · ĐÚNG GIỜ").
-   - `title`, `summary`, `tradeoff`: tiếng Việt tự nhiên, thực tế, nêu rõ lợi ích và đánh đổi.
-   - `actions`: danh sách thao tác thực thi chính xác trên `target_item_id` (chỉ chọn từ các điểm `PLANNED` không phải `STAY`/`TRANSPORT`).
-8. Xuất JSON tuân thủ tuyệt đối schema."""
+4. TUÂN THỦ TUYỆT ĐỐI DANH MỤC ĐỊA ĐIỂM NGƯỜI DÙNG YÊU CẦU:
+   - Phân biệt rõ danh mục `cat`: `SIGHTSEEING` / `EXPERIENCE` = địa điểm tham quan, đi chơi, check-in, ngắm cảnh, bảo tàng, thác, hồ, vườn hoa; `CAFE` = quán cà phê, tiệm trà; `FOOD` = quán ăn, nhà hàng, ăn sáng/trưa/tối, đặc sản.
+   - Nếu `required_categories` khác rỗng (VD `["SIGHTSEEING", "EXPERIENCE"]`) HOẶC `user_note` nêu rõ loại hình muốn đổi sang (VD: *"đổi bằng một địa điểm tham quan"*, *"đổi sang quán cà phê"*, *"đổi sang quán ăn"*): BẮT BUỘC mọi `replacement_place_id` phải có `cat` thuộc đúng loại hình đó — TUYỆT ĐỐI KHÔNG gợi ý quán ăn (`FOOD`) hay cà phê (`CAFE`) khi người dùng muốn đi **tham quan**, kể cả khi điểm cũ bị thay vốn là quán ăn!
+   - Nếu `target_item_id` khác rỗng: BẮT BUỘC thao tác trên đúng `target_item_id` đó.
+5. Nếu tình huống là `WEATHER_RAIN` hoặc `required_environment == "INDOOR"` hoặc yêu cầu nói về trời mưa/lạnh: ưu tiên thay bằng điểm `env == "INDOOR"` gần nhất (vẫn tuân thủ `required_categories` nếu có).
+6. Nếu tình huống là `FREEFORM_AI`: phân tích kỹ `user_note` và đưa ra 2-3 phương án đúng yêu cầu, có đánh đổi rõ ràng.
+7. Nếu tình huống là `RUNNING_LATE`: đề xuất phương án dời giờ (`SHIFT_DELAY`) và phương án rút gọn (`SKIP`) 1 điểm ít ưu tiên để giữ giờ kết thúc đẹp.
+8. Mỗi phương án phải có:
+   - `badge`: nhãn ngắn in hoa tiếng Việt (VD: "ĐỀ XUẤT HÀNG ĐẦU", "THAM QUAN · GẦN NHẤT", "TRONG NHÀ · GẦN NHẤT", "NHẸ LỊCH · ĐÚNG GIỜ").
+   - `title`, `summary`, `tradeoff`: tiếng Việt tự nhiên, thân thiện như trợ lý du lịch chuyên nghiệp — TUYỆT ĐỐI KHÔNG viết từ kỹ thuật như "trong danh sách", "candidates", "JSON", "place_id", "schema" hay than phiền thiếu dữ liệu.
+   - `actions`: danh sách thao tác thực thi chính xác trên `target_item_id` (chỉ chọn từ các điểm `editable: true`).
+9. Xuất JSON tuân thủ tuyệt đối schema."""
 
 
 ADAPT_JSON_SCHEMA: dict[str, Any] = {
@@ -595,6 +599,8 @@ def propose_replan_with_ai(
     user_note: str,
     day_items: list[dict[str, Any]],
     candidates: list[dict[str, Any]],
+    required_categories: list[str] | None = None,
+    required_environment: str = "",
 ) -> tuple[dict[str, Any] | None, dict[str, Any]]:
     """Invoke `gpt-6.2-sol` (or Gemini fallback) to craft intelligent ADAPT schedule adjustments."""
     compact_items = [
@@ -640,6 +646,8 @@ def propose_replan_with_ai(
         "scenario": scenario,
         "delay_minutes": delay_minutes,
         "target_item_id": target_item_id or "",
+        "required_categories": list(required_categories or []),
+        "required_environment": required_environment or "",
         "user_note": (user_note or "").strip()[:300],
         "current_day_items": compact_items,
         "candidates": compact_cands,

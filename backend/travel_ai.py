@@ -211,9 +211,9 @@ def _detect_category_hints(message: str) -> list[str]:
         cats.append("CAFE")
     if any(k in n for k in ("an gi", "quan an", "nha hang", "an sang", "an trua", "an toi", "lau", "nuong", "hai san", "dac san", "am thuc", "banh can", "chay", "pho", "bun")):
         cats.append("FOOD")
-    if any(k in n for k in ("tham quan", "di choi", "check in", "san may", "bien", "thac", "ho ", "chua", "bao tang", "diem dep", "truot")):
-        cats.append("SIGHTSEEING")
-    return cats
+    if any(k in n for k in ("tham quan", "di choi", "check in", "checkin", "chup anh", "ngam canh", "san may", "bien", "thac ", "ho ", "chua", "bao tang", "dinh ", "vuon hoa", "di tich", "diem dep", "truot", "trai nghiem", "kham pha")):
+        cats.extend(["SIGHTSEEING", "EXPERIENCE"])
+    return list(dict.fromkeys(cats))
 
 
 def _detect_category_hint(message: str) -> str | None:
@@ -281,6 +281,10 @@ CONCIERGE_SCHEMA: dict[str, Any] = {
                 "delay_minutes": {"type": "integer"},
                 "target_item_hint": {"type": "string"},
                 "replacement_place_name": {"type": "string"},
+                "desired_category": {
+                    "type": "string",
+                    "enum": ["ANY", "SIGHTSEEING", "FOOD", "CAFE", "EXPERIENCE"],
+                },
                 "user_note": {"type": "string"},
             },
             "required": [
@@ -289,6 +293,7 @@ CONCIERGE_SCHEMA: dict[str, Any] = {
                 "delay_minutes",
                 "target_item_hint",
                 "replacement_place_name",
+                "desired_category",
                 "user_note",
             ],
         },
@@ -409,6 +414,9 @@ def _execute_replan_from_llm(
     delay_min = int(replan_spec.get("delay_minutes") or 0)
     target_hint = str(replan_spec.get("target_item_hint") or "").strip()
     rep_name = str(replan_spec.get("replacement_place_name") or "").strip()
+    desired_cat = str(replan_spec.get("desired_category") or "ANY").upper()
+    if desired_cat not in ("SIGHTSEEING", "FOOD", "CAFE", "EXPERIENCE"):
+        desired_cat = ""
     note = str(replan_spec.get("user_note") or raw_message).strip()[:360]
 
     # If the user asked to swap a specific target to a specific named place, try exact/near catalog match first
@@ -431,7 +439,7 @@ def _execute_replan_from_llm(
             if 1 <= idx_num <= len(stops):
                 target_item = stops[idx_num - 1]
 
-    if target_item and rep_name:
+    if target_item and rep_name and not _is_generic_category_phrase(_norm(rep_name)):
         return _chat_replan_preview(
             user_id,
             trip,
@@ -449,6 +457,7 @@ def _execute_replan_from_llm(
             target_item_id=target_item["item_id"] if target_item else None,
             delay_minutes=min(180, max(15, delay_min)) if delay_min > 0 else 45,
             user_note=note,
+            desired_category=desired_cat or None,
         )
     except ValueError as error:
         return str(error), None, []
@@ -543,6 +552,31 @@ def _default_replan_day_number(
     return int(days[0]["day_number"]) if days else None
 
 
+def _is_generic_category_phrase(norm_phrase: str) -> bool:
+    """Return True when a replacement phrase describes a category/attribute (e.g. 'mot dia diem tham quan',
+    'quan ca phe view dep', 'cho trong nha') rather than a specific proper venue name.
+    """
+    cleaned = re.sub(r"\bngay\s+\d+\b", "", norm_phrase).strip(" .!?")
+    if not cleaned:
+        return True
+    generic_prefixes = (
+        "mot ", "1 ", "bat ky", "dia diem ", "diem ", "cho ", "noi ",
+        "quan an ", "quan ca phe", "quan cafe", "tiem tra", "nha hang ",
+    )
+    req_cats, req_env = planner.detect_replan_preferences(cleaned)
+    if cleaned in (
+        "tham quan", "dia diem tham quan", "diem tham quan", "mot dia diem tham quan",
+        "mot diem tham quan", "cho tham quan", "noi tham quan", "di choi",
+        "quan an", "mot quan an", "nha hang", "quan ca phe", "mot quan ca phe",
+        "quan cafe", "mot quan cafe", "ca phe", "cafe", "diem trong nha",
+        "cho trong nha", "mot diem trong nha", "trong nha", "diem khac", "cho khac",
+    ):
+        return True
+    if any(cleaned.startswith(p) for p in generic_prefixes) and (req_cats is not None or req_env is not None):
+        return True
+    return False
+
+
 def _chat_replan_preview(
     user_id: str,
     trip: dict[str, Any],
@@ -551,7 +585,7 @@ def _chat_replan_preview(
     raw_message: str = "",
     recent_messages: list[dict[str, Any]] | None = None,
 ) -> tuple[str, dict[str, Any] | None, list[str]]:
-    swap = re.search(r"\bdoi (?:dia )?diem\b", text) is not None
+    swap = re.search(r"\b(?:thay\s+)?doi\s+(?:dia\s+)?diem\b", text) is not None
     day_match = re.search(r"\bngay\s+(\d+)\b", text)
 
     # For explicit positional/named swaps ("Đổi điểm thứ 3"), ask which day if ambiguous on multi-day trips
@@ -569,15 +603,20 @@ def _chat_replan_preview(
     if day is None:
         return "Chuyến đi không có ngày đó. Hãy chọn một ngày trong lịch hiện tại.", None, []
 
-    ordinal = re.search(r"\b(?:diem|thu)\s+(?:thu\s+)?(\d+)\b", text)
+    # Support all natural Vietnamese ordinal phrasings: "địa điểm số 2", "điểm thứ 2", "điểm 2", "số 2", "vị trí 2"
+    ordinal = re.search(
+        r"\b(?:dia\s+diem|diem|muc|vi\s+tri|hoat\s+dong)\s+(?:thu|so|#)?\s*(\d+)\b|\b(?:thu|so)\s+(\d+)\b",
+        text,
+    )
+    ordinal_num = int(ordinal.group(1) or ordinal.group(2)) if ordinal else None
     delay = re.search(r"\b(\d+)\s*phut\b", text)
     target = None
     if swap:
         stops = [it for it in day["items"] if it["item_type"] not in ("TRANSPORT", "STAY", "NOTE") and it["status"] != "SKIPPED"]
-        if ordinal and 1 <= int(ordinal.group(1)) <= len(stops):
-            target = stops[int(ordinal.group(1)) - 1]
-        elif not ordinal:
-            old_name = re.split(r"\b(?:sang|thanh)\b", text, maxsplit=1)[0]
+        if ordinal_num is not None and 1 <= ordinal_num <= len(stops):
+            target = stops[ordinal_num - 1]
+        elif ordinal_num is None:
+            old_name = re.split(r"\b(?:sang|thanh|bang)\b", text, maxsplit=1)[0]
             matches = [it for it in stops if _norm(it["title"]) in old_name]
             target = matches[0] if len(matches) == 1 else None
         if target is None:
@@ -594,6 +633,14 @@ def _chat_replan_preview(
         last_assistant = next((m for m in reversed(recent_messages) if m.get("role") == "assistant"), None)
         if last_assistant and any(k in text for k in ("ap dung", "phuong an", "chon", "nhu tren", "cap nhat")):
             recent_context = (last_assistant.get("content") or "")[:240]
+        elif (
+            len(recent_messages) >= 2
+            and recent_messages[-1].get("role") == "assistant"
+            and "Bạn muốn đổi điểm nào" in (recent_messages[-1].get("content") or "")
+            and recent_messages[-2].get("role") == "user"
+        ):
+            # Preserve the category/attribute intent from the previous user message before clarification!
+            recent_context = (recent_messages[-2].get("content") or "")[:240]
 
     rain_cue = any(k in text for k in ("mua", "trong nha", "tru mua", "co mai che")) or (
         recent_context and any(k in _norm(recent_context) for k in ("mua", "trong nha", "tru mua"))
@@ -608,9 +655,15 @@ def _chat_replan_preview(
     combined_note = " | ".join(filter(None, ((raw_message or text).strip(), recent_context)))[:380]
 
     try:
-        replacement = re.search(r"\b(?:sang|thanh)\s+(.+)$", text) if target else None
-        if replacement:
-            name = re.sub(r"\bngay\s+\d+\b", "", replacement.group(1)).strip(" .!?")
+        replacement = re.search(r"\b(?:sang|thanh|bang)\s+(.+)$", text) if target else None
+        rep_phrase = (
+            re.sub(r"\bngay\s+\d+\b", "", replacement.group(1)).strip(" .!?")
+            if replacement
+            else ""
+        )
+        # Only attempt direct catalog swap when user named a specific venue (NOT a generic category like 'một địa điểm tham quan')
+        if rep_phrase and not _is_generic_category_phrase(rep_phrase):
+            name = rep_phrase
             candidates = tstore.query_places(
                 user_id=user_id, destination_id=trip["destination_id"], q=name, limit=15
             )
@@ -620,44 +673,51 @@ def _chat_replan_preview(
                 tokens = [tok for tok in name.split() if len(tok) >= 2]
                 if tokens:
                     matches = [p for p in candidates if all(tok in _norm(p["name"]) for tok in tokens)]
-            if len(matches) != 1:
-                if len(matches) > 1:
-                    suggestions = ", ".join(p["name"] for p in matches[:3])
-                    return f"Có nhiều địa điểm khớp gần giống ({suggestions}). Bạn chọn tên cụ thể hơn nhé.", None, []
-                return "Bạn cho mình tên địa điểm gần giống trong mục Khám phá hoặc để mình tự gợi ý điểm thay thế nhé.", None, []
-            before = day["items"]
-            index = before.index(target)
-            items = copy.deepcopy(before)
-            if any(it.get("place_id") == matches[0]["place_id"] and it["status"] != "SKIPPED"
-                   for d in trip["days"] for it in d["items"]):
-                return "Điểm thay thế đã có trong lịch. Hãy chọn một điểm khác.", None, []
-            items[index] = planner._place_to_item(matches[0], start_m=planner.to_min(target["start_time"]))
-            items[index]["item_id"] = target["item_id"]
-            items = planner.reflow_day_items(
-                items,
-                stay=trip.get("stay"),
-                transport_mode=trip["transport_mode"],
-                from_index=index,
-            )
-            result = {
-                "scenario": scenario,
-                "headline": f"Đổi sang {matches[0]['name']} cho Ngày {day_number}",
-                "advice": f"Đã sắp xếp lại tuyến và khung giờ di chuyển cho Ngày {day_number}.",
-                "options": [{
-                    "option_id": str(uuid4()),
-                    "badge": "ĐỔI ĐIỂM",
-                    "title": f"Đổi sang {matches[0]['name']}",
-                    "summary": f"Thay «{target['title']}» bằng «{matches[0]['name']}» và tự động tính lại thời gian di chuyển.",
-                    "tradeoff": "",
-                    "proposed_items": items,
-                }],
-            }
+            if len(matches) == 1:
+                before = day["items"]
+                index = before.index(target)
+                items = copy.deepcopy(before)
+                if any(it.get("place_id") == matches[0]["place_id"] and it["status"] != "SKIPPED"
+                       for d in trip["days"] for it in d["items"]):
+                    return "Điểm thay thế đã có trong lịch. Hãy chọn một điểm khác.", None, []
+                items[index] = planner._place_to_item(matches[0], start_m=planner.to_min(target["start_time"]))
+                items[index]["item_id"] = target["item_id"]
+                items = planner.reflow_day_items(
+                    items,
+                    stay=trip.get("stay"),
+                    transport_mode=trip["transport_mode"],
+                    from_index=index,
+                )
+                result = {
+                    "scenario": scenario,
+                    "headline": f"Đổi sang {matches[0]['name']} cho Ngày {day_number}",
+                    "advice": f"Đã sắp xếp lại tuyến và khung giờ di chuyển cho Ngày {day_number}.",
+                    "options": [{
+                        "option_id": str(uuid4()),
+                        "badge": "ĐỔI ĐIỂM",
+                        "title": f"Đổi sang {matches[0]['name']}",
+                        "summary": f"Thay «{target['title']}» bằng «{matches[0]['name']}» và tự động tính lại thời gian di chuyển.",
+                        "tradeoff": "",
+                        "proposed_items": items,
+                    }],
+                }
+            elif len(matches) > 1:
+                suggestions = ", ".join(p["name"] for p in matches[:3])
+                return f"Có nhiều địa điểm khớp gần giống ({suggestions}). Bạn chọn tên cụ thể hơn nhé.", None, []
+            else:
+                # If no literal catalog venue matched (e.g. descriptive wish like 'sang quán view rừng thông'), let LLM ADAPT propose best options!
+                result = planner.propose_smart_replan(
+                    user_id=user_id, trip=trip, day_number=day_number, scenario=scenario,
+                    target_item_id=target["item_id"] if target else None,
+                    delay_minutes=min(180, max(15, int(delay.group(1)))) if delay else 45,
+                    user_note=combined_note,
+                )
         else:
             result = planner.propose_smart_replan(
                 user_id=user_id, trip=trip, day_number=day_number, scenario=scenario,
                 target_item_id=target["item_id"] if target else None,
                 delay_minutes=min(180, max(15, int(delay.group(1)))) if delay else 45,
-                user_note="" if swap else combined_note,
+                user_note=combined_note,
             )
     except ValueError as error:
         return str(error), None, []
@@ -962,15 +1022,16 @@ def chat_with_concierge(
                 "Bạn là Trợ lý Du lịch AI toàn năng của ứng dụng Solo Travelling, chuyên tư vấn du lịch tự túc, đánh giá & chỉnh sửa lịch trình, theo dõi chi tiêu và giải đáp mọi thắc mắc thực tế.\n\n"
                 "NGUYÊN TẮC BẮT BUỘC:\n"
                 "1. Đọc kỹ `user_message`, `recent_history`, `active_trip` (toàn bộ lịch từng ngày + khách sạn + ngân sách), `live_weather` (nếu có) và `available_places` để trả lời ĐÚNG TRỌNG TÂM câu hỏi người dùng bằng tiếng Việt tự nhiên, súc tích, không sáo rỗng.\n"
-                "2. KHÔNG bao giờ từ chối điểm đến ngoài Đà Lạt. Chỉ dùng dữ liệu thật từ `active_trip`, `live_weather` và `available_places`; không bịa tên điểm hoặc số liệu không có căn cứ.\n"
-                "3. Chọn `action` chính xác theo ý định thật của người dùng:\n"
-                "   - `PROPOSE_REPLAN`: CHỈ khi `active_trip != null` VÀ người dùng thực sự muốn thay đổi/điều chỉnh/bỏ bớt/đổi giờ/đổi địa điểm/tránh mưa trong lịch trình hiện tại. Điền đúng `replan` (`day_number`, `scenario`, `delay_minutes`, `target_item_hint`, `replacement_place_name`, `user_note`).\n"
+                "2. KHÔNG bao giờ từ chối điểm đến ngoài Đà Lạt. Chỉ dùng dữ liệu thật từ `active_trip`, `live_weather` và `available_places`; không bịa tên điểm hoặc số liệu không có căn cứ. KHÔNG dùng từ kỹ thuật như 'trong danh sách', 'available_places', 'JSON', 'schema'.\n"
+                "3. TUÂN THỦ CHẶT DANH MỤC ĐỊA ĐIỂM: `SIGHTSEEING`/`EXPERIENCE` = tham quan, đi chơi, check-in, ngắm cảnh, thác, hồ, bảo tàng; `CAFE` = cà phê, tiệm trà; `FOOD` = quán ăn, nhà hàng, đặc sản; `STAY` = khách sạn, homestay. Nếu người dùng muốn đi **tham quan**, TUYỆT ĐỐI chỉ gợi ý `SIGHTSEEING`/`EXPERIENCE`, KHÔNG gợi ý quán ăn hay cà phê (và ngược lại cho các danh mục khác).\n"
+                "4. Chọn `action` chính xác theo ý định thật của người dùng:\n"
+                "   - `PROPOSE_REPLAN`: CHỈ khi `active_trip != null` VÀ người dùng thực sự muốn thay đổi/điều chỉnh/bỏ bớt/đổi giờ/đổi địa điểm/tránh mưa trong lịch trình hiện tại. Điền đúng `replan` (`day_number`, `scenario`, `delay_minutes`, `target_item_hint`, `replacement_place_name`, `desired_category`, `user_note`). Nếu người dùng muốn đổi sang 1 loại hình cụ thể (VD: tham quan -> `SIGHTSEEING`, cà phê -> `CAFE`, ăn uống -> `FOOD`), BẮT BUỘC điền đúng `desired_category`!\n"
                 "   - `LOG_EXPENSE`: CHỈ khi người dùng báo một khoản chi ĐÃ CHI thực tế (VD: 'sáng nay ăn phở 70k'). TUYỆT ĐỐI KHÔNG chọn `LOG_EXPENSE` cho câu hỏi dự toán/ngân sách/giá cả ('đi 3 ngày tốn 3 triệu có đủ không?').\n"
                 "   - `SHOW_WEATHER`: khi câu hỏi liên quan thời tiết/mưa nắng/trang phục và `live_weather != null` (kèm bật `include_weather_card: true` và trả lời trực tiếp câu hỏi phụ như nên mặc gì, ăn gì).\n"
                 "   - `SUGGEST_TRIP_WIZARD`: khi người dùng muốn tạo lịch trình mới (bật `suggest_trip_wizard: true`).\n"
                 "   - `ANSWER`: cho tất cả câu hỏi tư vấn, nhận xét lịch trình, hỏi đáp ngày 1/2/3, tìm địa điểm, ăn uống, ngân sách.\n"
-                "4. Khi không dùng `replan`, để `day_number: 0, scenario: 'FREEFORM_AI', delay_minutes: 0, target_item_hint: '', replacement_place_name: '', user_note: ''`. Khi không dùng `expense`, để `amount_vnd: 0, category: 'OTHER', title: ''`.\n"
-                "5. Nếu gợi ý địa điểm từ `available_places`, đưa đúng `place_id` vào `suggested_place_ids` (tối đa 4). Chỉ đề xuất `quick_replies` (2–3 câu) bám sát ngữ cảnh hiện tại và thực thi được ngay; không gợi ý 'Ngày 2' nếu chuyến đi chỉ có 1 ngày."
+                "5. Khi không dùng `replan`, để `day_number: 0, scenario: 'FREEFORM_AI', delay_minutes: 0, target_item_hint: '', replacement_place_name: '', desired_category: 'ANY', user_note: ''`. Khi không dùng `expense`, để `amount_vnd: 0, category: 'OTHER', title: ''`.\n"
+                "6. Nếu gợi ý địa điểm từ `available_places`, đưa đúng `place_id` vào `suggested_place_ids` (tối đa 4) đúng danh mục người dùng yêu cầu. Chỉ đề xuất `quick_replies` (2–3 câu) bám sát ngữ cảnh hiện tại và thực thi được ngay; không gợi ý 'Ngày 2' nếu chuyến đi chỉ có 1 ngày."
             ),
             prompt=json.dumps(
                 {

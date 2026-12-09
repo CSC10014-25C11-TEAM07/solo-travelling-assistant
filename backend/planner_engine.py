@@ -19,6 +19,7 @@ from datetime import date, timedelta
 import itertools
 import math
 import random
+import re
 from typing import Any
 from uuid import uuid4
 
@@ -2711,6 +2712,61 @@ def optimize_day_route(
 # ==================== SMART SCHEDULE ADJUSTMENT (PREVIEW-BEFORE-APPLY) ====================
 
 
+def detect_replan_preferences(
+    user_note: str,
+    desired_category: str | None = None,
+) -> tuple[set[str] | None, str | None]:
+    """Infer explicit category and indoor/outdoor preferences from a replan request.
+
+    Carefully separates Vietnamese multi-word category phrases (e.g. 'tham quan' -> SIGHTSEEING,
+    never confused with 'quán ăn' -> FOOD).
+    """
+    cats: set[str] = set()
+    dc = (desired_category or "").strip().upper()
+    if dc in ("SIGHTSEEING", "EXPERIENCE"):
+        cats.update({"SIGHTSEEING", "EXPERIENCE"})
+    elif dc in ("FOOD", "CAFE"):
+        cats.add(dc)
+
+    norm = ext._norm_ascii(user_note or "")
+    # Focus on the desired replacement clause when user says "đổi [old] bằng/sang/thành [new]"
+    m_clause = re.search(r"\b(?:bang|sang|thanh)\s+(.+)$", norm)
+    clause = m_clause.group(1) if m_clause else norm
+
+    if not cats and clause:
+        sight_cues = (
+            "tham quan", "di choi", "du lich", "check in", "checkin", "chup anh",
+            "ngam canh", "san may", "thac ", "ho ", "doi ", "chua ", "nha tho",
+            "bao tang", "dinh ", "vuon hoa", "di tich", "cong vien", "lang hoa",
+            "kham pha", "trai nghiem", "diem dep", "canh dep", "bai bien",
+        )
+        cafe_cues = (
+            "ca phe", "cafe", "coffee", "tiem tra", "tra sua", "tra chieu",
+            "uong nuoc", "ngoi chill",
+        )
+        food_cues = (
+            "quan an", "nha hang", "an sang", "an trua", "an toi", "an vat",
+            "am thuc", "dac san", "do an", "mon an", "di an", "lau ", "nuong",
+            "bbq", "com ", "pho ", "bun ", "banh can", "banh mi", "banh uot",
+            "hai san", "chay",
+        )
+        padded = f" {clause} "
+        if any(k in padded for k in sight_cues):
+            cats.update({"SIGHTSEEING", "EXPERIENCE"})
+        if any(k in padded for k in cafe_cues):
+            cats.add("CAFE")
+        if any(k in padded for k in food_cues):
+            cats.add("FOOD")
+
+    env: str | None = None
+    if any(k in norm for k in ("trong nha", "co mai che", "tru mua", "tranh mua", "am cung", "may lanh")):
+        env = "INDOOR"
+    elif any(k in norm for k in ("ngoai troi", "san vuon", "thoang mat")):
+        env = "OUTDOOR"
+
+    return (cats or None), env
+
+
 def _materialize_ai_replan_options(
     *,
     ai_proposal: dict[str, Any],
@@ -2718,6 +2774,7 @@ def _materialize_ai_replan_options(
     cand_map: dict[str, dict[str, Any]],
     stay: dict[str, Any] | None,
     transport_mode: str,
+    required_categories: set[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Deterministically apply, validate, and reflow AI-proposed ADAPT options.
 
@@ -2801,6 +2858,8 @@ def _materialize_ai_replan_options(
                 rep = cand_map.get(rep_id)
                 if not rep or rep_id in used_in_opt:
                     continue
+                if required_categories and rep.get("category") not in required_categories:
+                    continue
                 t_start = to_min(target["start_time"])
                 dur = int(act.get("duration_min") or 0)
                 if dur < 30 or dur > 150:
@@ -2811,6 +2870,7 @@ def _materialize_ai_replan_options(
                         continue
                 first_edited_idx = min(first_edited_idx, pos)
                 new_item = _place_to_item(rep, start_m=t_start, duration_min=dur, notes=reason)
+                new_item["item_id"] = target["item_id"]
                 cand_items[pos] = new_item
                 used_in_opt.add(rep_id)
                 applied_ops += 1
@@ -2825,6 +2885,8 @@ def _materialize_ai_replan_options(
             elif op == "INSERT_AFTER":
                 rep = cand_map.get(rep_id)
                 if not rep or rep_id in used_in_opt:
+                    continue
+                if required_categories and rep.get("category") not in required_categories:
                     continue
                 ins_start = to_min(target["end_time"]) + 10
                 dur = int(act.get("duration_min") or 0)
@@ -2903,6 +2965,7 @@ def propose_smart_replan(
     user_lat: float | None = None,
     user_lng: float | None = None,
     user_note: str = "",
+    desired_category: str | None = None,
 ) -> dict[str, Any]:
     """Produce 1–3 concrete, validated schedule adjustment options with before/after diff."""
     day = next((d for d in trip["days"] if d["day_number"] == day_number), None)
@@ -2984,11 +3047,30 @@ def propose_smart_replan(
         active = [x for x in seq if x.get("status") != "SKIPPED"]
         return max((x["end_time"] for x in active), default="18:00")
 
+    required_cats, required_env = detect_replan_preferences(user_note, desired_category)
+
     # === AI-POWERED ADAPT (`gpt-6.2-sol` -> Gemini -> deterministic fallback) ===
     # Keep NEARBY_ESSENTIAL (especially HOSPITAL/SOS) 100% deterministic for safety & speed.
     if eff_scenario != "NEARBY_ESSENTIAL":
-        ai_cands = [
-            p for p in tstore.query_places(
+        ai_cands: list[dict[str, Any]] = []
+        seen_ids: set[str] = set()
+        if required_cats:
+            for req_cat in sorted(required_cats):
+                for p in tstore.query_places(
+                    user_id=user_id,
+                    destination_id=dest_id,
+                    category=req_cat,
+                    lat=anchor_lat,
+                    lng=anchor_lng,
+                    radius_km=16.0,
+                    sort="distance",
+                    limit=100,
+                ):
+                    if p["place_id"] not in used_place_ids and p["place_id"] not in seen_ids:
+                        ai_cands.append(p)
+                        seen_ids.add(p["place_id"])
+        if not ai_cands:
+            for p in tstore.query_places(
                 user_id=user_id,
                 destination_id=dest_id,
                 lat=anchor_lat,
@@ -2996,21 +3078,6 @@ def propose_smart_replan(
                 radius_km=14.0,
                 sort="distance",
                 limit=160,
-            )
-            if p["category"] in ("SIGHTSEEING", "FOOD", "CAFE", "EXPERIENCE")
-            and p["place_id"] not in used_place_ids
-        ]
-        if eff_scenario == "WEATHER_RAIN":
-            seen_ids = {p["place_id"] for p in ai_cands}
-            for p in tstore.query_places(
-                user_id=user_id,
-                destination_id=dest_id,
-                environment="INDOOR",
-                lat=anchor_lat,
-                lng=anchor_lng,
-                radius_km=14.0,
-                sort="distance",
-                limit=60,
             ):
                 if (
                     p["category"] in ("SIGHTSEEING", "FOOD", "CAFE", "EXPERIENCE")
@@ -3019,11 +3086,42 @@ def propose_smart_replan(
                 ):
                     ai_cands.append(p)
                     seen_ids.add(p["place_id"])
-        editable_windows = [
-            (to_min(it["start_time"]), to_min(it["end_time"]))
-            for it in planned
-            if it["item_type"] not in ("STAY", "TRANSPORT", "NOTE")
-        ]
+        if eff_scenario == "WEATHER_RAIN" or required_env == "INDOOR":
+            indoor_cats: list[str | None] = sorted(required_cats) if required_cats else [None]
+            for ic in indoor_cats:
+                for p in tstore.query_places(
+                    user_id=user_id,
+                    destination_id=dest_id,
+                    category=ic,
+                    environment="INDOOR",
+                    lat=anchor_lat,
+                    lng=anchor_lng,
+                    radius_km=14.0,
+                    sort="distance",
+                    limit=60,
+                ):
+                    if (
+                        p["category"] in ("SIGHTSEEING", "FOOD", "CAFE", "EXPERIENCE")
+                        and p["place_id"] not in used_place_ids
+                        and p["place_id"] not in seen_ids
+                    ):
+                        ai_cands.append(p)
+                        seen_ids.add(p["place_id"])
+
+        target_obj = (
+            next((it for it in planned if it["item_id"] == target_item_id), None)
+            if target_item_id
+            else None
+        )
+        editable_windows = (
+            [(to_min(target_obj["start_time"]), to_min(target_obj["end_time"]))]
+            if target_obj
+            else [
+                (to_min(it["start_time"]), to_min(it["end_time"]))
+                for it in planned
+                if it["item_type"] not in ("STAY", "TRANSPORT", "NOTE")
+            ]
+        )
 
         def _is_open_for_any_slot(place: dict[str, Any]) -> bool:
             if not editable_windows:
@@ -3032,7 +3130,7 @@ def propose_smart_replan(
 
         note_tokens = [
             tok for tok in ext._norm_ascii(user_note or "").split()
-            if len(tok) >= 3 and tok not in ("ngay", "muon", "sang", "diem", "lich", "trinh", "giup", "minh", "nha", "cho", "voi", "cua")
+            if len(tok) >= 3 and tok not in ("ngay", "muon", "sang", "diem", "lich", "trinh", "giup", "minh", "nha", "cho", "voi", "cua", "bang", "mot", "thay", "doi", "dia")
         ]
 
         def _note_match_score(place: dict[str, Any]) -> int:
@@ -3043,7 +3141,8 @@ def propose_smart_replan(
             )
             return sum(1 for tok in note_tokens if tok in blob)
 
-        if eff_scenario == "WEATHER_RAIN":
+        prefer_indoor = eff_scenario == "WEATHER_RAIN" or required_env == "INDOOR"
+        if prefer_indoor:
             ai_cands.sort(
                 key=lambda p: (
                     0 if (p.get("environment") == "INDOOR" and _is_open_for_any_slot(p))
@@ -3056,6 +3155,7 @@ def propose_smart_replan(
             ai_cands.sort(
                 key=lambda p: (
                     0 if _is_open_for_any_slot(p) else 1,
+                    0 if (required_env and p.get("environment") == required_env) else 1,
                     -_note_match_score(p),
                     p.get("distance_km") or 99.0,
                 )
@@ -3070,6 +3170,8 @@ def propose_smart_replan(
             user_note=user_note,
             day_items=items,
             candidates=ai_cands,
+            required_categories=sorted(required_cats) if required_cats else None,
+            required_environment=required_env or ("INDOOR" if eff_scenario == "WEATHER_RAIN" else ""),
         )
         if ai_proposal and isinstance(ai_proposal.get("options"), list):
             ai_options = _materialize_ai_replan_options(
@@ -3078,6 +3180,7 @@ def propose_smart_replan(
                 cand_map={p["place_id"]: p for p in ai_cands},
                 stay=stay,
                 transport_mode=mode,
+                required_categories=required_cats,
             )
             if ai_options:
                 return {
@@ -3117,7 +3220,8 @@ def propose_smart_replan(
             cand_items = copy.deepcopy(items)
             pos = next(i for i, x in enumerate(cand_items) if x["item_id"] == outdoor_target["item_id"])
             cand_items[pos] = _place_to_item(rep, start_m=t_start, duration_min=outdoor_target["duration_minutes"])
-            cand_items = reflow_day_items(cand_items, stay=stay, transport_mode=mode)
+            cand_items[pos]["item_id"] = outdoor_target["item_id"]
+            cand_items = reflow_day_items(cand_items, stay=stay, transport_mode=mode, from_index=pos)
             options.append({
                 "option_id": str(uuid4()),
                 "badge": "GẦN NHẤT · TRONG NHÀ" if idx == 0 else "THAY THẾ PHÙ HỢP",
@@ -3321,12 +3425,13 @@ def propose_smart_replan(
         headline = f"Đổi điểm thay thế gần '{target['title']}'"
         advice = "Các gợi ý đều đang mở cửa trong khung giờ này và nằm gần tuyến đi của bạn."
 
-        want_cat = "CAFE" if target["item_type"] == "CAFE" else ("FOOD" if target["item_type"] == "FOOD" else "SIGHTSEEING")
-        if note_low:
-            if any(k in note_low for k in ("cà phê", "cafe", "coffee", "trà")):
-                want_cat = "CAFE"
-            elif any(k in note_low for k in ("ăn", "lẩu", "nướng", "quán", "hải sản", "bún", "phở")):
-                want_cat = "FOOD"
+        if required_cats:
+            want_cat = (
+                "SIGHTSEEING" if "SIGHTSEEING" in required_cats
+                else ("EXPERIENCE" if "EXPERIENCE" in required_cats else ("CAFE" if "CAFE" in required_cats else "FOOD"))
+            )
+        else:
+            want_cat = "CAFE" if target["item_type"] == "CAFE" else ("FOOD" if target["item_type"] == "FOOD" else "SIGHTSEEING")
 
         t_start = to_min(target["start_time"])
         t_end = to_min(target["end_time"])
@@ -3336,7 +3441,7 @@ def propose_smart_replan(
         alts = [
             p for p in tstore.query_places(
                 user_id=user_id, destination_id=dest_id, category=want_cat,
-                lat=t_lat, lng=t_lng, radius_km=12.0, sort="distance", limit=20
+                lat=t_lat, lng=t_lng, radius_km=14.0, sort="distance", limit=25
             )
             if p["place_id"] not in used_place_ids and is_open_for_window(p, t_start, t_end)
         ]
@@ -3351,7 +3456,7 @@ def propose_smart_replan(
             cand_items[pos] = _place_to_item(rep, start_m=t_start, duration_min=target["duration_minutes"])
             cand_items[pos]["item_id"] = target["item_id"]
             try:
-                cand_items = reflow_day_items(cand_items, transport_mode=mode, from_index=pos)
+                cand_items = reflow_day_items(cand_items, stay=stay, transport_mode=mode, from_index=pos)
             except ScheduleConflict:
                 continue
             options.append({
