@@ -309,6 +309,12 @@ class TravelV3CommercialTests(unittest.TestCase):
         self.assertEqual(opt.status_code, 200)
         self.assertEqual(opt.json()["trip"]["days"][1]["items"][0]["item_id"], first_id)
 
+        with patch.object(planner, "optimize_day_route", side_effect=planner.ScheduleConflict("Điểm đã đóng cửa.")):
+            no_change = self.client.post(f"/api/v3/trips/{tid}/days/2/optimize-route", headers=self.headers)
+        self.assertEqual(no_change.status_code, 200, no_change.text)
+        self.assertIn("Đã giữ thứ tự hiện tại", no_change.json()["optimization_note"])
+        self.assertEqual(no_change.json()["trip"]["version"], opt.json()["trip"]["version"])
+
         # 4. Smart Replan (RUNNING_LATE) preserves VISITED item atomically
         prop = self.client.post(
             f"/api/v3/trips/{tid}/replan/propose",

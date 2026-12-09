@@ -94,3 +94,4 @@
 - Ghim giờ điểm dừng và giờ nhận, trả phòng do người dùng nhập. Khi cần sửa nhiều ngày, máy chủ kiểm tra toàn bộ rồi lưu cùng lúc. Chat hiển thị lịch trước và sau, yêu cầu một lần xác nhận và yêu cầu tạo lại đề xuất nếu lịch đã thay đổi.
 - Điểm xuất phát có thể chọn từ danh sách thành phố, GPS, kết quả tìm địa chỉ hoặc bản đồ. Các lịch tự lái có thể thêm điểm nghỉ có dữ liệu dọc tuyến. Các ngày có qua đêm mặc định về nơi lưu trú. Chỉ đường dài được chia chặng để mở trên Google Maps.
 - Chọn ngày cho điểm ưu tiên, ghé lại điểm đã đến và xem dự toán theo số người, phòng và phương tiện. Bản đồ hiển thị thẻ sau khi bấm marker và nhóm tiện ích thiết yếu theo vị trí đã chọn.
+- Khi thứ tự tối ưu không vừa giờ mở cửa hoặc giờ cố định, ứng dụng giữ lịch hiện tại và hiển thị lý do.

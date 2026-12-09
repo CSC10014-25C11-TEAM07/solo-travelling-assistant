@@ -690,11 +690,14 @@ export async function reorderDayV3(tripId: string, dayNumber: number, itemIds: s
   return res.trip;
 }
 
-export async function optimizeDayRouteV3(tripId: string, dayNumber: number): Promise<TripDetailV3> {
-  const res = await request(`/api/v3/trips/${encodeURIComponent(tripId)}/days/${dayNumber}/optimize-route`, {
-    method: 'POST',
-  });
-  return res.trip;
+export async function optimizeDayRouteV3(
+  tripId: string,
+  dayNumber: number
+): Promise<{ trip: TripDetailV3; optimization_note?: string | null }> {
+  return request(
+    "/api/v3/trips/" + encodeURIComponent(tripId) + "/days/" + dayNumber + "/optimize-route",
+    { method: 'POST' }
+  );
 }
 
 export async function fetchItemAlternativesV3(tripId: string, itemId: string): Promise<PlaceV3[]> {
