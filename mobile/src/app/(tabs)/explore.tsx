@@ -26,15 +26,18 @@ import {
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { fonts, radius, spacing } from '@/theme/highland';
 
-const BASE_CATEGORY_TABS = [
+const CATEGORY_TABS = [
   { id: 'ALL', label: 'Tất cả' },
   { id: 'STAY', label: 'Lưu trú' },
   { id: 'FOOD', label: 'Ẩm thực' },
   { id: 'CAFE', label: 'Cà phê' },
   { id: 'SIGHTSEEING', label: 'Tham quan' },
-  { id: 'UTILITY', label: 'Tiện ích' },
+  { id: 'REST_STOP', label: 'Trạm dừng chân' },
+  { id: 'EV_CHARGING', label: 'Trạm sạc EV' },
+  { id: 'FUEL', label: 'Cây xăng' },
+  { id: 'REPAIR', label: 'Sửa xe' },
+  { id: 'MEDICAL', label: 'Y tế' },
 ];
-const CORRIDOR_TAB = { id: 'EN_ROUTE', label: 'Dọc tuyến' };
 
 type SortKey = 'recommended' | 'rating' | 'price_asc' | 'distance';
 const SORT_LABELS: Record<SortKey, string> = {
@@ -84,22 +87,6 @@ export default function ExploreMapScreen() {
     if (params.q) setQuery(params.q);
   }
 
-  const categoryTabs = useMemo(
-    () =>
-      activeDestination.destination_id === 'dalat'
-        ? [...BASE_CATEGORY_TABS, CORRIDOR_TAB]
-        : BASE_CATEGORY_TABS,
-    [activeDestination.destination_id]
-  );
-
-  const [prevDestId, setPrevDestId] = useState(activeDestination.destination_id);
-  if (activeDestination.destination_id !== prevDestId) {
-    setPrevDestId(activeDestination.destination_id);
-    if (category === 'EN_ROUTE' && activeDestination.destination_id !== 'dalat') {
-      setCategory('ALL');
-    }
-  }
-
   const fetchPlaces = useCallback(async () => {
     setLoading(true);
     try {
@@ -110,7 +97,7 @@ export default function ExploreMapScreen() {
         open_now: openNowOnly || undefined,
         environment: indoorOnly ? 'INDOOR' : undefined,
         max_price: budgetFriendly ? 150_000 : undefined,
-        include_en_route: category === 'EN_ROUTE' ? true : undefined,
+        include_en_route: true,
         sort: sortBy,
         lat: activeDestination.center_lat || activeDestination.lat,
         lng: activeDestination.center_lng || activeDestination.lng,
@@ -156,7 +143,7 @@ export default function ExploreMapScreen() {
           name: p.name,
           lat: p.lat,
           lng: p.lng,
-          category: p.category,
+          category: p.subcategory || p.category,
           subtitle: p.address,
         })),
     [places]
@@ -237,7 +224,7 @@ export default function ExploreMapScreen() {
 
         {/* Category Pills */}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
-          {categoryTabs.map(tab => {
+          {CATEGORY_TABS.map(tab => {
             const active = category === tab.id;
             return (
               <Pressable
@@ -372,9 +359,7 @@ export default function ExploreMapScreen() {
             <Text style={[styles.listCount, { color: theme.ink }]}>
               {loading
                 ? 'Đang tìm kiếm...'
-                : category === 'EN_ROUTE'
-                  ? `${totalCount} điểm dọc tuyến TP.HCM ⇄ Đà Lạt`
-                  : `${totalCount} địa điểm tại ${activeDestination.name}`}
+                : `${totalCount} địa điểm tại ${activeDestination.name}`}
             </Text>
             <Text style={[styles.sourceTag, { color: theme.muted }]}>
               {sourceMode === 'CURATED' ? 'Dữ liệu tuyển chọn' : 'Khám phá trực tuyến'}

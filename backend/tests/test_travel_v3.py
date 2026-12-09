@@ -547,7 +547,45 @@ class TravelV3CommercialTests(unittest.TestCase):
             )
 
     def test_09_corridor_en_route_explore_essentials_and_ai(self):
-        # 1. EN_ROUTE explore category exposes curated TP.HCM <-> Da Lat corridor stops cleanly
+        # 1. Default Explore 'ALL' exposes full 700 curated places (in-city Da Lat + TP.HCM <-> Da Lat corridor)
+        all_res = self.client.get(
+            "/api/v3/explore/places?destination_id=dalat&limit=1000",
+            headers=self.headers,
+        )
+        self.assertEqual(all_res.status_code, 200)
+        all_body = all_res.json()
+        self.assertGreaterEqual(all_body["total"], 700)
+        self.assertTrue(all(p["area"] != "HCMC" for p in all_body["places"]))
+        self.assertTrue(any(p["area"] == "EN_ROUTE" for p in all_body["places"]))
+
+        # 2. Explicit include_en_route=false restricts strictly to in-city Da Lat
+        city_res = self.client.get(
+            "/api/v3/explore/places?destination_id=dalat&include_en_route=false&limit=1000",
+            headers=self.headers,
+        )
+        self.assertEqual(city_res.status_code, 200)
+        self.assertTrue(all(p["area"] != "EN_ROUTE" for p in city_res.json()["places"]))
+        self.assertLess(city_res.json()["total"], all_body["total"])
+
+        # 3. Granular service category tags filter cleanly without mixing subtypes
+        for tag, expected_min, prefix in (
+            ("EV_CHARGING", 30, "UT-EV-"),
+            ("FUEL", 25, "UT-FUEL-"),
+            ("REPAIR", 20, "UT-FIX-"),
+            ("REST_STOP", 25, "EN-"),
+            ("MEDICAL", 5, "UT-MED-"),
+        ):
+            tag_res = self.client.get(
+                f"/api/v3/explore/places?destination_id=dalat&category={tag}&limit=200",
+                headers=self.headers,
+            )
+            self.assertEqual(tag_res.status_code, 200, msg=f"tag={tag}")
+            tb = tag_res.json()
+            self.assertGreaterEqual(tb["total"], expected_min, msg=f"tag={tag} got {tb['total']}")
+            self.assertTrue(all(p.get("subcategory") == tag for p in tb["places"]), msg=f"tag={tag}")
+            self.assertTrue(any(p["place_id"].startswith(prefix) for p in tb["places"]), msg=f"tag={tag}")
+
+        # 4. Backward-compatible EN_ROUTE explore filter still works
         en_res = self.client.get(
             "/api/v3/explore/places?destination_id=dalat&category=EN_ROUTE&limit=500",
             headers=self.headers,
@@ -561,14 +599,6 @@ class TravelV3CommercialTests(unittest.TestCase):
         self.assertTrue(any(p["place_id"].startswith("EN-FD-") for p in en_body["places"]))
         self.assertTrue(any(p["place_id"].startswith("EN-CF-") for p in en_body["places"]))
         self.assertTrue(any(p["place_id"].startswith("EN-SG-") for p in en_body["places"]))
-
-        # 2. Default in-city Dalat query still excludes EN_ROUTE corridor stops
-        city_res = self.client.get(
-            "/api/v3/explore/places?destination_id=dalat&limit=1000",
-            headers=self.headers,
-        )
-        self.assertEqual(city_res.status_code, 200)
-        self.assertTrue(all(p["area"] != "EN_ROUTE" for p in city_res.json()["places"]))
 
         # 3. Keyword search for VinFast / Pongour auto-includes corridor stops
         ev_search = self.client.get(

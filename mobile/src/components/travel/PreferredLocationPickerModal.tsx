@@ -197,6 +197,7 @@ export function PreferredLocationPickerModal({
         destination_id: destination.destination_id,
         category: placeFilter === 'ALL' ? undefined : placeFilter,
         q: trimmed || undefined,
+        include_en_route: false,
         sort: 'rating',
         limit: 450,
       })

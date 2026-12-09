@@ -138,6 +138,12 @@ export function buildLeafletHtml(input: LeafletMapInput): string {
       FOOD: '<svg viewBox="0 0 24 24"><path d="M3 12h18"/><path d="M5 12a7 7 0 0 0 14 0"/><path d="M8 20h8"/></svg>',
       SIGHTSEEING: '<svg viewBox="0 0 24 24"><path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10Z"/><circle cx="12" cy="11" r="2.2"/></svg>',
       ACTIVITY: '<svg viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
+      REST_STOP: '<svg viewBox="0 0 24 24"><path d="M4 17l6-10 4 6 2-3 4 7H4z"/></svg>',
+      EN_ROUTE_REST: '<svg viewBox="0 0 24 24"><path d="M4 17l6-10 4 6 2-3 4 7H4z"/></svg>',
+      EV_CHARGING: '<svg viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>',
+      FUEL: '<svg viewBox="0 0 24 24"><path d="M4 20V5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v15"/><path d="M15 10h2a2 2 0 0 1 2 2v5a1.5 1.5 0 0 0 3 0V9l-3-3"/><path d="M7 7h5v4H7z"/></svg>',
+      REPAIR: '<svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.3 2.3-2.5-2.5 1.8-2.8z"/></svg>',
+      MEDICAL: '<svg viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></svg>',
       UTILITY: '<svg viewBox="0 0 24 24"><path d="M12 2v20M2 12h20"/></svg>',
       VISITED: '<svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>',
     };
@@ -149,6 +155,12 @@ export function buildLeafletHtml(input: LeafletMapInput): string {
       SIGHTSEEING: '#006CE4',
       ACTIVITY: '#0284C7',
       TRANSPORT: '#475569',
+      REST_STOP: '#0284C7',
+      EN_ROUTE_REST: '#0284C7',
+      EV_CHARGING: '#059669',
+      FUEL: '#D97706',
+      REPAIR: '#475569',
+      MEDICAL: '#DC2626',
       UTILITY: '#DC2626',
     };
 

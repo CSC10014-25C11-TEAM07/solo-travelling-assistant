@@ -91,7 +91,7 @@ export default function PlaceDetailScreen() {
   }
 
   const catMap = getCategoryMeta(theme);
-  const cat = catMap[place.category] ?? catMap.SIGHTSEEING;
+  const cat = catMap[place.subcategory || place.category] ?? catMap[place.category] ?? catMap.SIGHTSEEING;
   const resolvedImage = resolveAssetUrl(place.image_url);
   const isSaved = savedPlaceIds.has(place.place_id);
   const priceLabel = formatPriceRangeV3(

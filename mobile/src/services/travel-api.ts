@@ -27,7 +27,19 @@ export async function quickGuestLogin(): Promise<{
 export type TransportMode = 'FLIGHT' | 'CAR' | 'BUS' | 'TRAIN' | 'MOTORBIKE' | 'LOCAL_ONLY';
 export type TravelGroup = 'SOLO' | 'COUPLE' | 'FRIENDS' | 'FAMILY';
 export type TripPace = 'RELAXED' | 'BALANCED' | 'PACKED';
-export type PlaceCategory = 'STAY' | 'FOOD' | 'CAFE' | 'SIGHTSEEING' | 'EXPERIENCE' | 'UTILITY';
+export type PlaceCategory =
+  | 'STAY'
+  | 'FOOD'
+  | 'CAFE'
+  | 'SIGHTSEEING'
+  | 'EXPERIENCE'
+  | 'UTILITY'
+  | 'EN_ROUTE_REST'
+  | 'REST_STOP'
+  | 'EV_CHARGING'
+  | 'FUEL'
+  | 'REPAIR'
+  | 'MEDICAL';
 export type ExpenseCategoryV3 = 'STAY' | 'TRANSPORT' | 'FOOD' | 'ACTIVITIES' | 'SHOPPING' | 'OTHER';
 export type BookingTypeV3 = 'STAY' | 'FLIGHT' | 'BUS' | 'TRAIN' | 'CAR_RENTAL' | 'TICKET' | 'OTHER';
 export type ReplanScenarioV3 =
@@ -62,6 +74,7 @@ export type PlaceV3 = {
   destination_id: string;
   name: string;
   category: PlaceCategory;
+  subcategory?: string;
   area: string;
   address: string;
   lat: number;
@@ -403,9 +416,9 @@ export async function explorePlacesV3(params: {
 } = {}): Promise<{ total: number; source_mode: string; places: PlaceV3[] }> {
   const qs = new URLSearchParams();
   Object.entries(params).forEach(([k, v]) => {
-    if (v !== undefined && v !== null && v !== '' && v !== false) {
-      qs.set(k, String(v));
-    }
+    if (v === undefined || v === null || v === '') return;
+    if (v === false && k !== 'include_en_route') return;
+    qs.set(k, String(v));
   });
   const suffix = qs.toString() ? `?${qs.toString()}` : '';
   return request(`/api/v3/explore/places${suffix}`);

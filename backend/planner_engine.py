@@ -2720,9 +2720,9 @@ def propose_smart_replan(
                 pid = p["place_id"]
                 tags = {str(x).lower() for x in (p.get("interests") or [])}
                 is_med = "medical" in tags or pid.startswith("UT-MED")
-                is_ev = "ev_charging" in tags or pid.startswith("UT-EV")
-                is_fix = "rescue" in tags or pid.startswith("UT-FIX")
-                is_fuel = "fuel" in tags or pid.startswith("UT-FUEL")
+                is_ev = (not is_med) and ("ev_charging" in tags or pid.startswith("UT-EV"))
+                is_fix = (not is_med) and ("rescue" in tags or pid.startswith("UT-FIX"))
+                is_fuel = (not is_med) and ("fuel" in tags or pid.startswith("UT-FUEL"))
                 if (
                     (norm_kind == "HOSPITAL" and is_med)
                     or (norm_kind == "EV_CHARGING" and is_ev)

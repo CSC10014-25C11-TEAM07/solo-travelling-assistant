@@ -364,7 +364,7 @@ def list_destinations(request: Request, user_id: Annotated[str, Depends(current_
         img = item.get("hero_image_url") or ""
         if img.startswith("/"):
             item["hero_image_url"] = f"{origin}{img}"
-        curated_places = tstore.load_curated_places(item["destination_id"], include_en_route=False)
+        curated_places = tstore.load_curated_places(item["destination_id"], include_en_route=True)
         item["places_count"] = len(curated_places)
         destinations.append(item)
     return {"destinations": destinations}
@@ -426,7 +426,7 @@ def explore_places(
     lng: float | None = Query(default=None),
     radius_km: float | None = Query(default=None, gt=0),
     include_live_osm: bool = Query(default=True),
-    include_en_route: bool = Query(default=False),
+    include_en_route: bool = Query(default=True),
     limit: int = Query(default=500, ge=1, le=1000),
     user_id: Annotated[str, Depends(current_user)] = "",
 ):
@@ -564,9 +564,9 @@ def nearby_essentials(
             pid = p["place_id"]
             tags = {str(x).lower() for x in (p.get("interests") or [])}
             is_med = "medical" in tags or pid.startswith("UT-MED")
-            is_ev = "ev_charging" in tags or pid.startswith("UT-EV")
-            is_fix = "rescue" in tags or pid.startswith("UT-FIX")
-            is_fuel = "fuel" in tags or pid.startswith("UT-FUEL")
+            is_ev = (not is_med) and ("ev_charging" in tags or pid.startswith("UT-EV"))
+            is_fix = (not is_med) and ("rescue" in tags or pid.startswith("UT-FIX"))
+            is_fuel = (not is_med) and ("fuel" in tags or pid.startswith("UT-FUEL"))
             if (
                 (kind == "HOSPITAL" and is_med)
                 or (kind == "EV_CHARGING" and is_ev)

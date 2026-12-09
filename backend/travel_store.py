@@ -168,8 +168,28 @@ def _compute_price_level(category: str, pmin: int, pmax: int) -> int:
     return 4
 
 
+def _derive_place_subcategory(raw: dict[str, Any], norm_cat: str) -> str:
+    """Derive a clean, granular user-facing service/category tag without breaking core category invariants."""
+    if norm_cat == "EN_ROUTE_REST":
+        return "REST_STOP"
+    if norm_cat == "UTILITY":
+        pid = str(raw.get("place_id") or "")
+        tags = {str(x).lower() for x in (raw.get("interests") or [])}
+        if "medical" in tags or pid.startswith("UT-MED"):
+            return "MEDICAL"
+        if "ev_charging" in tags or pid.startswith("UT-EV"):
+            return "EV_CHARGING"
+        if "fuel" in tags or pid.startswith("UT-FUEL"):
+            return "FUEL"
+        if "rescue" in tags or pid.startswith("UT-FIX"):
+            return "REPAIR"
+        return "UTILITY"
+    return norm_cat
+
+
 def _normalize_place(raw: dict[str, Any], default_destination_id: str = "dalat") -> dict[str, Any]:
     cat = _normalize_category(raw.get("category", "SIGHTSEEING"))
+    subcat = _derive_place_subcategory(raw, cat)
     pmin = int(raw.get("price_min_vnd") or 0)
     pmax = int(raw.get("price_max_vnd") or pmin)
     area = str(raw.get("area") or "CENTER")
@@ -193,6 +213,7 @@ def _normalize_place(raw: dict[str, Any], default_destination_id: str = "dalat")
         "destination_id": dest_id,
         "name": str(raw["name"]),
         "category": cat,
+        "subcategory": subcat,
         "legacy_category": str(raw.get("category") or cat),
         "area": area,
         "address": str(raw.get("address") or ""),
@@ -229,10 +250,17 @@ def _normalize_place(raw: dict[str, Any], default_destination_id: str = "dalat")
     }
 
 
-def load_curated_places(destination_id: str | None = None, *, include_en_route: bool = False) -> list[dict[str, Any]]:
+def load_curated_places(
+    destination_id: str | None = None,
+    *,
+    include_en_route: bool = False,
+    include_hcmc: bool = False,
+) -> list[dict[str, Any]]:
     """Load curated places for one or all destinations.
 
     - `dalat`: backed by verified `dalat_rich_catalog.json` + SQLite overrides.
+    - `include_en_route=True`: includes TP.HCM <-> Da Lat corridor (`EN_ROUTE`) stops
+      while excluding the HCMC start anchor (`area == 'HCMC'`) unless `include_hcmc=True`.
     - Any future `backend/data/destinations/<slug>/places.json` is automatically discovered!
     """
     out: list[dict[str, Any]] = []
@@ -241,7 +269,9 @@ def load_curated_places(destination_id: str | None = None, *, include_en_route: 
     if not target or target == "dalat":
         for item in legacy_store.load_rich_catalog():
             area = str(item.get("area") or "")
-            if not include_en_route and area in ("EN_ROUTE", "HCMC"):
+            if area == "HCMC" and not include_hcmc:
+                continue
+            if area == "EN_ROUTE" and not include_en_route:
                 continue
             out.append(_normalize_place(item, default_destination_id="dalat"))
 
@@ -264,7 +294,10 @@ def load_curated_places(destination_id: str | None = None, *, include_en_route: 
 
 
 def catalog_by_id(user_id: str | None = None, *, include_en_route: bool = True) -> dict[str, dict[str, Any]]:
-    mapping = {p["place_id"]: p for p in load_curated_places(None, include_en_route=include_en_route)}
+    mapping = {
+        p["place_id"]: p
+        for p in load_curated_places(None, include_en_route=include_en_route, include_hcmc=include_en_route)
+    }
     if user_id:
         for custom in legacy_store.list_custom_places(user_id):
             dest_id = _infer_destination_from_coords(float(custom["lat"]), float(custom["lng"]))
@@ -303,6 +336,9 @@ def _strip_vi_accents(text: str) -> str:
     return "".join(ch for ch in s if unicodedata.category(ch) != "Mn")
 
 
+_SUBCATEGORY_FILTERS = {"EV_CHARGING", "FUEL", "REPAIR", "MEDICAL", "REST_STOP"}
+
+
 def query_places(
     *,
     user_id: str | None = None,
@@ -323,12 +359,17 @@ def query_places(
 ) -> list[dict[str, Any]]:
     raw_cat = (category or "").strip().upper()
     en_route_only = raw_cat == "EN_ROUTE"
+    subcat_filter = (
+        "REST_STOP"
+        if raw_cat == "EN_ROUTE_REST"
+        else (raw_cat if raw_cat in _SUBCATEGORY_FILTERS else None)
+    )
     query_text = (q or "").strip().lower()
     query_norm = _strip_vi_accents(query_text)
     effective_include_en_route = (
         include_en_route
         or en_route_only
-        or raw_cat == "EN_ROUTE_REST"
+        or subcat_filter is not None
         or (bool(query_norm) and any(h in query_norm for h in _CORRIDOR_QUERY_HINTS))
     )
     items = load_curated_places(destination_id, include_en_route=effective_include_en_route)
@@ -339,7 +380,11 @@ def query_places(
                 continue
             items.insert(0, _normalize_place(custom, default_destination_id=dest_id))
 
-    norm_cat = None if (not raw_cat or en_route_only) else _normalize_category(raw_cat)
+    norm_cat = (
+        None
+        if (not raw_cat or en_route_only or subcat_filter is not None)
+        else _normalize_category(raw_cat)
+    )
     dest_obj = get_destination(destination_id) if destination_id else None
     ref_lat = lat if lat is not None else (float(dest_obj["center_lat"]) if dest_obj else None)
     ref_lng = lng if lng is not None else (float(dest_obj["center_lng"]) if dest_obj else None)
@@ -347,6 +392,8 @@ def query_places(
     results: list[dict[str, Any]] = []
     for item in items:
         if en_route_only and item.get("area") != "EN_ROUTE":
+            continue
+        if subcat_filter and item.get("subcategory") != subcat_filter:
             continue
         if norm_cat and item["category"] != norm_cat:
             continue
