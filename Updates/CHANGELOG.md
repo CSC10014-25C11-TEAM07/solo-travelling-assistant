@@ -4,6 +4,14 @@ Reverse-chronological log of product features, UI/UX improvements, backend APIs,
 
 ---
 
+## [2026-12-09 · PR #48] — AI Assistant Keyboard-Safe Composer (`fix/assistant-keyboard` / `a56c0b9`)
+
+### Added
+- **Dedicated AI Assistant Message Composer** (`mobile/src/components/travel/AssistantPromptComposer.tsx`, `mobile/src/app/(tabs)/assistant.tsx`):
+  - Open a dedicated, focused message composer over a blurred chat when tapping the AI Assistant input. The multiline field and send button remain above the Android keyboard. Closing the composer keeps the draft; sending returns to the conversation.
+
+---
+
 ## [2026-12-09] — PR #49 Review Fixes: Stay & Cost Consistency, 2KB-Safe Search History, True Totals, Race Guard & Launcher Hardening (`fix/pr49-review-fixes`)
 
 > Detailed breakdown: [2026-12-09-pr49-review-fixes.md](./2026-12-09-pr49-review-fixes.md)

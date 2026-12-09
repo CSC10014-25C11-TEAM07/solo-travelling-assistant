@@ -1,20 +1,19 @@
+import { BlurTargetView } from 'expo-blur';
 import { router } from 'expo-router';
 import { type ComponentRef, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
   Linking,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AddToTripSheet } from '@/components/travel/AddToTripSheet';
+import { AssistantPromptComposer } from '@/components/travel/AssistantPromptComposer';
 import { PlaceCardV3 } from '@/components/travel/PlaceCardV3';
 import { SmartReplanSheet } from '@/components/travel/SmartReplanSheet';
 import { TripWizardModal } from '@/components/travel/TripWizardModal';
@@ -40,7 +39,6 @@ export default function AssistantConciergeScreen() {
   const { activeDestination, activeTrip, refreshTrips, setActiveTrip } = useTravel();
 
   const [messages, setMessages] = useState<AssistantMessageV3[]>([]);
-  const [input, setInput] = useState('');
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
 
@@ -55,6 +53,7 @@ export default function AssistantConciergeScreen() {
   const [toast, setToast] = useState('');
 
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const backdropRef = useRef<ComponentRef<typeof View>>(null);
   const seqRef = useRef(0);
 
   useEffect(() => {
@@ -69,10 +68,9 @@ export default function AssistantConciergeScreen() {
     setTimeout(() => setToast(prev => (prev === msg ? '' : prev)), 3500);
   }
 
-  async function handleSend(overrideText?: string) {
-    const text = (overrideText ?? input).trim();
+  async function handleSend(prompt: string) {
+    const text = prompt.trim();
     if (!text || sending) return;
-    if (!overrideText) setInput('');
 
     seqRef.current += 1;
     const optimisticUser: AssistantMessageV3 = {
@@ -259,48 +257,45 @@ export default function AssistantConciergeScreen() {
 
   return (
     <SafeAreaView edges={['top']} style={[styles.screen, { backgroundColor: theme.bg }]}>
-      {/* Clean Header */}
-      <View style={[styles.header, { backgroundColor: theme.surface, borderBottomColor: theme.border }]}>
-        <View style={styles.headerInner}>
-          <View style={[styles.aiAvatar, { backgroundColor: theme.primarySoft }]}>
-            <AppIcon name="sparkle" size={20} color={theme.primary} weight="duotone" />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.headerTitle, { color: theme.ink }]}>Trợ lý du lịch AI</Text>
-            <Text numberOfLines={1} style={[styles.headerSub, { color: theme.muted }]}>
-              {activeDestination.name}
-              {activeTrip ? ` · ${activeTrip.title}` : ' · Hỏi mọi điểm đến, thời tiết & lịch trình'}
-            </Text>
-          </View>
-          <Pressable
-            onPress={() => setSocialOpen(true)}
-            accessibilityLabel="Trích xuất địa điểm từ bài review"
-            style={[styles.iconBtn, { backgroundColor: theme.bg, borderColor: theme.border }]}
-          >
-            <AppIcon name="article" size={18} color={theme.primary} weight="duotone" />
-          </Pressable>
-          {messages.length > 0 && (
+      <BlurTargetView ref={backdropRef} style={[styles.screen, { backgroundColor: theme.bg }]}>
+        {/* Clean Header */}
+        <View style={[styles.header, { backgroundColor: theme.surface, borderBottomColor: theme.border }]}>
+          <View style={styles.headerInner}>
+            <View style={[styles.aiAvatar, { backgroundColor: theme.primarySoft }]}>
+              <AppIcon name="sparkle" size={20} color={theme.primary} weight="duotone" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.headerTitle, { color: theme.ink }]}>Trợ lý du lịch AI</Text>
+              <Text numberOfLines={1} style={[styles.headerSub, { color: theme.muted }]}>
+                {activeDestination.name}
+                {activeTrip ? ` · ${activeTrip.title}` : ' · Hỏi mọi điểm đến, thời tiết & lịch trình'}
+              </Text>
+            </View>
             <Pressable
-              onPress={() => void handleClear()}
-              accessibilityLabel="Làm mới cuộc trò chuyện"
+              onPress={() => setSocialOpen(true)}
+              accessibilityLabel="Trích xuất địa điểm từ bài review"
               style={[styles.iconBtn, { backgroundColor: theme.bg, borderColor: theme.border }]}
             >
-              <AppIcon name="trash" size={17} color={theme.muted} weight="regular" />
+              <AppIcon name="article" size={18} color={theme.primary} weight="duotone" />
             </Pressable>
-          )}
+            {messages.length > 0 && (
+              <Pressable
+                onPress={() => void handleClear()}
+                accessibilityLabel="Làm mới cuộc trò chuyện"
+                style={[styles.iconBtn, { backgroundColor: theme.bg, borderColor: theme.border }]}
+              >
+                <AppIcon name="trash" size={17} color={theme.muted} weight="regular" />
+              </Pressable>
+            )}
+          </View>
         </View>
-      </View>
 
-      {!!toast && (
-        <View style={[styles.toastBar, { backgroundColor: theme.successSoft, borderColor: theme.successBorder }]}>
-          <Text style={[styles.toastText, { color: theme.success }]}>{toast}</Text>
-        </View>
-      )}
+        {!!toast && (
+          <View style={[styles.toastBar, { backgroundColor: theme.successSoft, borderColor: theme.successBorder }]}>
+            <Text style={[styles.toastText, { color: theme.success }]}>{toast}</Text>
+          </View>
+        )}
 
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
         <ScrollView
           ref={scrollRef}
           showsVerticalScrollIndicator={false}
@@ -385,33 +380,14 @@ export default function AssistantConciergeScreen() {
             </View>
           )}
         </ScrollView>
+      </BlurTargetView>
 
-        {/* Composer */}
-        <View style={[styles.composerWrap, { backgroundColor: theme.surface, borderTopColor: theme.border }]}>
-          <View style={styles.composerInner}>
-            <TextInput
-              value={input}
-              onChangeText={setInput}
-              placeholder={`Hỏi về ${activeDestination.name}, ghi chi tiêu, đổi lịch...`}
-              placeholderTextColor={theme.muted}
-              onSubmitEditing={() => void handleSend()}
-              style={[styles.composerInput, { backgroundColor: theme.bg, borderColor: theme.border, color: theme.ink }]}
-            />
-            <Pressable
-              disabled={sending || !input.trim()}
-              onPress={() => void handleSend()}
-              accessibilityRole="button"
-              accessibilityLabel="Gửi tin nhắn"
-              style={[
-                styles.sendBtn,
-                { backgroundColor: theme.primary, opacity: sending || !input.trim() ? 0.45 : 1 },
-              ]}
-            >
-              <AppIcon name="send" size={18} color="#FFFFFF" weight="fill" />
-            </Pressable>
-          </View>
-        </View>
-      </KeyboardAvoidingView>
+      <AssistantPromptComposer
+        destinationName={activeDestination.name}
+        backdropTarget={backdropRef}
+        sending={sending}
+        onSend={handleSend}
+      />
 
       <AddToTripSheet
         visible={Boolean(addTarget)}
@@ -662,34 +638,5 @@ const styles = StyleSheet.create({
   typingText: {
     fontSize: 13,
     fontFamily: fonts.sans,
-  },
-  composerWrap: {
-    borderTopWidth: 1,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 10,
-  },
-  composerInner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    maxWidth: 760,
-    width: '100%',
-    alignSelf: 'center',
-  },
-  composerInput: {
-    flex: 1,
-    minHeight: 44,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    paddingHorizontal: 16,
-    fontSize: 14,
-    fontFamily: fonts.sans,
-  },
-  sendBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: radius.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
 });
