@@ -207,6 +207,10 @@ def _normalize_place(raw: dict[str, Any], default_destination_id: str = "dalat")
         "price_level": _compute_price_level(cat, pmin, pmax),
         "interests": list(raw.get("interests") or []),
         "best_time_of_day": list(raw.get("best_time_of_day") or ["MORNING", "AFTERNOON"]),
+        "meal_roles": list(raw.get("meal_roles") or []),
+        "ideal_time_slots": list(raw.get("ideal_time_slots") or []),
+        "suitable_groups": list(raw.get("suitable_groups") or []),
+        "vibe_tags": list(raw.get("vibe_tags") or []),
         "visit_duration_minutes": int(visit_dur),
         "opening_hours": {"open": str(hours.get("open", "07:00")), "close": str(hours.get("close", "21:30"))},
         "highlights": list(raw.get("highlights") or raw.get("social_highlights") or []),
@@ -283,6 +287,22 @@ def _infer_destination_from_coords(lat: float, lng: float) -> str:
     return best_id if best_dist <= 80.0 else "custom"
 
 
+_CORRIDOR_QUERY_HINTS = (
+    "vinfast", "tram sac", "sac xe", "ev_charging", "petrolimex", "cay xang", "tram xang",
+    "tram dung", "dung chan", "sua xe", "va vo", "cuu ho", "dau giay", "dinh quan",
+    "tan phu", "madagui", "da huoai", "bao loc", "di linh", "duc trong", "long thanh",
+    "cao toc", "ql20", "quoc lo 20", "la nga", "gia kiem", "lien nghia", "doc tuyen",
+    "pongour", "bobla", "lien khuong", "thung lung xanh",
+)
+
+
+def _strip_vi_accents(text: str) -> str:
+    import unicodedata
+    s = (text or "").lower().replace("đ", "d")
+    s = unicodedata.normalize("NFD", s)
+    return "".join(ch for ch in s if unicodedata.category(ch) != "Mn")
+
+
 def query_places(
     *,
     user_id: str | None = None,
@@ -301,7 +321,17 @@ def query_places(
     include_en_route: bool = False,
     limit: int = 100,
 ) -> list[dict[str, Any]]:
-    items = load_curated_places(destination_id, include_en_route=include_en_route)
+    raw_cat = (category or "").strip().upper()
+    en_route_only = raw_cat == "EN_ROUTE"
+    query_text = (q or "").strip().lower()
+    query_norm = _strip_vi_accents(query_text)
+    effective_include_en_route = (
+        include_en_route
+        or en_route_only
+        or raw_cat == "EN_ROUTE_REST"
+        or (bool(query_norm) and any(h in query_norm for h in _CORRIDOR_QUERY_HINTS))
+    )
+    items = load_curated_places(destination_id, include_en_route=effective_include_en_route)
     if user_id:
         for custom in legacy_store.list_custom_places(user_id):
             dest_id = _infer_destination_from_coords(float(custom["lat"]), float(custom["lng"]))
@@ -309,14 +339,15 @@ def query_places(
                 continue
             items.insert(0, _normalize_place(custom, default_destination_id=dest_id))
 
-    norm_cat = _normalize_category(category) if category else None
-    query_text = (q or "").strip().lower()
+    norm_cat = None if (not raw_cat or en_route_only) else _normalize_category(raw_cat)
     dest_obj = get_destination(destination_id) if destination_id else None
     ref_lat = lat if lat is not None else (float(dest_obj["center_lat"]) if dest_obj else None)
     ref_lng = lng if lng is not None else (float(dest_obj["center_lng"]) if dest_obj else None)
 
     results: list[dict[str, Any]] = []
     for item in items:
+        if en_route_only and item.get("area") != "EN_ROUTE":
+            continue
         if norm_cat and item["category"] != norm_cat:
             continue
         if environment and item["environment"] != environment.upper():
@@ -338,7 +369,7 @@ def query_places(
                 " ".join(item["highlights"]),
                 " ".join(item["interests"]),
             ]).lower()
-            if query_text not in hay:
+            if query_text not in hay and query_norm not in _strip_vi_accents(hay):
                 continue
 
         entry = dict(item)

@@ -4,6 +4,51 @@ Reverse-chronological log of product features, UI/UX improvements, backend APIs,
 
 ---
 
+## [2026-12-09] — Road-Trip En-Route Rest Stops (TP.HCM ⇄ Đà Lạt), Hybrid AI Planner (`gpt-6.2-sol`), AI ADAPT & Concierge Upgrade (`feat/road-trip-stops-and-gpt62-ai`)
+
+> Detailed breakdown: [2026-12-09-pr49-review-fixes.md](./2026-12-09-pr49-review-fixes.md#5-hybrid-ai-planner-gpt-62-sol-ai-adapt--concierge-upgrade)
+
+### Added
+- **Restored & Upgraded Road-Trip En-Route Rest Stops (TP.HCM ⇄ Đà Lạt & Any Road Corridor ≥ 60 km)** (`backend/planner_engine.py`, `backend/travel_api.py`, `mobile/src/components/travel/TripWizardModal.tsx`, `mobile/src/services/travel-api.ts`, `backend/tests/test_ai_planner_v4.py`):
+  - Added geometric corridor stop planning (`_build_corridor_leg_milestones`) automatically scheduling 2–3 geographically ordered, curated rest stops along QL20 / Cao tốc Long Thành–Dầu Giây (Dầu Giây/Định Quán → Madagui/Đèo Bảo Lộc → Bảo Lộc/Di Linh, plus optional VinFast EV charging stops `UT-EV-*`) on Day 1 outbound and distinct fresh stops on the Final Day return, complete with real photos, stop durations, per-leg `transit_from_prev`, and exact Google Maps `dir_action=navigate` links.
+  - Restored full **Điểm xuất phát & Lập các điểm dừng chân dọc tuyến (Đi & Về)** controls in `TripWizardModal.tsx` Step 1 (origin city presets defaulting to `TP. Hồ Chí Minh`, customizable `origin_departure_time`, `Kèm trạm sạc EV` toggle, live route distance preview) and wired `origin`, `include_road_trip_leg`, `origin_departure_time`, and `prefer_ev_charging` to both `estimateTripBudgetV3` and `generateTripV3`.
+- **Unified Multi-Provider Structured AI Client (`gpt-6.2-sol` Primary + Gemini Fallback)** (`backend/llm_client.py`, `backend/.env.example`, `backend/main.py`):
+  - Integrated OpenAI **`gpt-6.2-sol`** via `/v1/responses` following GPT-6.2 best practices: static reusable rules in the initial `developer` message for OpenAI Prompt Caching, strict JSON Schema enforcement (`text.format.type = "json_schema"`, `strict: true`, recursive `additionalProperties: false`), valid `reasoning.effort` (`low`/`medium`, never `none`), and automatic fallback to `/v1/chat/completions` (for OpenAI-compatible gateways) → Google Gemini (`google-genai`) → deterministic Smart Heuristic.
+  - Surfaced safe secret-free AI configuration diagnostics on `GET /health`.
+- **Hybrid AI Travel Curator + Constraint Solver + Auto-Repair** (`backend/ai_planner.py`, `backend/planner_engine.py`, `backend/travel_api.py`):
+  - Connected `POST /api/v3/trips/generate` to `gpt-6.2-sol` as a semantic travel curator over a balanced multi-zone shortlist (~48–60 POIs across all spatial clusters + 100% of user-pinned places), enforcing strict grounding (0% hallucinated IDs), zero cross-day duplicates, guaranteed retention of `must_include_place_ids`, OSRM routing + opening-hours scheduling, personalized Vietnamese `reason_vi` notes per stop, and automatic day auto-repair/fallback.
+- **AI-Powered Smart ADAPT Replanning & Concierge Integration** (`backend/ai_planner.py`, `backend/planner_engine.py`, `backend/travel_ai.py`):
+  - Upgraded `propose_smart_replan` (`FREEFORM_AI`, `WEATHER_RAIN`, `SWAP_PLACE`, `RUNNING_LATE`, `LIGHTEN_DAY`) to generate 2–3 preview-before-apply options via `gpt-6.2-sol` while strictly keeping `VISITED` items, `STAY`/`TRANSPORT` milestones, and `NEARBY_ESSENTIAL`/SOS safety flows deterministically protected.
+  - Routed AI Travel Concierge (`backend/travel_ai.py`) through `llm_client.py` (`gpt-6.2-sol` primary → Gemini fallback) and extended prompt-injection protection to cover `OPENAI_API_KEY`.
+- **Offline Catalog Enrichment CLI, Quality Benchmark & Regression Tests** (`backend/enrich_catalog_with_ai.py`, `backend/eval_planner_quality.py`, `backend/tests/test_ai_planner_v4.py`):
+  - Added batched `gpt-6.2-sol` / heuristic catalog enrichment script (`meal_roles`, `ideal_time_slots`, `suitable_groups`, `vibe_tags`, and `00:00-23:59` opening-hour cleanup) and multi-scenario itinerary quality benchmark (`--offline` / `--live`).
+
+### Fixed
+- **Core Itinerary Logic & Data Bottlenecks** (`backend/planner_engine.py`, `backend/travel_store.py`, `backend/external_services.py`):
+  - Bridged Mobile `INTEREST_OPTIONS` (`cafe`, `checkin`, `relax`, `cloud_hunting`) to Catalog tags (`coffee`, `photo`, `chill`, `sunrise`) via bidirectional `INTEREST_ALIASES`.
+  - Incorporated `travel_group` (`SOLO`, `COUPLE`, `FRIENDS`, `FAMILY`) affinity scoring into both candidate shortlisting and deterministic fallback planning.
+  - Removed the center-biased `limit=200` candidate cap (`limit=600`), added `DALAT_NORTH`/`DALAT_SOUTH` + opposite-sector conflict rules, removed post-2-opt order splitting that caused zig-zags, made daily cafe cadence adaptive to user interests, and tightened Google Maps navigation stop formatting to use exact `lat,lng` whenever a place lacks a specific street address.
+
+---
+
+## [2026-12-09] — TP.HCM ⇄ Đà Lạt Corridor Batch 1 & 2 (+218 Corridor Stops: Infrastructure, Food, Cafes & Waterfalls) & Cross-Layer Sync
+
+### Added
+- **TP.HCM ⇄ Đà Lạt Corridor Batch 1 — Infrastructure (+109 stops)** (`backend/data/dalat_rich_catalog.json`, `backend/static/places/`):
+  - Filtered, deduplicated, and spatially balanced **109 verified corridor stops** (from 552 raw Apify Google Maps records) along Cao tốc Long Thành–Dầu Giây & QL20: **32 trạm sạc xe điện VinFast (`UT-EV-01..32`)**, **28 cây xăng (`UT-FUEL-*`)**, **21 tiệm sửa xe / vá vỏ (`UT-FIX-*`)**, and **28 trạm dừng chân (`EN-STOP-*`)**, with locality-disambiguated names.
+- **TP.HCM ⇄ Đà Lạt Corridor Batch 2 — Food, Cafes & Scenic Waterfalls (+109 stops)** (`backend/data/dalat_rich_catalog.json`, `backend/static/places/`):
+  - Filtered and deduplicated **109 verified roadside culinary & scenic stops** (from 235 raw Apify Google Maps records) across Long Thành, Dầu Giây, Madagui/Đạ Huoai, Bảo Lộc, Di Linh, and Đức Trọng: **70 quán ăn / cơm niêu / đặc sản (`EN-FD-01..70`)**, **36 quán cà phê sân vườn / view đẹp (`EN-CF-01..36`)**, and **3 thác nước dọc QL20 (`EN-SG-01..03`: Tea Bobla Waterfall, Khu Du Lịch Thác Pongour, Thác Liên Khương)**.
+  - Total curated catalog expanded from **483 → 701** verified places (**463** in-city Đà Lạt + **237** corridor `EN_ROUTE` stops + **1** HCMC origin), with **218/218** new real Google Maps photos compressed inline to 560px progressive JPEG (`27.31 MB` total static folder).
+- **Corridor Discovery in Mobile Explore & Smart Replan** (`mobile/src/app/(tabs)/explore.tsx`, `mobile/src/components/travel/SmartReplanSheet.tsx`, `mobile/src/services/travel-api.ts`):
+  - Added `{ id: 'EN_ROUTE', label: 'Dọc tuyến' }` category tab in Explore (when Đà Lạt is active) displaying all **237 điểm dọc tuyến TP.HCM ⇄ Đà Lạt** on Map & List without altering the default in-city Đà Lạt count (**463**).
+  - Expanded `SmartReplanSheet` (`NEARBY_ESSENTIAL`) and `EssentialKindV3` with **Trạm sạc EV (`EV_CHARGING`)**, **Sửa xe / Vá vỏ (`REPAIR`)**, and **Trạm dừng chân (`REST_STOP`)** chips.
+- **Backend Corridor API, Replan & AI RAG Sync** (`backend/travel_store.py`, `backend/travel_api.py`, `backend/planner_engine.py`, `backend/ai_service.py`, `backend/travel_ai.py`, `backend/tests/test_travel_v3.py`):
+  - Added `include_en_route` parameter and `category=EN_ROUTE` support to `GET /api/v3/explore/places`, plus automatic accent-insensitive corridor matching for EV charging, fuel, repair, rest stops, corridor towns, and roadside landmarks (`VinFast`, `trạm sạc`, `Petrolimex`, `Bảo Lộc`, `Di Linh`, `Định Quán`, `Pongour`, `Bobla`, `trạm dừng`).
+  - Expanded `GET /api/v3/explore/nearby-essentials` and `propose_replan` to resolve `EV_CHARGING`, `REPAIR`, `REST_STOP`, and `FUEL` across `include_en_route=True` with subtype separation.
+  - Updated AI Concierge (`travel_ai.py`) and RAG (`ai_service.py`) to prioritize `EN_ROUTE` stops for corridor queries (EV charging, Bảo Lộc/Di Linh/Đức Trọng/Dầu Giây food & cafes) while keeping generic in-city Đà Lạt recommendations strictly inside Đà Lạt; expanded `test_09_corridor_en_route_explore_essentials_and_ai`.
+
+---
+
 ## [2026-12-09 · PR #48] — AI Assistant Keyboard-Safe Composer & Cross-Platform Polish (`fix/assistant-keyboard` / `a56c0b9`)
 
 > Detailed breakdown: [2026-12-09-pr49-review-fixes.md](./2026-12-09-pr49-review-fixes.md#4-pr-48-integration--ai-assistant-composer-polish)

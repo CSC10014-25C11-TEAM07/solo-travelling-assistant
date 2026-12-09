@@ -22,6 +22,7 @@ import random
 from typing import Any
 from uuid import uuid4
 
+import ai_planner
 import external_services as ext
 import travel_store as tstore
 
@@ -74,57 +75,25 @@ def is_open_for_window(place: dict[str, Any], start_m: int, end_m: int) -> bool:
 
 
 def _is_dessert_or_snack(place: dict[str, Any]) -> bool:
-    name_low = (place.get("name") or "").lower()
-    if any(
-        k in name_low
-        for k in (
-            "kem bơ", "bánh tráng nướng", "sữa đậu nành", "chè ", "chè hé",
-            "trà sữa", "kem ", "yaourt", "sữa chua", "bánh ngọt", "tiệm bánh",
-        )
-    ):
-        return True
-    best = set(place.get("best_time_of_day") or [])
-    return place.get("category") == "FOOD" and "MORNING" not in best and "AFTERNOON" in best and "EVENING" not in best
+    return ai_planner.is_dessert_or_snack(place)
 
 
 def _is_evening_dinner(place: dict[str, Any]) -> bool:
-    if place.get("category") != "FOOD":
+    if place.get("category") != "FOOD" or _is_dessert_or_snack(place):
         return False
-    if _is_dessert_or_snack(place):
-        return False
-    om, cm = open_close_minutes(place)
-    if cm < to_min("20:00"):
-        return False
-    best = set(place.get("best_time_of_day") or [])
-    name_low = (place.get("name") or "").lower()
-    if any(k in name_low for k in ("lẩu", "nướng", "ốc", "hải sản", "bbq", "cơm niêu", "gà nướng", "cơm lam", "bánh ướt", "bún", "phở", "nem nướng")):
-        return True
-    if om >= to_min("15:00") or "EVENING" in best:
-        return True
-    return False
+    return "DINNER" in ai_planner.infer_meal_roles(place)
 
 
 def _is_savory_lunch(place: dict[str, Any]) -> bool:
-    if place.get("category") != "FOOD":
+    if place.get("category") != "FOOD" or _is_dessert_or_snack(place):
         return False
-    if _is_dessert_or_snack(place):
-        return False
-    om, cm = open_close_minutes(place)
-    if om > to_min("11:30") or cm < to_min("13:30"):
-        return False
-    best = set(place.get("best_time_of_day") or [])
-    if best == {"EVENING"}:
-        return False
-    return True
+    return "LUNCH" in ai_planner.infer_meal_roles(place)
 
 
 def _is_morning_breakfast(place: dict[str, Any]) -> bool:
-    if place.get("category") != "FOOD":
+    if place.get("category") != "FOOD" or _is_dessert_or_snack(place):
         return False
-    if _is_dessert_or_snack(place):
-        return False
-    om, cm = open_close_minutes(place)
-    return om <= to_min("08:30") and cm >= to_min("10:00") and "MORNING" in (place.get("best_time_of_day") or ["MORNING"])
+    return "BREAKFAST" in ai_planner.infer_meal_roles(place)
 
 
 def _place_to_item(
@@ -308,6 +277,8 @@ ZONE_LABELS_VI: dict[str, str] = {
     "DALAT_TUYENLAM": "Hồ Tuyền Lâm & Phía Nam",
     "DALAT_CAUDAT": "Trại Mát & Đồi chè Cầu Đất",
     "DALAT_TANUNG": "Cung đường Tà Nung & Phía Tây",
+    "DALAT_NORTH": "Langbiang & Phía Bắc",
+    "DALAT_SOUTH": "Đèo Prenn & Phía Nam",
     "DALAT_SUBURB": "Đồi thông & Ngoại ô",
     "CENTER": "Khu vực Trung tâm",
     "SECTOR_NE": "Khu vực Đông Bắc",
@@ -336,7 +307,14 @@ def _place_zone_key(place: dict[str, Any], center_lat: float, center_lng: float)
 
 def _zones_conflict(zone_a: str, zone_b: str) -> bool:
     pair = {zone_a, zone_b}
-    return pair == {"DALAT_CAUDAT", "DALAT_TANUNG"}
+    return pair in (
+        {"DALAT_CAUDAT", "DALAT_TANUNG"},
+        {"DALAT_CAUDAT", "DALAT_NORTH"},
+        {"DALAT_NORTH", "DALAT_SOUTH"},
+        {"DALAT_NORTH", "DALAT_TUYENLAM"},
+        {"SECTOR_NE", "SECTOR_SW"},
+        {"SECTOR_NW", "SECTOR_SE"},
+    )
 
 
 # ==================== REALISTIC DAY SCHEDULER & OSRM ORDERING ====================
@@ -386,6 +364,10 @@ def _build_slot_schedule(
     transport_mode: str,
     pinned_milestones: list[dict[str, Any]] | None = None,
     prefer_evening_start_m: int = 18 * 60,
+    slot_roles: dict[str, str] | None = None,
+    pinned_ids: set[str] | None = None,
+    place_notes: dict[str, str] | None = None,
+    suggested_durations: dict[str, int] | None = None,
 ) -> list[dict[str, Any]]:
     """Lay out ordered places + optional fixed check-in/check-out milestones into a
     strictly non-overlapping, opening-hours-valid timeline with natural gaps (<= 45 min).
@@ -394,13 +376,26 @@ def _build_slot_schedule(
     if not ordered_places:
         return milestones
 
+    roles_map = slot_roles or {}
+    pinned_set = pinned_ids or set()
+    notes_map = place_notes or {}
+    dur_map = suggested_durations or {}
+
     coords: list[tuple[float, float]] = [(anchor_lat, anchor_lng)]
     for p in ordered_places:
         coords.append((float(p["lat"]), float(p["lng"])))
     _, dur_mat = ext.fetch_osrm_duration_matrix(coords, transport_mode)
 
+    # Allow dawn sunrise stops to start early even when default full-day start is 08:30
+    first_role = roles_map.get(ordered_places[0].get("place_id", ""), "")
+    effective_day_start = day_start_m
+    if first_role == "SUNRISE" or (ai_planner.is_sunrise_spot(ordered_places[0]) and day_start_m <= to_min("09:00")):
+        first_open, _ = open_close_minutes(ordered_places[0])
+        if first_open <= to_min("06:30"):
+            effective_day_start = min(day_start_m, max(first_open, to_min("05:30")))
+
     scheduled: list[dict[str, Any]] = []
-    cursor = day_start_m
+    cursor = effective_day_start
     prev_idx = 0
     prev_lat, prev_lng = anchor_lat, anchor_lng
     ms_ptr = 0
@@ -422,77 +417,113 @@ def _build_slot_schedule(
 
     for pos, place in enumerate(ordered_places):
         p_idx = pos + 1
+        pid = str(place.get("place_id") or "")
+        role = roles_map.get(pid, "")
+        is_pinned = pid in pinned_set
         open_m, close_m = open_close_minutes(place)
         default_dur = 75 if place["category"] in ("SIGHTSEEING", "EXPERIENCE") else 65
-        dur = int(place.get("visit_duration_minutes") or default_dur)
-        dur = max(45, min(120, dur))
+        dur = int(dur_map.get(pid) or place.get("visit_duration_minutes") or default_dur)
+        dur = max(40, min(120, dur))
 
         # Compute realistic travel time from previous stop
         _, est_t = tstore.estimate_travel_minutes(prev_lat, prev_lng, float(place["lat"]), float(place["lng"]), transport_mode)
         t_min = dur_mat[prev_idx][p_idx] if prev_idx == pos else est_t
         t_min = max(5, min(90, t_min))
 
-        # Circadian natural floor for lunch / afternoon / dinner
+        # Circadian natural floor for sunrise / breakfast / lunch / sunset / dinner
         natural_floor = open_m
         is_last = pos == len(ordered_places) - 1
-        is_dinner_slot = place["category"] == "FOOD" and _is_evening_dinner(place) and (is_last or cursor >= to_min("14:30"))
-        if is_dinner_slot:
+        is_dinner_slot = (
+            role == "DINNER"
+            or (not role and place["category"] == "FOOD" and _is_evening_dinner(place) and (is_last or cursor >= to_min("14:30")))
+        )
+        if role == "SUNRISE":
+            natural_floor = max(open_m, to_min("05:30"))
+        elif role == "BREAKFAST":
+            natural_floor = max(open_m, to_min("07:15"))
+        elif is_dinner_slot:
             natural_floor = max(open_m, to_min("17:45") if prefer_evening_start_m <= to_min("18:00") else prefer_evening_start_m)
-        elif place["category"] == "FOOD" and _is_savory_lunch(place) and to_min("10:00") <= cursor <= to_min("13:15"):
+        elif role == "EVENING":
+            natural_floor = max(open_m, to_min("19:30"))
+        elif role == "SUNSET":
+            natural_floor = max(open_m, min(to_min("16:15"), max(to_min("15:15"), cursor + t_min)))
+        elif role == "LUNCH" or (not role and place["category"] == "FOOD" and _is_savory_lunch(place) and to_min("10:00") <= cursor <= to_min("13:15")):
             natural_floor = max(open_m, to_min("11:30"))
         elif _is_dessert_or_snack(place):
             natural_floor = max(open_m, to_min("14:30"))
         elif place["category"] in ("SIGHTSEEING", "CAFE") and pos >= 3 and not is_last and cursor < to_min("15:00"):
-            # Pace afternoon sightseeing & sunset cafe naturally into the late afternoon
             natural_floor = max(open_m, min(to_min("15:30"), cursor + t_min + 25))
 
-        prospective_start = round_up_5(max(cursor + t_min, natural_floor))
-        if ms_ptr < len(milestones):
+        first_arrival = effective_day_start if (pos == 0 and role == "SUNRISE") else (cursor + t_min)
+        prospective_start = round_up_5(max(first_arrival, natural_floor))
+        while ms_ptr < len(milestones):
             next_ms_start = to_min(milestones[ms_ptr]["start_time"])
             if prospective_start + dur + 10 > next_ms_start:
                 _flush_due_milestones(next_ms_start)
                 _, t_min = tstore.estimate_travel_minutes(prev_lat, prev_lng, float(place["lat"]), float(place["lng"]), transport_mode)
                 t_min = max(5, min(90, t_min))
                 prospective_start = round_up_5(max(cursor + t_min, natural_floor))
+            else:
+                break
 
         # Prevent awkward > 50 min dead gap before non-dinner already-open venues (never pull Dinner earlier than 17:30!)
         gap_before = prospective_start - (cursor + t_min)
-        if not is_dinner_slot and gap_before > 50 and open_m <= cursor + t_min + 35:
+        if not is_dinner_slot and role not in ("SUNRISE", "SUNSET", "EVENING") and gap_before > 50 and open_m <= cursor + t_min + 35:
             prospective_start = round_up_5(max(open_m, cursor + t_min + 20))
         elif is_dinner_slot and prospective_start < to_min("17:30"):
             prospective_start = to_min("17:30")
 
+        min_fit = 30 if is_pinned else 40
         end_m = prospective_start + dur
         if end_m > close_m:
-            # Try shortening visit gently (min 40m) to fit closing hours
-            if close_m - prospective_start >= 40:
-                dur = round_to_5(close_m - prospective_start)
+            if close_m - prospective_start >= min_fit:
+                dur = max(min_fit, round_to_5(close_m - prospective_start))
+                if prospective_start + dur > close_m:
+                    dur = max(25, close_m - prospective_start)
+                end_m = prospective_start + dur
+            elif is_pinned and open_m <= cursor + t_min and close_m - (cursor + t_min) >= 30:
+                prospective_start = round_up_5(max(open_m, cursor + t_min))
+                dur = max(30, min(dur, close_m - prospective_start))
                 end_m = prospective_start + dur
             else:
                 continue
 
         if end_m > day_end_m:
-            if day_end_m - prospective_start >= 40 and end_m <= close_m + 15:
-                dur = round_to_5(min(close_m, day_end_m) - prospective_start)
+            hard_cap = min(close_m, day_end_m + (30 if is_pinned else 0))
+            if hard_cap - prospective_start >= min_fit:
+                dur = max(min_fit, min(dur, hard_cap - prospective_start))
                 end_m = prospective_start + dur
             else:
                 continue
 
-        scheduled.append(_place_to_item(place, start_m=prospective_start, duration_min=dur))
+        scheduled.append(
+            _place_to_item(
+                place,
+                start_m=prospective_start,
+                duration_min=dur,
+                notes=notes_map.get(pid, ""),
+            )
+        )
         cursor = end_m
         prev_idx = p_idx
         prev_lat, prev_lng = float(place["lat"]), float(place["lng"])
 
-    # Flush any remaining milestones (e.g. Check-out or Departure)
+    # Flush any remaining milestones (e.g. Check-out or Return corridor stops), preserving inter-stop travel gaps
+    carry_shift = 0
     while ms_ptr < len(milestones):
         ms = milestones[ms_ptr]
-        ms_start = max(to_min(ms["start_time"]), cursor + 10)
-        if ms_start <= to_min("23:00"):
+        orig_ms_start = to_min(ms["start_time"]) + carry_shift
+        if orig_ms_start < cursor + 10:
+            carry_shift += (cursor + 10) - orig_ms_start
+            ms_start = cursor + 10
+        else:
+            ms_start = orig_ms_start
+        if ms_start <= to_min("23:15"):
             dur_ms = int(ms.get("duration_minutes") or 30)
             ms["start_time"] = to_clock(round_to_5(ms_start))
-            ms["end_time"] = to_clock(round_to_5(ms_start + dur_ms))
+            ms["end_time"] = to_clock(round_to_5(min(to_min("23:45"), ms_start + dur_ms)))
             scheduled.append(ms)
-            cursor = ms_start + dur_ms
+            cursor = to_min(ms["end_time"])
         ms_ptr += 1
 
     scheduled.sort(key=lambda x: (to_min(x["start_time"]), x["title"]))
@@ -516,8 +547,13 @@ def _pick_day_places(
     arrival_m: int,
     departure_m: int,
     rng: random.Random,
+    travel_group: str = "SOLO",
 ) -> list[dict[str, Any]]:
     """Select a realistic, cohesive, non-duplicate set of stops for one day."""
+    expanded_interests = ai_planner.expand_interests(interests)
+    wants_cafe = bool(expanded_interests & {"cafe", "coffee", "relax", "chill"})
+    wants_sunrise = bool(expanded_interests & {"cloud_hunting", "sunrise"})
+
     target_count = {
         "SINGLE": {"RELAXED": 4, "BALANCED": 5, "PACKED": 6}[pace],
         "FULL": {"RELAXED": 5, "BALANCED": 6, "PACKED": 7}[pace],
@@ -533,13 +569,14 @@ def _pick_day_places(
     )
     day_spent = 0
 
-    # Pull up to 2 must-includes compatible with this day's zone
+    # Pull must-includes compatible with this day's zone (force-fit remaining on last day)
     kept_must: list[dict[str, Any]] = []
     for mp in must_queue:
         if mp["place_id"] in used_ids:
             continue
         mp_zone = _place_zone_key(mp, center_coords[0], center_coords[1])
-        if len(chosen) < max(1, target_count - 1) and not _zones_conflict(zone_key, mp_zone):
+        can_place = (not _zones_conflict(zone_key, mp_zone)) or remaining_days <= 1
+        if len(chosen) < max(2, target_count - 1) and can_place:
             chosen.append(mp)
             used_ids.add(mp["place_id"])
             day_spent += avg_price(mp)
@@ -550,7 +587,7 @@ def _pick_day_places(
     def take(
         category: str,
         *,
-        slot: str,  # "MORNING" | "LUNCH" | "AFTERNOON" | "DINNER" | "EVENING"
+        slot: str,  # "SUNRISE" | "MORNING" | "LUNCH" | "AFTERNOON" | "DINNER" | "EVENING"
         prefer_indoor: bool = False,
         anchor: tuple[float, float] = stay_coords,
     ) -> dict[str, Any] | None:
@@ -565,12 +602,15 @@ def _pick_day_places(
             return None
 
         # Slot-specific opening-hour & circadian filtering
-        if slot == "MORNING":
+        if slot == "SUNRISE":
+            filtered = [p for p in cands if ai_planner.is_sunrise_spot(p) and open_close_minutes(p)[0] <= to_min("06:30")]
+        elif slot == "MORNING":
             filtered = [
                 p for p in cands
                 if open_close_minutes(p)[0] <= to_min("09:00")
                 and open_close_minutes(p)[1] >= to_min("11:00")
                 and not _is_dessert_or_snack(p)
+                and not ai_planner.is_night_spot(p)
                 and (category != "FOOD" or _is_morning_breakfast(p))
             ]
         elif slot == "LUNCH":
@@ -581,6 +621,7 @@ def _pick_day_places(
                 if open_close_minutes(p)[0] <= to_min("14:30")
                 and open_close_minutes(p)[1] >= to_min("16:30")
                 and not _is_evening_dinner(p)
+                and not ai_planner.is_sunrise_spot(p)
             ]
         elif slot == "DINNER":
             filtered = [p for p in cands if _is_evening_dinner(p)]
@@ -602,13 +643,21 @@ def _pick_day_places(
             same_zone = 1 if (pz == zone_key or (slot == "DINNER" and pz in ("DALAT_CENTER", "CENTER"))) else 0
             fits_budget = 1 if (slot_cap is None or avg_price(p) <= slot_cap) else 0
             indoor_hit = 1 if (prefer_indoor and p.get("environment") == "INDOOR") else 0
-            interest_hits = len(interests.intersection(p.get("interests") or []))
+            place_tags = {str(x).lower() for x in (p.get("interests") or [])} | {
+                str(x).lower() for x in (p.get("vibe_tags") or [])
+            }
+            interest_hits = len(expanded_interests.intersection(place_tags))
+            group_bonus = ai_planner.group_affinity_score(p, travel_group)
             dist_km = tstore.haversine_km(anchor[0], anchor[1], float(p["lat"]), float(p["lng"]))
             return (
                 fits_budget,
                 same_zone,
                 indoor_hit,
-                float(p.get("rating", 4.5)) + interest_hits * 0.45 - dist_km * 0.08 - avg_price(p) / 400_000.0,
+                float(p.get("rating", 4.5))
+                + interest_hits * 0.55
+                + group_bonus
+                - dist_km * 0.08
+                - avg_price(p) / 400_000.0,
             )
 
         cands.sort(key=score, reverse=True)
@@ -618,13 +667,13 @@ def _pick_day_places(
         day_spent += avg_price(pick)
         return pick
 
-    # Determine slot blueprint based on day kind & arrival/departure window
+    # Determine adaptive slot blueprint based on day kind, arrival/departure & interests
     if day_kind == "ARRIVAL":
         if arrival_m <= to_min("12:00"):
             blueprint = [
                 ("FOOD", "LUNCH", False),
                 ("SIGHTSEEING", "AFTERNOON", rain_risk),
-                ("CAFE", "AFTERNOON", rain_risk),
+                ("CAFE" if wants_cafe else "SIGHTSEEING", "AFTERNOON", rain_risk),
                 ("FOOD", "DINNER", True),
             ]
         elif arrival_m <= to_min("15:30"):
@@ -640,7 +689,7 @@ def _pick_day_places(
             ]
     elif day_kind == "DEPARTURE":
         if departure_m <= to_min("11:30"):
-            blueprint = [("CAFE", "MORNING", False)]
+            blueprint = [("CAFE" if wants_cafe else "SIGHTSEEING", "MORNING", False)]
         elif departure_m <= to_min("14:30"):
             blueprint = [
                 ("SIGHTSEEING", "MORNING", False),
@@ -653,10 +702,12 @@ def _pick_day_places(
                 ("CAFE", "AFTERNOON", rain_risk),
             ]
     else:
-        # FULL or SINGLE day — continuous realistic cadence filling morning, lunch, afternoon & dinner smoothly
+        # FULL or SINGLE day — adaptive cadence honoring interests (never force 2 cafes if user doesn't want cafe)
+        morning_second = ("CAFE", "MORNING", False) if wants_cafe else ("SIGHTSEEING", "MORNING", False)
+        first_slot = ("SIGHTSEEING", "SUNRISE", False) if (wants_sunrise and not rain_risk and day_kind == "FULL") else ("SIGHTSEEING", "MORNING", False)
         if pace == "RELAXED":
             blueprint = [
-                ("SIGHTSEEING", "MORNING", False),
+                first_slot,
                 ("FOOD", "LUNCH", False),
                 ("SIGHTSEEING", "AFTERNOON", rain_risk),
                 ("CAFE", "AFTERNOON", rain_risk),
@@ -664,9 +715,9 @@ def _pick_day_places(
             ]
         elif pace == "PACKED":
             blueprint = [
+                first_slot,
                 ("FOOD", "MORNING", False),
-                ("SIGHTSEEING", "MORNING", False),
-                ("CAFE", "MORNING", False),
+                morning_second,
                 ("FOOD", "LUNCH", False),
                 ("SIGHTSEEING", "AFTERNOON", rain_risk),
                 ("CAFE", "AFTERNOON", rain_risk),
@@ -674,8 +725,8 @@ def _pick_day_places(
             ]
         else:
             blueprint = [
-                ("SIGHTSEEING", "MORNING", False),
-                ("CAFE", "MORNING", False),
+                first_slot,
+                morning_second,
                 ("FOOD", "LUNCH", False),
                 ("SIGHTSEEING", "AFTERNOON", rain_risk),
                 ("CAFE", "AFTERNOON", rain_risk),
@@ -694,6 +745,8 @@ def _pick_day_places(
             continue
         anchor = (float(chosen[-1]["lat"]), float(chosen[-1]["lng"])) if chosen else stay_coords
         picked = take(cat, slot=slot, prefer_indoor=pref_indoor, anchor=anchor)
+        if not picked and slot == "SUNRISE":
+            picked = take("SIGHTSEEING", slot="MORNING", prefer_indoor=pref_indoor, anchor=anchor)
         if not picked and cat == "SIGHTSEEING":
             picked = take("CAFE", slot=slot, prefer_indoor=pref_indoor, anchor=anchor)
         if not picked and cat == "CAFE":
@@ -705,7 +758,8 @@ def _pick_day_places(
             if slot == "DINNER":
                 have_dinner = True
 
-    # Order logically: Morning -> Lunch -> Afternoon -> Dinner, optimizing geographic order inside morning/afternoon
+    # Order logically: Sunrise -> Morning -> Lunch -> Afternoon (2-opt preserved!) -> Dinner
+    sunrise_group: list[dict[str, Any]] = []
     morning_group: list[dict[str, Any]] = []
     lunch_group: list[dict[str, Any]] = []
     afternoon_group: list[dict[str, Any]] = []
@@ -717,7 +771,9 @@ def _pick_day_places(
     needs_dinner = day_kind != "DEPARTURE"
 
     for p in chosen:
-        if p["category"] == "FOOD" and needs_lunch and not lunch_group and _is_savory_lunch(p):
+        if ai_planner.is_sunrise_spot(p) and day_kind == "FULL" and not sunrise_group:
+            sunrise_group.append(p)
+        elif p["category"] == "FOOD" and needs_lunch and not lunch_group and _is_savory_lunch(p):
             lunch_group.append(p)
         elif p["category"] == "FOOD" and needs_dinner and not dinner_group and _is_evening_dinner(p):
             dinner_group.append(p)
@@ -728,7 +784,7 @@ def _pick_day_places(
         else:
             afternoon_group.append(p)
 
-    # Geographic 2-opt ordering inside morning & afternoon groups
+    # Geographic 2-opt ordering inside morning & afternoon groups (without breaking 2-opt afterward!)
     def geo_order(start_pt: tuple[float, float], items: list[dict[str, Any]], end_pt: tuple[float, float]) -> list[dict[str, Any]]:
         if len(items) <= 1:
             return items
@@ -739,13 +795,11 @@ def _pick_day_places(
 
     lunch_pt = (float(lunch_group[0]["lat"]), float(lunch_group[0]["lng"])) if lunch_group else stay_coords
     dinner_pt = (float(dinner_group[0]["lat"]), float(dinner_group[0]["lng"])) if dinner_group else stay_coords
-    m_ord = geo_order(stay_coords, morning_group, lunch_pt)
-    a_start = lunch_pt if lunch_group else ((float(m_ord[-1]["lat"]), float(m_ord[-1]["lng"])) if m_ord else stay_coords)
+    m_start = (float(sunrise_group[-1]["lat"]), float(sunrise_group[-1]["lng"])) if sunrise_group else stay_coords
+    m_ord = geo_order(m_start, morning_group, lunch_pt)
+    a_start = lunch_pt if lunch_group else ((float(m_ord[-1]["lat"]), float(m_ord[-1]["lng"])) if m_ord else m_start)
     a_ord = geo_order(a_start, afternoon_group, dinner_pt)
-    # Ensure Day 2+ afternoon sightseeing precedes sunset cafe cleanly
-    a_ord_sight = [x for x in a_ord if x["category"] != "CAFE"]
-    a_ord_cafe = [x for x in a_ord if x["category"] == "CAFE"]
-    return [*m_ord, *lunch_group, *a_ord_sight, *a_ord_cafe, *dinner_group]
+    return [*sunrise_group, *m_ord, *lunch_group, *a_ord, *dinner_group]
 
 
 # ==================== MAIN TRIP GENERATOR ====================
@@ -889,9 +943,9 @@ def estimate_trip_budget(
 
     group_key = (travel_group or "SOLO").upper()
     group_food_mult = {"SOLO": 1.0, "COUPLE": 1.15, "FRIENDS": 1.1, "FAMILY": 1.25}.get(group_key, 1.0)
-    interest_set = {str(x).lower() for x in (interests or [])}
+    interest_set = ai_planner.expand_interests(interests)
     interest_act_bonus = (
-        35_000 if ({"adventure", "culture", "photo", "checkin", "cloud_hunting"} & interest_set) else 0
+        35_000 if ({"adventure", "culture", "photo", "checkin", "cloud_hunting", "sunrise"} & interest_set) else 0
     )
 
     base_food_vnd = days_count * pace_food * city_factor * group_food_mult
@@ -977,6 +1031,422 @@ def estimate_trip_budget(
     }
 
 
+_SLOT_ROLE_RANK: dict[str, int] = {
+    "SUNRISE": 0,
+    "BREAKFAST": 1,
+    "MORNING_SIGHT": 2,
+    "LUNCH": 3,
+    "AFTERNOON_SIGHT": 4,
+    "CAFE": 5,
+    "SUNSET": 6,
+    "DINNER": 7,
+    "EVENING": 8,
+}
+
+
+def _infer_default_slot_role(place: dict[str, Any]) -> str:
+    if ai_planner.is_sunrise_spot(place):
+        return "SUNRISE"
+    if place["category"] == "FOOD":
+        roles = ai_planner.infer_meal_roles(place)
+        if "LUNCH" in roles:
+            return "LUNCH"
+        if "DINNER" in roles:
+            return "DINNER"
+        if "BREAKFAST" in roles:
+            return "BREAKFAST"
+        return "AFTERNOON_SIGHT"
+    if place["category"] == "CAFE":
+        return "CAFE"
+    return "MORNING_SIGHT"
+
+
+def _materialize_ai_trip_days(
+    *,
+    ai_plan: dict[str, Any],
+    day_frames: list[dict[str, Any]],
+    cand_by_id: dict[str, dict[str, Any]],
+    all_candidates: list[dict[str, Any]],
+    pinned_ids: set[str],
+    destination_name: str,
+    stay_coords: tuple[float, float],
+    center_coords: tuple[float, float],
+    transport_mode: str,
+    travel_group: str,
+    pace: str,
+    interests: set[str],
+    remaining_act_budget: int | None,
+    departure_m: int,
+    rng: random.Random,
+) -> list[dict[str, Any]] | None:
+    """Validate, ground, schedule (OSRM + opening hours), and auto-repair an AI-curated plan."""
+    ai_days_by_num: dict[int, dict[str, Any]] = {}
+    for entry in ai_plan.get("days") or []:
+        if isinstance(entry, dict) and isinstance(entry.get("day_number"), int):
+            ai_days_by_num[entry["day_number"]] = entry
+
+    used_ids: set[str] = set()
+    staged_days: list[dict[str, Any]] = []
+
+    for df in day_frames:
+        ai_day = ai_days_by_num.get(df["day_number"]) or {}
+        raw_stops = ai_day.get("stops") or []
+        picks: list[dict[str, Any]] = []
+        slot_roles: dict[str, str] = {}
+        place_notes: dict[str, str] = {}
+        suggested_durations: dict[str, int] = {}
+
+        for st in raw_stops:
+            if not isinstance(st, dict):
+                continue
+            pid = str(st.get("place_id") or "").strip()
+            if not pid or pid in used_ids or pid not in cand_by_id:
+                continue
+            place = cand_by_id[pid]
+            used_ids.add(pid)
+            picks.append(place)
+            role = str(st.get("slot_role") or "").upper()
+            if role in _SLOT_ROLE_RANK:
+                slot_roles[pid] = role
+            reason = str(st.get("reason_vi") or "").strip()
+            if reason:
+                place_notes[pid] = reason
+            try:
+                s_dur = int(st.get("suggested_duration_min") or 0)
+                if 30 <= s_dur <= 150:
+                    suggested_durations[pid] = s_dur
+            except Exception:
+                pass
+
+        staged_days.append({
+            "frame": df,
+            "ai_day": ai_day,
+            "picks": picks,
+            "slot_roles": slot_roles,
+            "place_notes": place_notes,
+            "suggested_durations": suggested_durations,
+        })
+
+    # Guarantee 100% retention of user-pinned `must_include_place_ids`
+    for pid in pinned_ids:
+        if pid in used_ids or pid not in cand_by_id:
+            continue
+        place = cand_by_id[pid]
+        p_zone = _place_zone_key(place, center_coords[0], center_coords[1])
+        # Pick the best matching day (prefer same zone or non-conflicting FULL/SINGLE day)
+        best_stage = min(
+            staged_days,
+            key=lambda s: (
+                0 if s["frame"]["zone_key"] == p_zone else (1 if not _zones_conflict(s["frame"]["zone_key"], p_zone) else 2),
+                0 if s["frame"]["day_kind"] in ("FULL", "SINGLE") else 1,
+                len(s["picks"]),
+            ),
+        )
+        best_stage["picks"].append(place)
+        best_stage["slot_roles"][pid] = _infer_default_slot_role(place)
+        best_stage["place_notes"].setdefault(pid, "Địa điểm ưu tiên bạn đã chọn.")
+        used_ids.add(pid)
+
+    total_valid_stops = 0
+    days_out: list[dict[str, Any]] = []
+
+    for idx_pos, stage in enumerate(staged_days):
+        df = stage["frame"]
+        ai_day = stage["ai_day"]
+        picks = stage["picks"]
+        slot_roles = stage["slot_roles"]
+        place_notes = stage["place_notes"]
+        suggested_durations = stage["suggested_durations"]
+
+        # Sort stops monotonically by their circadian slot_role while keeping AI order inside same role
+        picks.sort(key=lambda p: _SLOT_ROLE_RANK.get(slot_roles.get(p["place_id"], ""), 4))
+
+        # Respect late arrival (>= 19:00): keep dinner + pinned only
+        if df["day_kind"] == "ARRIVAL" and df["day_start_m"] >= to_min("19:00"):
+            picks = [
+                p for p in picks
+                if slot_roles.get(p["place_id"]) in ("DINNER", "EVENING")
+                or _is_evening_dinner(p)
+                or p["place_id"] in pinned_ids
+            ][:2]
+
+        items = _build_slot_schedule(
+            ordered_places=picks,
+            anchor_lat=stay_coords[0],
+            anchor_lng=stay_coords[1],
+            day_start_m=df["day_start_m"],
+            day_end_m=df["day_end_m"],
+            transport_mode=transport_mode,
+            pinned_milestones=df["milestones"],
+            slot_roles=slot_roles,
+            pinned_ids=pinned_ids,
+            place_notes=place_notes,
+            suggested_durations=suggested_durations,
+        )
+
+        # Auto-repair under-populated FULL / SINGLE days (e.g., if AI selected venues that missed opening hours)
+        non_ms = [it for it in items if it["item_type"] not in ("STAY", "TRANSPORT", "NOTE")]
+        min_expected = 3 if df["day_kind"] in ("FULL", "SINGLE") else (1 if df["day_start_m"] < to_min("19:00") else 0)
+        if len(non_ms) < min_expected and all_candidates:
+            repair_picks = _pick_day_places(
+                day_kind=df["day_kind"],
+                zone_key=df["zone_key"],
+                pool=all_candidates,
+                used_ids=used_ids,
+                must_queue=[],
+                interests=interests,
+                stay_coords=stay_coords,
+                center_coords=center_coords,
+                pace=pace,
+                rain_risk=df["day_rain"],
+                remaining_activity_budget=remaining_act_budget,
+                remaining_days=max(1, len(day_frames) - idx_pos),
+                arrival_m=df["day_start_m"],
+                departure_m=departure_m,
+                rng=rng,
+                travel_group=travel_group,
+            )
+            merged_places = list(picks)
+            seen_local = {p["place_id"] for p in merged_places}
+            for rp in repair_picks:
+                if rp["place_id"] not in seen_local and len(merged_places) < 6:
+                    merged_places.append(rp)
+                    seen_local.add(rp["place_id"])
+                    slot_roles.setdefault(rp["place_id"], _infer_default_slot_role(rp))
+            merged_places.sort(key=lambda p: _SLOT_ROLE_RANK.get(slot_roles.get(p["place_id"], ""), 4))
+            items = _build_slot_schedule(
+                ordered_places=merged_places,
+                anchor_lat=stay_coords[0],
+                anchor_lng=stay_coords[1],
+                day_start_m=df["day_start_m"],
+                day_end_m=df["day_end_m"],
+                transport_mode=transport_mode,
+                pinned_milestones=df["milestones"],
+                slot_roles=slot_roles,
+                pinned_ids=pinned_ids,
+                place_notes=place_notes,
+                suggested_durations=suggested_durations,
+            )
+            non_ms = [it for it in items if it["item_type"] not in ("STAY", "TRANSPORT", "NOTE")]
+
+        total_valid_stops += len(non_ms)
+        ai_theme = str(ai_day.get("day_theme") or "").strip()
+        ai_zone = str(ai_day.get("zone_label") or "").strip()
+        days_out.append({
+            "day_number": df["day_number"],
+            "date": df["date"],
+            "title": ai_theme or df["day_title"],
+            "zone_label": ai_zone or ZONE_LABELS_VI.get(df["zone_key"], destination_name),
+            "notes": "",
+            "items": items,
+        })
+
+    if total_valid_stops == 0:
+        return None
+    return days_out
+
+
+def _project_on_corridor(
+    lat: float,
+    lng: float,
+    o_lat: float,
+    o_lng: float,
+    d_lat: float,
+    d_lng: float,
+) -> tuple[float, float]:
+    """Return `(progress_t, perp_km)` of `(lat, lng)` along segment `origin -> destination`."""
+    dx = d_lat - o_lat
+    dy = d_lng - o_lng
+    len_sq = dx * dx + dy * dy
+    if len_sq < 1e-9:
+        return 0.0, tstore.haversine_km(lat, lng, o_lat, o_lng)
+    t = ((lat - o_lat) * dx + (lng - o_lng) * dy) / len_sq
+    proj_lat = o_lat + max(0.0, min(1.0, t)) * dx
+    proj_lng = o_lng + max(0.0, min(1.0, t)) * dy
+    perp_km = tstore.haversine_km(lat, lng, proj_lat, proj_lng)
+    return t, perp_km
+
+
+def _build_corridor_leg_milestones(
+    *,
+    dest_id: str,
+    origin_name: str,
+    origin_coords: tuple[float, float],
+    dest_name: str,
+    dest_coords: tuple[float, float],
+    depart_m: int,
+    transport_mode: str,
+    direction: str,  # "OUTBOUND" | "RETURN"
+    prefer_ev_charging: bool = False,
+    exclude_place_ids: set[str] | None = None,
+) -> tuple[list[dict[str, Any]], int, set[str]]:
+    """Build real, geographically ordered en-route rest stops along a road corridor.
+
+    Works for ANY origin -> destination >= 60 km (curated TP.HCM <-> Da Lat corridor stops
+    including QL20 rest areas, cafes, food & VinFast EV charging stations; graceful Overpass
+    midpoint fallback for other cities).
+    Returns `(milestone_items, arrival_minutes_at_end, used_place_ids)`.
+    """
+    o_lat, o_lng = origin_coords
+    d_lat, d_lng = dest_coords
+    direct_km = tstore.haversine_km(o_lat, o_lng, d_lat, d_lng)
+    road_km, total_drive_min = tstore.estimate_travel_minutes(o_lat, o_lng, d_lat, d_lng, transport_mode)
+    skip_ids = set(exclude_place_ids or set())
+
+    # Gather curated EN_ROUTE / EN_ROUTE_REST / EV charging stops along this corridor
+    curated_all = tstore.load_curated_places(dest_id, include_en_route=True)
+    corridor_pool: list[tuple[float, float, dict[str, Any]]] = []
+    for p in curated_all:
+        if p["place_id"] in skip_ids:
+            continue
+        is_en_route = str(p.get("area") or "").upper() == "EN_ROUTE" or p.get("legacy_category") == "EN_ROUTE_REST" or p.get("category") == "EN_ROUTE_REST"
+        if not is_en_route:
+            continue
+        t_val, perp_km = _project_on_corridor(float(p["lat"]), float(p["lng"]), o_lat, o_lng, d_lat, d_lng)
+        if 0.14 <= t_val <= 0.88 and perp_km <= 22.0:
+            corridor_pool.append((t_val, perp_km, p))
+
+    # Choose target progression bands along the corridor (3 stops on long outbound >= 200km, 2 on shorter/return)
+    if direction == "OUTBOUND" and direct_km >= 180.0:
+        targets = [0.27, 0.53, 0.74]
+    elif direct_km >= 100.0:
+        targets = [0.34, 0.68]
+    else:
+        targets = [0.50]
+
+    picked_stops: list[tuple[float, dict[str, Any], str]] = []
+    picked_ids: set[str] = set()
+
+    def _is_rest(p: dict[str, Any]) -> bool:
+        return p.get("legacy_category") == "EN_ROUTE_REST" or p.get("category") == "EN_ROUTE_REST" or p["place_id"].startswith(("EN-", "CTHAO-"))
+
+    def _is_ev(p: dict[str, Any]) -> bool:
+        tags = {str(x).lower() for x in (p.get("interests") or [])}
+        return "ev_charging" in tags or p["place_id"].startswith("UT-EV")
+
+    def _is_fuel(p: dict[str, Any]) -> bool:
+        tags = {str(x).lower() for x in (p.get("interests") or [])}
+        return "fuel" in tags or p["place_id"].startswith("UT-FUEL")
+
+    for idx, target_t in enumerate(targets):
+        want_ev_here = prefer_ev_charging and idx == (1 if len(targets) >= 2 else 0)
+        window = [
+            (t_val, perp_km, p)
+            for t_val, perp_km, p in corridor_pool
+            if p["place_id"] not in picked_ids and abs(t_val - target_t) <= 0.14
+        ]
+        if not window:
+            window = [
+                (t_val, perp_km, p)
+                for t_val, perp_km, p in corridor_pool
+                if p["place_id"] not in picked_ids and abs(t_val - target_t) <= 0.22
+            ]
+        if not window:
+            continue
+
+        def _score_corridor(entry: tuple[float, float, dict[str, Any]]) -> tuple[int, int, float]:
+            t_val, perp_km, p = entry
+            if want_ev_here:
+                role_fit = 2 if _is_ev(p) else (1 if _is_rest(p) else 0)
+            else:
+                role_fit = 2 if _is_rest(p) else (1 if p["category"] in ("CAFE", "FOOD") else (0 if not _is_fuel(p) else 0))
+            rating = float(p.get("rating") or 4.3)
+            # Favor iconic curated rest stops and closer alignment to target progress
+            iconic_bonus = 0.25 if p["place_id"] in ("EN-DAUGIAY", "EN-DINHQUAN", "EN-MADAGUI", "EN-DEOBL", "CTHAO-LANGA") else 0.0
+            return (role_fit, 1 if perp_km <= 8.0 else 0, rating + iconic_bonus - abs(t_val - target_t) * 2.5 - perp_km * 0.03)
+
+        window.sort(key=_score_corridor, reverse=True)
+        best_t, _, best_p = window[0]
+        picked_ids.add(best_p["place_id"])
+        role_tag = "EV" if _is_ev(best_p) else "REST"
+        picked_stops.append((best_t, best_p, role_tag))
+
+    # Live Overpass midpoint fallback for non-curated cities if online
+    if not picked_stops and direct_km >= 80.0:
+        mid_lat = (o_lat + d_lat) / 2.0
+        mid_lng = (o_lng + d_lng) / 2.0
+        live_rests = ext.fetch_overpass_pois(
+            mid_lat, mid_lng, kind="CAFE", destination_id=dest_id, radius_m=8000, limit=3
+        )
+        if live_rests:
+            picked_stops.append((0.5, live_rests[0], "REST"))
+            picked_ids.add(live_rests[0]["place_id"])
+
+    picked_stops.sort(key=lambda x: x[0])
+
+    milestones: list[dict[str, Any]] = []
+    start_title = (
+        f"Xuất phát từ {origin_name} → {dest_name}"
+        if direction == "OUTBOUND"
+        else f"Khởi hành từ {origin_name} về {dest_name}"
+    )
+    milestones.append(
+        _milestone_item(
+            item_type="TRANSPORT",
+            title=start_title,
+            address=origin_name,
+            lat=o_lat,
+            lng=o_lng,
+            start_m=depart_m,
+            duration_min=15,
+            notes=(
+                f"Chặng đường bộ ~{road_km:.0f} km (~{total_drive_min // 60}g{total_drive_min % 60:02d}p lái xe), "
+                f"gồm {len(picked_stops)} điểm dừng chân nghỉ ngơi dọc tuyến."
+                if picked_stops
+                else f"Chặng di chuyển đường bộ ~{road_km:.0f} km; nên dừng nghỉ mỗi 90–120 phút."
+            ),
+        )
+    )
+
+    cursor = depart_m + 15
+    prev_lat, prev_lng = o_lat, o_lng
+
+    for stop_idx, (_, place, role_tag) in enumerate(picked_stops, start=1):
+        leg_km, leg_min = tstore.estimate_travel_minutes(
+            prev_lat, prev_lng, float(place["lat"]), float(place["lng"]), transport_mode
+        )
+        cursor = round_up_5(cursor + max(20, leg_min))
+        dur_min = 35 if role_tag == "EV" else (30 if stop_idx == len(picked_stops) and direction == "OUTBOUND" else 25)
+        km_from_origin = round(tstore.haversine_km(o_lat, o_lng, float(place["lat"]), float(place["lng"])) * 1.28)
+        stop_label = (
+            f"Trạm sạc EV dọc tuyến · Chặng {stop_idx} (~{km_from_origin} km từ {origin_name}): sạc pin & nghỉ ngơi ~{dur_min} phút."
+            if role_tag == "EV"
+            else f"Điểm dừng chân dọc tuyến · Chặng {stop_idx} (~{km_from_origin} km từ {origin_name}): nghỉ ngơi, ăn nhẹ & nạp năng lượng ~{dur_min} phút."
+        )
+        item_type = "FOOD" if place["category"] == "FOOD" else ("CAFE" if place["category"] == "CAFE" else "ACTIVITY")
+        item = _place_to_item(
+            place,
+            start_m=cursor,
+            duration_min=dur_min,
+            item_type_override=item_type,
+            notes=stop_label,
+        )
+        # Ensure highway stops never get flagged outside opening hours on dawn/evening corridors
+        item["opening_hours"] = {"open": "00:00", "close": "23:59"}
+        milestones.append(item)
+        cursor += dur_min
+        prev_lat, prev_lng = float(place["lat"]), float(place["lng"])
+
+    _, final_leg_min = tstore.estimate_travel_minutes(prev_lat, prev_lng, d_lat, d_lng, transport_mode)
+    arrive_end_m = round_up_5(cursor + max(15, final_leg_min))
+
+    if direction == "RETURN":
+        milestones.append(
+            _milestone_item(
+                item_type="TRANSPORT",
+                title=f"Về đến {dest_name}",
+                address=dest_name,
+                lat=d_lat,
+                lng=d_lng,
+                start_m=min(to_min("23:00"), arrive_end_m),
+                duration_min=15,
+                notes=f"Hoàn tất hành trình đường bộ từ {origin_name} về {dest_name}.",
+            )
+        )
+
+    return milestones, arrive_end_m, picked_ids
+
+
 def generate_realistic_trip(
     *,
     user_id: str,
@@ -996,6 +1466,8 @@ def generate_realistic_trip(
     must_include_place_ids: list[str] | None = None,
     origin: dict[str, Any] | None = None,
     include_road_trip_leg: bool = False,
+    origin_departure_time: str = "06:00",
+    prefer_ev_charging: bool = False,
     title: str | None = None,
 ) -> dict[str, Any]:
     """Generate a complete, constraint-validated, realistic multi-day trip payload ready to persist."""
@@ -1054,22 +1526,23 @@ def generate_realistic_trip(
         )
     stay_coords = (float(stay["lat"]), float(stay["lng"])) if stay else (center_lat, center_lng)
 
-    # Gather destination candidate POIs (curated first, live Overpass fallback for non-curated cities)
+    # Gather ALL destination candidate POIs (no center-biased 200 cap; Overpass fallback for non-curated cities)
     all_candidates = [
         p for p in tstore.query_places(
-            user_id=user_id, destination_id=dest_id, limit=200
+            user_id=user_id, destination_id=dest_id, limit=600
         )
         if p["category"] in ("SIGHTSEEING", "FOOD", "CAFE", "EXPERIENCE")
     ]
     if len(all_candidates) < 6:
         for kind in ("SIGHTSEEING", "FOOD", "CAFE"):
             live_batch = ext.fetch_overpass_pois(
-                center_lat, center_lng, kind=kind, destination_id=dest_id, radius_m=7000, limit=10
+                center_lat, center_lng, kind=kind, destination_id=dest_id, radius_m=7000, limit=12
             )
             existing_ids = {x["place_id"] for x in all_candidates}
             all_candidates.extend([p for p in live_batch if p["place_id"] not in existing_ids])
 
     cand_by_id = {p["place_id"]: p for p in all_candidates}
+    pinned_ids = {pid for pid in (must_include_place_ids or []) if pid in cand_by_id}
     must_queue = [cand_by_id[pid] for pid in (must_include_place_ids or []) if pid in cand_by_id]
 
     # Budget left after stay & estimated transport
@@ -1080,71 +1553,89 @@ def generate_realistic_trip(
         else None
     )
 
-    # Determine distinct geographic zones for full days
-    available_zones = []
-    seen_z: set[str] = set()
+    def _zone_of(p: dict[str, Any]) -> str:
+        return _place_zone_key(p, center_lat, center_lng)
+
+    # Determine distinct geographic zones for full days (prefer richer corridors first)
+    zone_counts: dict[str, int] = {}
     for p in all_candidates:
-        z = _place_zone_key(p, center_lat, center_lng)
-        if z not in seen_z:
-            seen_z.add(z)
-            available_zones.append(z)
-    if not available_zones:
-        available_zones = ["CENTER"]
+        z = _zone_of(p)
+        zone_counts[z] = zone_counts.get(z, 0) + 1
+    available_zones = sorted(zone_counts.keys(), key=lambda z: zone_counts[z], reverse=True) or ["CENTER"]
 
     # Prefer Center first on Arrival/Departure, scenic outer zones on middle days
     center_zone = "DALAT_CENTER" if "DALAT_CENTER" in available_zones else ("CENTER" if "CENTER" in available_zones else available_zones[0])
-    explore_zones = [z for z in available_zones if z != center_zone] + [center_zone]
+    outer_zones = [z for z in available_zones if z != center_zone and zone_counts.get(z, 0) >= 2]
+    explore_zones = outer_zones + [center_zone]
 
-    rng = random.SystemRandom()
-    used_ids: set[str] = set()
     arrival_m = to_min(arrival_time)
     departure_m = to_min(departure_time)
 
-    # Handle optional self-drive road-trip day only when explicitly opted-in with distant origin
+    # Handle road-trip en-route rest stops whenever opted-in with a distant origin (>= 60 km)
     has_long_origin = bool(
         include_road_trip_leg
-        and transport_mode in ("MOTORBIKE", "CAR")
+        and transport_mode in ("MOTORBIKE", "CAR", "BUS")
         and origin
         and origin.get("lat") is not None
-        and tstore.haversine_km(float(origin["lat"]), float(origin["lng"]), center_lat, center_lng) >= 80.0
+        and origin.get("lng") is not None
+        and tstore.haversine_km(float(origin["lat"]), float(origin["lng"]), center_lat, center_lng) >= 60.0
     )
+    corridor_used_ids: set[str] = set()
+    origin_name = str((origin or {}).get("name") or "Điểm xuất phát").strip()
+    origin_dep_m = to_min(origin_departure_time or "06:00")
 
-    days_out: list[dict[str, Any]] = []
+    # Build day skeletons (windows, milestones, weather & default zone) shared by AI & deterministic paths
+    day_frames: list[dict[str, Any]] = []
     for d_idx in range(1, days_count + 1):
         day_date = (start_date + timedelta(days=d_idx - 1)).isoformat()
         day_weather = weather["daily"][d_idx - 1] if d_idx - 1 < len(weather.get("daily") or []) else weather
-        day_rain = int(day_weather.get("rain_prob_pct") or 30) >= 50
+        rain_prob_pct = int(day_weather.get("rain_prob_pct") or 30)
+        day_rain = rain_prob_pct >= 50
 
         if days_count == 1:
             day_kind = "SINGLE"
             zone_key = center_zone
-            day_start_m = min(arrival_m, to_min("09:00")) if arrival_time == "11:00" else arrival_m
-            day_end_m = max(departure_m, to_min("20:30")) if departure_time == "16:00" else departure_m
             milestones: list[dict[str, Any]] = []
-            day_title = f"Khám phá trọn ngày tại {destination['name']}"
+            if has_long_origin and origin:
+                corridor_ms, arrive_dest_m, c_ids = _build_corridor_leg_milestones(
+                    dest_id=dest_id,
+                    origin_name=origin_name,
+                    origin_coords=(float(origin["lat"]), float(origin["lng"])),
+                    dest_name=destination["name"],
+                    dest_coords=stay_coords,
+                    depart_m=origin_dep_m,
+                    transport_mode=transport_mode,
+                    direction="OUTBOUND",
+                    prefer_ev_charging=prefer_ev_charging,
+                )
+                milestones.extend(corridor_ms)
+                corridor_used_ids.update(c_ids)
+                day_start_m = min(to_min("16:30"), max(to_min("11:30"), arrive_dest_m))
+                day_end_m = max(departure_m, to_min("21:00"))
+                day_title = f"{origin_name} → {destination['name']} · Dừng chân dọc tuyến & Khám phá"
+            else:
+                day_start_m = min(arrival_m, to_min("09:00")) if arrival_time == "11:00" else arrival_m
+                day_end_m = max(departure_m, to_min("20:30")) if departure_time == "16:00" else departure_m
+                day_title = f"Khám phá trọn ngày tại {destination['name']}"
         elif d_idx == 1:
             day_kind = "ARRIVAL"
             zone_key = center_zone
             milestones = []
             if has_long_origin and origin:
-                _, drive_mins = tstore.estimate_travel_minutes(
-                    float(origin["lat"]), float(origin["lng"]), stay_coords[0], stay_coords[1], transport_mode
+                corridor_ms, arrive_dest_m, c_ids = _build_corridor_leg_milestones(
+                    dest_id=dest_id,
+                    origin_name=origin_name,
+                    origin_coords=(float(origin["lat"]), float(origin["lng"])),
+                    dest_name=destination["name"],
+                    dest_coords=stay_coords,
+                    depart_m=origin_dep_m,
+                    transport_mode=transport_mode,
+                    direction="OUTBOUND",
+                    prefer_ev_charging=prefer_ev_charging,
                 )
-                depart_orig_m = to_min("06:00")
-                arrive_dest_m = min(to_min("17:30"), depart_orig_m + drive_mins)
-                milestones.append(
-                    _milestone_item(
-                        item_type="TRANSPORT",
-                        title=f"Di chuyển từ {origin.get('name', 'Điểm xuất phát')} đến {destination['name']}",
-                        address=str(origin.get("name") or ""),
-                        lat=float(origin["lat"]),
-                        lng=float(origin["lng"]),
-                        start_m=depart_orig_m,
-                        duration_min=min(420, max(90, drive_mins)),
-                        notes="Chặng di chuyển đường dài tự lái; nên dừng nghỉ mỗi 90–120 phút.",
-                    )
-                )
-                effective_arr = arrive_dest_m
+                milestones.extend(corridor_ms)
+                corridor_used_ids.update(c_ids)
+                effective_arr = min(to_min("17:30"), max(to_min("11:30"), arrive_dest_m))
             else:
                 effective_arr = arrival_m
 
@@ -1166,7 +1657,11 @@ def generate_realistic_trip(
                 )
             day_start_m = effective_arr
             day_end_m = to_min("21:30")
-            day_title = f"Đến {destination['name']} · Nhận phòng & Khám phá trung tâm"
+            day_title = (
+                f"{origin_name} → {destination['name']} · Dừng chân dọc tuyến & Nhận phòng"
+                if has_long_origin
+                else f"Đến {destination['name']} · Nhận phòng & Khám phá trung tâm"
+            )
         elif d_idx == days_count:
             day_kind = "DEPARTURE"
             zone_key = center_zone
@@ -1188,21 +1683,26 @@ def generate_realistic_trip(
                     )
                 )
             if has_long_origin and origin:
-                milestones.append(
-                    _milestone_item(
-                        item_type="TRANSPORT",
-                        title=f"Khởi hành về {origin.get('name', 'Điểm xuất phát')}",
-                        address=str(origin.get("name") or ""),
-                        lat=float(origin["lat"]),
-                        lng=float(origin["lng"]),
-                        start_m=max(to_min("12:30"), departure_m),
-                        duration_min=60,
-                        notes="Khởi hành sớm để về đến nơi trước trời tối.",
-                    )
+                ret_depart_m = max(checkout_m + 45, min(to_min("14:30"), departure_m))
+                return_ms, _, _ = _build_corridor_leg_milestones(
+                    dest_id=dest_id,
+                    origin_name=destination["name"],
+                    origin_coords=stay_coords,
+                    dest_name=origin_name,
+                    dest_coords=(float(origin["lat"]), float(origin["lng"])),
+                    depart_m=ret_depart_m,
+                    transport_mode=transport_mode,
+                    direction="RETURN",
+                    prefer_ev_charging=prefer_ev_charging,
+                    exclude_place_ids=corridor_used_ids,
                 )
+                milestones.extend(return_ms)
+                day_end_m = max(to_min("11:15"), ret_depart_m - 15)
+                day_title = f"{destination['name']} → {origin_name} · Trả phòng & Dừng chân về"
+            else:
+                day_end_m = max(to_min("11:30"), departure_m - 15)
+                day_title = f"Buổi sáng thảnh thơi & Rời {destination['name']}"
             day_start_m = to_min("08:00")
-            day_end_m = max(to_min("11:30"), departure_m - 15)
-            day_title = f"Buổi sáng thảnh thơi & Rời {destination['name']}"
         else:
             day_kind = "FULL"
             zone_key = explore_zones[(d_idx - 2) % len(explore_zones)]
@@ -1211,50 +1711,139 @@ def generate_realistic_trip(
             day_end_m = to_min("21:30")
             day_title = f"{ZONE_LABELS_VI.get(zone_key, destination['name'])}"
 
-        picks = _pick_day_places(
-            day_kind=day_kind,
-            zone_key=zone_key,
-            pool=all_candidates,
-            used_ids=used_ids,
-            must_queue=must_queue,
-            interests=interest_set,
-            stay_coords=stay_coords,
-            center_coords=(center_lat, center_lng),
-            pace=pace,
-            rain_risk=day_rain,
-            remaining_activity_budget=remaining_act_budget,
-            remaining_days=max(1, days_count - d_idx + 1),
-            arrival_m=day_start_m,
-            departure_m=departure_m,
-            rng=rng,
-        )
-
-        # If arrival is very late (>= 19:00), keep only check-in + dinner
-        if day_kind == "ARRIVAL" and day_start_m >= to_min("19:00"):
-            picks = [p for p in picks if _is_evening_dinner(p)][:1]
-
-        items = _build_slot_schedule(
-            ordered_places=picks,
-            anchor_lat=stay_coords[0],
-            anchor_lng=stay_coords[1],
-            day_start_m=day_start_m,
-            day_end_m=day_end_m,
-            transport_mode=transport_mode,
-            pinned_milestones=milestones,
-        )
-
-        days_out.append({
+        day_frames.append({
             "day_number": d_idx,
             "date": day_date,
-            "title": day_title,
-            "zone_label": ZONE_LABELS_VI.get(zone_key, destination["name"]),
-            "notes": "",
-            "items": items,
+            "day_kind": day_kind,
+            "zone_key": zone_key,
+            "day_start_m": day_start_m,
+            "day_end_m": day_end_m,
+            "milestones": milestones,
+            "day_title": day_title,
+            "rain_prob_pct": rain_prob_pct,
+            "day_rain": day_rain,
         })
+
+    # === STAGE 1: Hybrid AI Curation (`gpt-6.2-sol` -> Gemini -> deterministic fallback) ===
+    rng = random.SystemRandom()
+    ai_engine = "heuristic"
+    ai_summary_text: str | None = None
+    days_out: list[dict[str, Any]] | None = None
+
+    if all_candidates:
+        shortlist = ai_planner.build_planner_shortlist(
+            candidates=all_candidates,
+            zone_fn=_zone_of,
+            stay_coords=stay_coords,
+            interests=interest_set,
+            travel_group=travel_group,
+            must_include_ids=pinned_ids,
+            days_count=days_count,
+        )
+        day_specs = [
+            {
+                "day_number": df["day_number"],
+                "date": df["date"],
+                "day_kind": df["day_kind"],
+                "suggested_zone": df["zone_key"],
+                "window_start": to_clock(df["day_start_m"]),
+                "window_end": to_clock(df["day_end_m"]),
+                "rain_prob_pct": df["rain_prob_pct"],
+            }
+            for df in day_frames
+        ]
+        ai_plan, ai_meta = ai_planner.curate_itinerary_with_ai(
+            destination_name=destination["name"],
+            day_specs=day_specs,
+            shortlist=shortlist,
+            zone_fn=_zone_of,
+            stay=stay,
+            stay_coords=stay_coords,
+            transport_mode=transport_mode,
+            travel_group=travel_group,
+            pace=pace,
+            interests=list(interest_set),
+            budget_vnd=budget_vnd,
+            remaining_activity_budget_vnd=remaining_act_budget,
+            must_include_ids=pinned_ids,
+            traveler_notes=str(profile.get("dietary_notes") or ""),
+        )
+        if ai_plan and isinstance(ai_plan.get("days"), list) and ai_plan["days"]:
+            materialized = _materialize_ai_trip_days(
+                ai_plan=ai_plan,
+                day_frames=day_frames,
+                cand_by_id=cand_by_id,
+                all_candidates=all_candidates,
+                pinned_ids=pinned_ids,
+                destination_name=destination["name"],
+                stay_coords=stay_coords,
+                center_coords=(center_lat, center_lng),
+                transport_mode=transport_mode,
+                travel_group=travel_group,
+                pace=pace,
+                interests=interest_set,
+                remaining_act_budget=remaining_act_budget,
+                departure_m=departure_m,
+                rng=rng,
+            )
+            if materialized is not None:
+                days_out = materialized
+                ai_engine = f"{ai_meta.get('provider', 'openai')}:{ai_meta.get('model', 'gpt-6.2-sol')}"
+                cand_sum = str(ai_plan.get("trip_summary") or "").strip()
+                if cand_sum:
+                    ai_summary_text = cand_sum
+
+    # === STAGE 2: Deterministic Upgraded Multi-Zone Fallback (if AI offline or unusable) ===
+    if days_out is None:
+        used_ids: set[str] = set()
+        days_out = []
+        for idx_pos, df in enumerate(day_frames):
+            picks = _pick_day_places(
+                day_kind=df["day_kind"],
+                zone_key=df["zone_key"],
+                pool=all_candidates,
+                used_ids=used_ids,
+                must_queue=must_queue,
+                interests=interest_set,
+                stay_coords=stay_coords,
+                center_coords=(center_lat, center_lng),
+                pace=pace,
+                rain_risk=df["day_rain"],
+                remaining_activity_budget=remaining_act_budget,
+                remaining_days=max(1, days_count - idx_pos),
+                arrival_m=df["day_start_m"],
+                departure_m=departure_m,
+                rng=rng,
+                travel_group=travel_group,
+            )
+
+            # If arrival is very late (>= 19:00), keep only check-in + dinner
+            if df["day_kind"] == "ARRIVAL" and df["day_start_m"] >= to_min("19:00"):
+                picks = [p for p in picks if _is_evening_dinner(p) or p["place_id"] in pinned_ids][:1]
+
+            items = _build_slot_schedule(
+                ordered_places=picks,
+                anchor_lat=stay_coords[0],
+                anchor_lng=stay_coords[1],
+                day_start_m=df["day_start_m"],
+                day_end_m=df["day_end_m"],
+                transport_mode=transport_mode,
+                pinned_milestones=df["milestones"],
+                pinned_ids=pinned_ids,
+            )
+
+            days_out.append({
+                "day_number": df["day_number"],
+                "date": df["date"],
+                "title": df["day_title"],
+                "zone_label": ZONE_LABELS_VI.get(df["zone_key"], destination["name"]),
+                "notes": "",
+                "items": items,
+            })
 
     trip_title = (title or "").strip() or f"{destination['name']} {days_count}N{nights}Đ"
     group_label = {"SOLO": "tự túc", "COUPLE": "cặp đôi", "FRIENDS": "nhóm bạn", "FAMILY": "gia đình"}.get(travel_group, "")
-    ai_summary = (
+    ai_summary = ai_summary_text or (
         f"Lịch trình {days_count} ngày {nights} đêm tại {destination['name']} ({group_label}), "
         f"đã gom cụm theo khu vực địa lý, kiểm tra giờ mở cửa thực tế và tính thời gian di chuyển theo tuyến đường."
     )
@@ -1306,6 +1895,7 @@ def generate_realistic_trip(
             "stay": stay,
             "status": "ACTIVE",
             "ai_summary": ai_summary,
+            "ai_engine": ai_engine,
         },
         "days": days_out,
         "bookings": bookings,
@@ -1652,6 +2242,164 @@ def optimize_day_route(
 # ==================== SMART SCHEDULE ADJUSTMENT (PREVIEW-BEFORE-APPLY) ====================
 
 
+def _materialize_ai_replan_options(
+    *,
+    ai_proposal: dict[str, Any],
+    items: list[dict[str, Any]],
+    cand_map: dict[str, dict[str, Any]],
+    stay: dict[str, Any] | None,
+    transport_mode: str,
+) -> list[dict[str, Any]]:
+    """Deterministically apply, validate, and reflow AI-proposed ADAPT options.
+
+    Hard invariants enforced unconditionally:
+    - VISITED stops and STAY/TRANSPORT milestones are 100% immutable.
+    - Every replacement/inserted place_id must exist in `cand_map` (zero hallucination).
+    - Every returned option passes through `reflow_day_items` so no time overlaps exist.
+    """
+    editable_ids = {
+        it["item_id"]
+        for it in items
+        if it.get("status") == "PLANNED" and it["item_type"] not in ("STAY", "TRANSPORT")
+    }
+    if not editable_ids:
+        return []
+
+    def _day_end(seq: list[dict[str, Any]]) -> str:
+        active = [x for x in seq if x.get("status") != "SKIPPED"]
+        return max((x["end_time"] for x in active), default="18:00")
+
+    validated_options: list[dict[str, Any]] = []
+    for idx, raw_opt in enumerate((ai_proposal.get("options") or [])[:3]):
+        if not isinstance(raw_opt, dict):
+            continue
+        actions = raw_opt.get("actions") or []
+        if not isinstance(actions, list) or not actions:
+            continue
+
+        cand_items = copy.deepcopy(items)
+        used_in_opt = {it.get("place_id") for it in cand_items if it.get("place_id")}
+        diff_items: list[dict[str, str]] = []
+        highlight_place: dict[str, Any] | None = None
+        applied_ops = 0
+
+        for act in actions:
+            if not isinstance(act, dict):
+                continue
+            op = str(act.get("op") or "").upper()
+            tid = str(act.get("target_item_id") or "").strip()
+            rep_id = str(act.get("replacement_place_id") or "").strip()
+            reason = str(act.get("reason_vi") or "").strip()
+
+            if op == "SHIFT_DELAY":
+                delay = max(15, min(180, int(act.get("delay_minutes") or 45)))
+                shifted_any = False
+                for it in cand_items:
+                    if it["item_id"] not in editable_ids:
+                        continue
+                    if tid and it["item_id"] != tid and shifted_any:
+                        pass
+                    ns = to_min(it["start_time"]) + delay
+                    dur = int(it.get("duration_minutes") or 60)
+                    ne = ns + dur
+                    oh = it.get("opening_hours") or {}
+                    if oh.get("close") and ne > open_close_minutes({"opening_hours": oh})[1]:
+                        it["status"] = "SKIPPED"
+                    else:
+                        it["start_time"] = to_clock(min(to_min("22:30"), ns))
+                        it["end_time"] = to_clock(min(to_min("23:30"), ne))
+                    shifted_any = True
+                if shifted_any:
+                    applied_ops += 1
+                    diff_items.append({"label": "Dời lịch", "detail": f"+{delay} phút cho các điểm chưa đi"})
+                continue
+
+            # All remaining ops must target a strictly editable PLANNED non-milestone item
+            if tid not in editable_ids:
+                continue
+            pos = next((i for i, x in enumerate(cand_items) if x["item_id"] == tid), None)
+            if pos is None:
+                continue
+            target = cand_items[pos]
+
+            if op == "SKIP":
+                cand_items.pop(pos)
+                applied_ops += 1
+                diff_items.append({"label": "Rút gọn", "detail": target["title"]})
+            elif op == "REPLACE":
+                rep = cand_map.get(rep_id)
+                if not rep or rep_id in used_in_opt:
+                    continue
+                t_start = to_min(target["start_time"])
+                dur = int(act.get("duration_min") or 0)
+                if dur < 30 or dur > 150:
+                    dur = int(target.get("duration_minutes") or 60)
+                if not is_open_for_window(rep, t_start, t_start + min(dur, 45)):
+                    om, cm = open_close_minutes(rep)
+                    if cm - max(t_start, om) < 35:
+                        continue
+                new_item = _place_to_item(rep, start_m=t_start, duration_min=dur, notes=reason)
+                cand_items[pos] = new_item
+                used_in_opt.add(rep_id)
+                applied_ops += 1
+                diff_items.append({"label": "Đổi điểm", "detail": f"{target['title']} → {rep['name']}"})
+                if highlight_place is None:
+                    highlight_place = {
+                        "place_id": rep["place_id"],
+                        "name": rep["name"],
+                        "lat": rep["lat"],
+                        "lng": rep["lng"],
+                    }
+            elif op == "INSERT_AFTER":
+                rep = cand_map.get(rep_id)
+                if not rep or rep_id in used_in_opt:
+                    continue
+                ins_start = to_min(target["end_time"]) + 10
+                dur = int(act.get("duration_min") or 0)
+                if dur < 25 or dur > 120:
+                    dur = int(rep.get("visit_duration_minutes") or 55)
+                if not is_open_for_window(rep, ins_start, ins_start + min(dur, 40)):
+                    continue
+                new_item = _place_to_item(rep, start_m=ins_start, duration_min=dur, notes=reason)
+                cand_items.insert(pos + 1, new_item)
+                used_in_opt.add(rep_id)
+                applied_ops += 1
+                diff_items.append({"label": "Thêm điểm", "detail": f"{rep['name']} sau {target['title']}"})
+                if highlight_place is None:
+                    highlight_place = {
+                        "place_id": rep["place_id"],
+                        "name": rep["name"],
+                        "lat": rep["lat"],
+                        "lng": rep["lng"],
+                    }
+
+        if applied_ops == 0:
+            continue
+
+        cand_items = reflow_day_items(cand_items, stay=stay, transport_mode=transport_mode)
+        # Double-check every original VISITED item stayed untouched
+        orig_visited = [x["item_id"] for x in items if x.get("status") == "VISITED"]
+        cand_visited = [x["item_id"] for x in cand_items if x.get("status") == "VISITED"]
+        if orig_visited != cand_visited:
+            continue
+
+        end_clock = _day_end(cand_items)
+        diff_items.append({"label": "Kết thúc dự kiến", "detail": end_clock})
+        validated_options.append({
+            "option_id": str(uuid4()),
+            "badge": str(raw_opt.get("badge") or ("ĐỀ XUẤT AI" if idx == 0 else "LỰA CHỌN KHÁC")).strip()[:36],
+            "title": str(raw_opt.get("title") or "Phương án điều chỉnh lịch trình").strip()[:120],
+            "summary": str(raw_opt.get("summary") or "").strip()[:260],
+            "tradeoff": str(raw_opt.get("tradeoff") or f"Dự kiến kết thúc lúc {end_clock}.").strip()[:220],
+            "estimated_end_time": end_clock,
+            "diff_items": diff_items[:4],
+            "highlight_place": highlight_place,
+            "proposed_items": cand_items,
+        })
+
+    return validated_options
+
+
 def propose_smart_replan(
     *,
     user_id: str,
@@ -1699,19 +2447,27 @@ def propose_smart_replan(
         else:
             anchor_lat, anchor_lng = float(trip["destination_lat"]), float(trip["destination_lng"])
 
-    eff_scenario = scenario.upper()
+    raw_scenario = scenario.upper()
+    eff_scenario = raw_scenario
     note_low = (user_note or "").lower()
+    is_essential_note = any(
+        k in note_low
+        for k in (
+            "bệnh viện", "y tế", "cấp cứu", "nhà thuốc", "atm", "rút tiền",
+            "xăng", "bãi xe", "trạm sạc", "sạc xe", "vinfast", "sửa xe", "vá vỏ", "trạm dừng", "dừng chân",
+        )
+    )
     if eff_scenario == "FREEFORM_AI" and note_low:
-        if any(k in note_low for k in ("mưa", "trú mưa", "trong nhà", "indoor")):
-            eff_scenario = "WEATHER_RAIN"
-        elif any(k in note_low for k in ("trễ", "muộn", "mệt", "nghỉ", "dời giờ")):
-            eff_scenario = "RUNNING_LATE"
-        elif any(k in note_low for k in ("nhẹ bớt", "bỏ bớt", "dày quá", "rút gọn")):
-            eff_scenario = "LIGHTEN_DAY"
-        elif any(k in note_low for k in ("bệnh viện", "y tế", "nhà thuốc", "atm", "xăng", "bãi xe")):
+        if is_essential_note:
             eff_scenario = "NEARBY_ESSENTIAL"
             if any(k in note_low for k in ("bệnh viện", "y tế", "cấp cứu")):
                 essential_kind = "HOSPITAL"
+            elif any(k in note_low for k in ("trạm sạc", "sạc xe", "vinfast")):
+                essential_kind = "EV_CHARGING"
+            elif any(k in note_low for k in ("sửa xe", "vá vỏ", "hư xe", "thủng lốp")):
+                essential_kind = "REPAIR"
+            elif any(k in note_low for k in ("trạm dừng", "dừng chân")):
+                essential_kind = "REST_STOP"
             elif "atm" in note_low or "rút tiền" in note_low:
                 essential_kind = "ATM"
             elif "xăng" in note_low:
@@ -1720,6 +2476,12 @@ def propose_smart_replan(
                 essential_kind = "PARKING"
             else:
                 essential_kind = "PHARMACY"
+        elif any(k in note_low for k in ("mưa", "trú mưa", "trong nhà", "indoor")):
+            eff_scenario = "WEATHER_RAIN"
+        elif any(k in note_low for k in ("trễ", "muộn", "mệt", "nghỉ", "dời giờ")):
+            eff_scenario = "RUNNING_LATE"
+        elif any(k in note_low for k in ("nhẹ bớt", "bỏ bớt", "dày quá", "rút gọn")):
+            eff_scenario = "LIGHTEN_DAY"
         else:
             eff_scenario = "SWAP_PLACE"
 
@@ -1730,6 +2492,53 @@ def propose_smart_replan(
     def _day_end(seq: list[dict[str, Any]]) -> str:
         active = [x for x in seq if x.get("status") != "SKIPPED"]
         return max((x["end_time"] for x in active), default="18:00")
+
+    # === AI-POWERED ADAPT (`gpt-6.2-sol` -> Gemini -> deterministic fallback) ===
+    # Keep NEARBY_ESSENTIAL (especially HOSPITAL/SOS) 100% deterministic for safety & speed.
+    if eff_scenario != "NEARBY_ESSENTIAL":
+        ai_cands = [
+            p for p in tstore.query_places(
+                user_id=user_id,
+                destination_id=dest_id,
+                lat=anchor_lat,
+                lng=anchor_lng,
+                radius_km=14.0,
+                sort="distance",
+                limit=120,
+            )
+            if p["category"] in ("SIGHTSEEING", "FOOD", "CAFE", "EXPERIENCE")
+            and p["place_id"] not in used_place_ids
+        ]
+        if eff_scenario == "WEATHER_RAIN":
+            ai_cands.sort(key=lambda p: (0 if p.get("environment") == "INDOOR" else 1, p.get("distance_km") or 99.0))
+
+        ai_proposal, ai_meta = ai_planner.propose_replan_with_ai(
+            destination_name=trip.get("destination_name") or dest_id,
+            travel_group=trip.get("travel_group") or "SOLO",
+            scenario=raw_scenario,
+            delay_minutes=delay_minutes,
+            target_item_id=target_item_id,
+            user_note=user_note,
+            day_items=items,
+            candidates=ai_cands,
+        )
+        if ai_proposal and isinstance(ai_proposal.get("options"), list):
+            ai_options = _materialize_ai_replan_options(
+                ai_proposal=ai_proposal,
+                items=items,
+                cand_map={p["place_id"]: p for p in ai_cands},
+                stay=stay,
+                transport_mode=mode,
+            )
+            if ai_options:
+                return {
+                    "scenario": eff_scenario,
+                    "day_number": day_number,
+                    "headline": str(ai_proposal.get("headline") or headline).strip() or headline,
+                    "advice": str(ai_proposal.get("advice") or advice).strip() or advice,
+                    "options": ai_options,
+                    "ai_engine": f"{ai_meta.get('provider', 'openai')}:{ai_meta.get('model', 'gpt-6.2-sol')}",
+                }
 
     if eff_scenario == "WEATHER_RAIN":
         headline = "Điều chỉnh khi trời mưa — Ưu tiên điểm trong nhà gần bạn"
@@ -1879,6 +2688,9 @@ def propose_smart_replan(
             "PHARMACY": "Nhà thuốc",
             "ATM": "ATM / Ngân hàng",
             "FUEL": "Trạm xăng",
+            "EV_CHARGING": "Trạm sạc xe điện",
+            "REPAIR": "Tiệm sửa xe / Vá vỏ",
+            "REST_STOP": "Trạm dừng chân",
             "PARKING": "Bãi đậu xe",
         }
         norm_kind = essential_kind.upper() if essential_kind.upper() in kind_labels else "PHARMACY"
@@ -1889,22 +2701,42 @@ def propose_smart_replan(
             else "Chèn điểm tiện ích ngay trước hoạt động tiếp theo mà không làm xáo trộn các điểm đã đi."
         )
 
-        # Combine curated utility places + live Overpass API
+        # Combine curated utility/corridor places + live Overpass API
         pool = []
-        if norm_kind in ("HOSPITAL", "FUEL"):
+        if norm_kind in ("HOSPITAL", "FUEL", "EV_CHARGING", "REPAIR", "REST_STOP"):
+            cat_filter = "EN_ROUTE_REST" if norm_kind == "REST_STOP" else "UTILITY"
+            search_radius = 25.0 if norm_kind in ("EV_CHARGING", "FUEL", "REPAIR", "REST_STOP") else 15.0
             for p in tstore.query_places(
-                user_id=user_id, destination_id=dest_id, category="UTILITY",
-                lat=anchor_lat, lng=anchor_lng, radius_km=15.0, sort="distance", limit=12
+                user_id=user_id,
+                destination_id=dest_id,
+                category=cat_filter,
+                lat=anchor_lat,
+                lng=anchor_lng,
+                radius_km=search_radius,
+                sort="distance",
+                include_en_route=True,
+                limit=30,
             ):
-                is_med = "medical" in (p.get("interests") or []) or p["place_id"].startswith("UT-MED")
-                if (norm_kind == "HOSPITAL" and is_med) or (norm_kind == "FUEL" and not is_med):
+                pid = p["place_id"]
+                tags = {str(x).lower() for x in (p.get("interests") or [])}
+                is_med = "medical" in tags or pid.startswith("UT-MED")
+                is_ev = "ev_charging" in tags or pid.startswith("UT-EV")
+                is_fix = "rescue" in tags or pid.startswith("UT-FIX")
+                is_fuel = "fuel" in tags or pid.startswith("UT-FUEL")
+                if (
+                    (norm_kind == "HOSPITAL" and is_med)
+                    or (norm_kind == "EV_CHARGING" and is_ev)
+                    or (norm_kind == "REPAIR" and is_fix)
+                    or (norm_kind == "FUEL" and is_fuel)
+                    or (norm_kind == "REST_STOP" and p["category"] == "EN_ROUTE_REST")
+                ):
                     pool.append(p)
-        if len(pool) < 3:
+        if len(pool) < 3 and norm_kind in ("HOSPITAL", "PHARMACY", "ATM", "FUEL", "PARKING"):
             live = ext.fetch_overpass_pois(anchor_lat, anchor_lng, kind=norm_kind, destination_id=dest_id, radius_m=5000, limit=5)
             existing_names = {x["name"].lower() for x in pool}
             pool.extend([p for p in live if p["name"].lower() not in existing_names])
         if not pool:
-            raise ValueError(f"Hiện chưa tìm thấy {kind_labels[norm_kind].lower()} trong bán kính 5 km. Hãy mở Google Maps để tìm trực tiếp.")
+            raise ValueError(f"Hiện chưa tìm thấy {kind_labels[norm_kind].lower()} trong khu vực gần bạn. Hãy mở Google Maps để tìm trực tiếp.")
 
         first_planned_pos = next(i for i, x in enumerate(items) if x.get("status") == "PLANNED")
         insert_start = to_min(items[first_planned_pos]["start_time"])

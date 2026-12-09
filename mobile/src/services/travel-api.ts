@@ -375,6 +375,16 @@ export async function searchDestinations(q: string): Promise<Destination[]> {
   return res.destinations;
 }
 
+export type EssentialKindV3 =
+  | 'HOSPITAL'
+  | 'PHARMACY'
+  | 'ATM'
+  | 'FUEL'
+  | 'EV_CHARGING'
+  | 'REPAIR'
+  | 'REST_STOP'
+  | 'PARKING';
+
 export async function explorePlacesV3(params: {
   destination_id?: string;
   category?: string;
@@ -384,6 +394,7 @@ export async function explorePlacesV3(params: {
   min_rating?: number;
   environment?: string;
   open_now?: boolean;
+  include_en_route?: boolean;
   sort?: 'recommended' | 'rating' | 'price_asc' | 'price_desc' | 'distance';
   lat?: number;
   lng?: number;
@@ -407,7 +418,7 @@ export async function fetchPlaceDetailV3(placeId: string): Promise<{ place: Plac
 export async function fetchNearbyEssentialsV3(
   lat: number,
   lng: number,
-  kind: 'HOSPITAL' | 'PHARMACY' | 'ATM' | 'FUEL' | 'PARKING',
+  kind: EssentialKindV3,
   destinationId = 'dalat'
 ): Promise<{ kind: string; places: PlaceV3[] }> {
   return request(
@@ -503,6 +514,7 @@ export async function estimateTripBudgetV3(input: {
   stay_place_id?: string | null;
   custom_stay?: { name: string; address: string; lat?: number; lng?: number; price_per_night_vnd: number } | null;
   must_include_place_ids?: string[];
+  origin?: { name: string; lat: number; lng: number } | null;
 }): Promise<TripBudgetEstimateV3> {
   const res = await request('/api/v3/trips/estimate-budget', { method: 'POST', body: JSON.stringify(input) });
   return res.estimate;
@@ -529,8 +541,10 @@ export async function generateTripV3(input: {
   must_include_place_ids?: string[];
   origin?: { name: string; lat: number; lng: number } | null;
   include_road_trip_leg?: boolean;
+  origin_departure_time?: string;
+  prefer_ev_charging?: boolean;
 }): Promise<TripDetailV3> {
-  const res = await request('/api/v3/trips/generate', { method: 'POST', body: JSON.stringify(input) }, true, 30000);
+  const res = await request('/api/v3/trips/generate', { method: 'POST', body: JSON.stringify(input) }, true, 45000);
   return res.trip;
 }
 
@@ -669,7 +683,7 @@ export async function proposeReplanV3(
     scenario: ReplanScenarioV3;
     delay_minutes?: number;
     target_item_id?: string | null;
-    essential_kind?: 'HOSPITAL' | 'PHARMACY' | 'ATM' | 'FUEL' | 'PARKING';
+    essential_kind?: EssentialKindV3;
     user_lat?: number | null;
     user_lng?: number | null;
     user_note?: string;
