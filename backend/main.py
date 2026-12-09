@@ -87,6 +87,14 @@ def create_app(plan_provider=mock_plan, option_validator=None, *, catalog_provid
 
     @app.get("/health")
     def health(response: Response):
+        release = os.environ.get("STA_RELEASE_SHA")
+        if release:
+            response.headers["X-STA-Release"] = release
+            response.headers["Cache-Control"] = "no-store"
+        return {"status": "ok"}
+
+    @app.get("/health/ai")
+    def health_ai(response: Response):
         import llm_client
 
         release = os.environ.get("STA_RELEASE_SHA")
