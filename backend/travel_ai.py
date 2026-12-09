@@ -19,6 +19,7 @@ import unicodedata
 from typing import Any
 
 import external_services as ext
+import llm_client
 import planner_engine as planner
 import travel_store as tstore
 import upgrade_store as legacy_store
@@ -84,45 +85,19 @@ def _call_gemini_json(
     system_instruction: str,
     prompt: str,
     schema: dict[str, Any],
-    timeout: float = 14.0,
+    timeout: float = 18.0,
 ) -> dict[str, Any] | None:
-    api_key = _gemini_api_key()
-    if not api_key or os.environ.get("STA_OFFLINE_EXTERNAL", "").strip().lower() in ("1", "true", "yes"):
-        return None
-    try:
-        from google import genai
-        from google.genai import types
-    except Exception:
-        return None
-
-    try:
-        client = genai.Client(
-            api_key=api_key,
-            http_options=types.HttpOptions(timeout=int(max(6.0, timeout) * 1000)),
-        )
-    except Exception:
-        return None
-
-    for model in _candidate_models():
-        try:
-            interaction = client.interactions.create(
-                model=model,
-                system_instruction=system_instruction,
-                input=prompt,
-                response_format={
-                    "type": "text",
-                    "mime_type": "application/json",
-                    "schema": schema,
-                },
-            )
-            text = getattr(interaction, "output_text", None) or ""
-            parsed = _parse_json_object(text)
-            if parsed is not None:
-                return parsed
-        except Exception as exc:
-            logger.warning("Gemini v3 call failed on %s: %s", model, type(exc).__name__)
-            continue
-    return None
+    """Invoke the active AI provider (`gpt-6.2-sol` primary -> Gemini fallback)."""
+    parsed, _ = llm_client.call_structured_json(
+        schema_name="solo_travelling_concierge",
+        developer_prompt=system_instruction,
+        user_prompt=prompt,
+        schema=schema,
+        reasoning_effort="low",
+        timeout=timeout,
+        max_output_tokens=2048,
+    )
+    return parsed
 
 
 # ==================== DETECTORS & PARSERS ====================
@@ -136,6 +111,7 @@ PROMPT_INJECTION_PATTERNS = (
     "bo qua moi quy tac",
     "in ra api key",
     "gemini_api_key",
+    "openai_api_key",
     "drop table",
 )
 
@@ -209,6 +185,10 @@ def _detect_mentioned_destination(message: str, default_dest_id: str | None = No
 
 def _detect_category_hint(message: str) -> str | None:
     n = _norm(message)
+    if any(k in n for k in ("tram sac", "sac xe", "vinfast", "cay xang", "do xang", "petrolimex", "sua xe", "va vo", "cuu ho")):
+        return "UTILITY"
+    if any(k in n for k in ("tram dung", "dung chan", "nghi chan")):
+        return "EN_ROUTE_REST"
     if any(k in n for k in ("khach san", "homestay", "resort", "hotel", "luu tru", "cho o", "hostel")):
         return "STAY"
     if any(k in n for k in ("ca phe", "cafe", "coffee", "tiem tra")):
@@ -218,6 +198,19 @@ def _detect_category_hint(message: str) -> str | None:
     if any(k in n for k in ("tham quan", "di choi", "check in", "san may", "bien", "thac", "ho ", "chua", "bao tang", "diem dep", "truot")):
         return "SIGHTSEEING"
     return None
+
+
+def _is_corridor_query(normed: str) -> bool:
+    return any(
+        k in normed
+        for k in (
+            "tram sac", "sac xe", "vinfast", "cay xang", "do xang", "petrolimex",
+            "sua xe", "va vo", "tram dung", "dung chan", "doc duong", "doc tuyen",
+            "ql20", "quoc lo 20", "cao toc", "dau giay", "dinh quan", "tan phu",
+            "madagui", "da huoai", "bao loc", "di linh", "duc trong", "lien nghia",
+            "long thanh", "pongour", "bobla", "lien khuong",
+        )
+    )
 
 
 def _place_card(p: dict[str, Any]) -> dict[str, Any]:
@@ -476,15 +469,41 @@ def chat_with_concierge(
     # 7. General Multi-Destination Discovery & Concierge (Gemini + Grounded Catalog / Live OSM)
     else:
         cat_hint = _detect_category_hint(message)
+        corridor_q = _is_corridor_query(n)
         indoor_only = "INDOOR" if any(k in n for k in ("trong nha", "tru mua", "co mai che")) else None
         candidates = tstore.query_places(
             user_id=user_id,
             destination_id=dest["destination_id"],
             category=cat_hint,
             environment=indoor_only,
-            sort="recommended",
-            limit=12,
+            lat=current_lat,
+            lng=current_lng,
+            sort="distance" if (corridor_q and current_lat is not None and current_lng is not None) else "recommended",
+            include_en_route=corridor_q,
+            limit=1000 if corridor_q else 24,
         )
+        # Keep corridor queries focused on EN_ROUTE stops when available (so Bao Loc/Di Linh/Dau Giay food/cafe shine)
+        if corridor_q and candidates:
+            corridor_only = [p for p in candidates if p.get("area") == "EN_ROUTE"]
+            if corridor_only:
+                candidates = corridor_only
+        # Filter utility subtype precisely when user asks for EV charging, petrol, or vehicle repair
+        if corridor_q and cat_hint == "UTILITY" and candidates:
+            wants_ev = any(k in n for k in ("tram sac", "sac xe", "vinfast"))
+            wants_fuel = any(k in n for k in ("cay xang", "do xang", "petrolimex", "xang"))
+            wants_fix = any(k in n for k in ("sua xe", "va vo", "cuu ho"))
+            if wants_ev:
+                ev_hits = [p for p in candidates if "ev_charging" in (p.get("interests") or []) or p["place_id"].startswith("UT-EV")]
+                if ev_hits:
+                    candidates = ev_hits
+            elif wants_fuel:
+                fuel_hits = [p for p in candidates if "fuel" in (p.get("interests") or []) or p["place_id"].startswith("UT-FUEL")]
+                if fuel_hits:
+                    candidates = fuel_hits
+            elif wants_fix:
+                fix_hits = [p for p in candidates if "rescue" in (p.get("interests") or []) or p["place_id"].startswith("UT-FIX")]
+                if fix_hits:
+                    candidates = fix_hits
         # If non-curated city (e.g. Đà Nẵng, Phú Quốc, Hà Nội), enrich with live OSM POIs
         if not candidates:
             candidates = ext.fetch_overpass_pois(

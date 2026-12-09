@@ -4,14 +4,18 @@ import { Platform } from 'react-native';
 import {
   deleteSearchHistoryEntry,
   sanitizeHistoryList,
+  serializeHistoryWithinLimit,
   upsertSearchHistory,
   type SearchHistoryItem,
 } from './search-history-core';
 
 export {
   MAX_SEARCH_HISTORY,
+  MAX_SECURE_STORE_BYTES,
   deleteSearchHistoryEntry,
+  filterHistoryByDestination,
   sanitizeHistoryList,
+  serializeHistoryWithinLimit,
   upsertSearchHistory,
   type SearchHistoryItem,
   type SearchHistoryKind,
@@ -61,7 +65,7 @@ export async function recordSearchHistory(
   const current = await loadSearchHistory();
   const next = upsertSearchHistory(current, entry);
   memoryFallback = next;
-  await writeRaw(JSON.stringify(next));
+  await writeRaw(serializeHistoryWithinLimit(next));
   return next;
 }
 
@@ -69,7 +73,7 @@ export async function removeSearchHistoryItem(id: string): Promise<SearchHistory
   const current = await loadSearchHistory();
   const next = deleteSearchHistoryEntry(current, id);
   memoryFallback = next;
-  await writeRaw(JSON.stringify(next));
+  await writeRaw(serializeHistoryWithinLimit(next));
   return next;
 }
 

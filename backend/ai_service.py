@@ -290,6 +290,11 @@ VEHICLE_RESCUE_KEYWORDS = (
     "do xang",
     "cay xang",
     "cuu ho xe",
+    "tram sac",
+    "sac xe dien",
+    "sac pin",
+    "het pin",
+    "vinfast",
 )
 
 OUT_OF_SCOPE_DESTINATIONS = (
@@ -404,6 +409,9 @@ SYNONYM_GROUPS: dict[str, tuple[str, ...]] = {
     "an uong": ("food", "quan an", "dac san", "lau", "nuong", "banh can", "com nieu", "kem bo"),
     "thac": ("datanla", "pongour", "thac voi", "waterfall"),
     "cam trai": ("doi da phu", "thien phuc duc", "doi co hong", "lang cu lan", "tuyen lam"),
+    "tram sac": ("ev_charging", "vinfast", "sac xe dien", "corridor_stop"),
+    "sac xe dien": ("ev_charging", "vinfast", "tram sac", "corridor_stop"),
+    "tram dung": ("corridor_stop", "dung chan", "ql20", "bao loc", "di linh"),
 }
 
 
@@ -452,7 +460,7 @@ def retrieve_knowledge_and_places(
     limit_places: int = 4,
     limit_kb: int = 3,
 ) -> dict[str, Any]:
-    """Hybrid accent-insensitive retrieval over structured KB docs + 108 verified places + custom places."""
+    """Hybrid accent-insensitive retrieval over structured KB docs + verified catalog + custom places."""
     normed = _norm(message)
     terms = _expand_query_terms(message)
 
@@ -498,13 +506,22 @@ def retrieve_knowledge_and_places(
     want_grass = any(k in normed for k in ("truot co", "truot phao", "doi co", "mongo land", "puppy farm", "lang cu lan"))
     want_cheap = any(k in normed for k in ("re", "tiet kiem", "binh dan", "duoi 500", "duoi 400", "sinh vien"))
 
+    want_corridor = any(
+        k in normed
+        for k in (
+            "bao loc", "di linh", "duc trong", "lien nghia", "madagui", "da huoai",
+            "dinh quan", "tan phu", "dau giay", "long thanh", "ql20", "quoc lo 20",
+            "doc duong", "doc tuyen", "tram dung", "nghi chan", "pongour", "bobla", "lien khuong",
+        )
+    )
+
     if want_medical or want_vehicle:
         want_cat = "UTILITY"
     elif any(k in normed for k in ("homestay", "khach san", "hotel", "cho o", "luu tru", "hostel", "phong nghi")):
         want_cat = "STAY"
     elif any(k in normed for k in ("ca phe", "cafe", "coffee", "tiem tra")) and not want_grass:
         want_cat = "COFFEE"
-    elif any(k in normed for k in ("an gi", "quan an", "an uong", "lau", "banh can", "nuong", "com nieu", "bun bo", "kem bo", "banh mi", "oc nhoi", "an sang", "an trua", "an toi")):
+    elif any(k in normed for k in ("an gi", "quan an", "an uong", "lau", "banh can", "nuong", "com nieu", "com tam", "bun bo", "pho ", "hu tieu", "chay", "kem bo", "banh mi", "oc nhoi", "an sang", "an trua", "an toi")):
         want_cat = "FOOD"
     elif want_grass or any(k in normed for k in ("tham quan", "san may", "thac", "ho ", "chua", "nha tho", "bao tang", "doi ", "vuon hoa", "check in", "di choi")):
         want_cat = "SIGHTSEEING"
@@ -521,8 +538,9 @@ def retrieve_knowledge_and_places(
         area = pl.get("area", "")
         interests = [_norm(x) for x in pl.get("interests", [])]
         is_med_place = "medical" in interests or pid.startswith("UT-MED")
-        is_fix_place = pid.startswith("UT-FIX") or "sua xe" in _norm(pl.get("name", ""))
-        is_fuel_place = pid.startswith("UT-FUEL") or "xang" in _norm(pl.get("name", ""))
+        is_ev_place = "ev_charging" in interests or pid.startswith("UT-EV")
+        is_fix_place = "rescue" in interests or pid.startswith("UT-FIX") or "sua xe" in _norm(pl.get("name", ""))
+        is_fuel_place = "fuel" in interests or pid.startswith("UT-FUEL") or "xang" in _norm(pl.get("name", ""))
 
         # Strict safety separation: never mix medical/utility into sightseeing/cafe queries or vice versa
         if want_medical:
@@ -537,6 +555,8 @@ def retrieve_knowledge_and_places(
             if cat == "UTILITY" and want_cat != "UTILITY":
                 continue
             if area == "HCMC" and "buu dien" not in normed and "sai gon" not in normed:
+                continue
+            if area == "EN_ROUTE" and not want_corridor and want_cat != "EN_ROUTE_REST":
                 continue
 
         if want_cat and cat != want_cat:
@@ -566,12 +586,18 @@ def retrieve_knowledge_and_places(
 
         # Vehicle sub-intent boost
         if want_vehicle:
+            wants_ev = any(k in normed for k in ("tram sac", "sac xe", "sac pin", "het pin", "vinfast", "xe dien"))
             wants_fuel = any(k in normed for k in ("xang", "do xang", "het xang", "cay xang", "petrolimex"))
             wants_fix = any(k in normed for k in ("sua xe", "va vo", "thung lop", "hu xe", "su co", "chet may", "phanh", "thang", "curoa", "xich"))
-            if wants_fix and is_fix_place:
+            if wants_ev and is_ev_place:
+                score += 12.0
+            elif wants_fix and is_fix_place:
                 score += 10.0
             elif wants_fuel and is_fuel_place:
                 score += 10.0
+            elif wants_ev or wants_fix or wants_fuel:
+                # Avoid diluting specific EV / fuel / repair requests with unrelated utility stops
+                continue
             else:
                 score += 4.0
 

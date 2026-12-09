@@ -118,7 +118,11 @@ export function PreferredLocationPickerModal({
         setCustomExpanded(true);
         setCustomName(initialStay.name);
         setCustomAddress(initialStay.address);
-        setCustomPrice(String(initialStay.price_per_night_vnd || 650000));
+        setCustomPrice(
+          Number.isFinite(initialStay.price_per_night_vnd)
+            ? String(Math.max(0, initialStay.price_per_night_vnd))
+            : '650000'
+        );
       } else {
         setCustomExpanded(false);
         setCustomName('');
@@ -244,9 +248,15 @@ export function PreferredLocationPickerModal({
     });
   }
 
+  function parseStayPriceInput(raw: string): number {
+    const digits = raw.replace(/[^\d]/g, '');
+    if (!digits) return 650_000;
+    return Math.max(0, Number(digits));
+  }
+
   function applyCustomStay() {
     if (!customName.trim()) return;
-    const parsedPrice = Math.max(150_000, Number(customPrice.replace(/[^\d]/g, '')) || 650_000);
+    const parsedPrice = parseStayPriceInput(customPrice);
     setStaySelection({
       mode: 'CUSTOM',
       name: customName.trim(),
@@ -259,7 +269,7 @@ export function PreferredLocationPickerModal({
   function handleConfirm() {
     let finalStay = staySelection;
     if (customExpanded && customName.trim()) {
-      const parsedPrice = Math.max(150_000, Number(customPrice.replace(/[^\d]/g, '')) || 650_000);
+      const parsedPrice = parseStayPriceInput(customPrice);
       finalStay = {
         mode: 'CUSTOM',
         name: customName.trim(),
@@ -503,7 +513,7 @@ export function PreferredLocationPickerModal({
                       </Text>
                       <Text style={[styles.rowSub, { color: theme.muted }]} numberOfLines={1}>
                         {staySelection.mode === 'CUSTOM'
-                          ? `${staySelection.address} · ${formatCompactVnd(staySelection.price_per_night_vnd)}/đêm`
+                          ? `${staySelection.address} · ${formatCompactVnd(staySelection.price_per_night_vnd, '0 VND')}/đêm`
                           : 'Dùng khi bạn đã đặt phòng hoặc muốn nhập một địa điểm riêng'}
                       </Text>
                     </View>

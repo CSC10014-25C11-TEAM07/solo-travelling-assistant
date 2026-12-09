@@ -680,6 +680,17 @@ _STOP_PREFIX_RE = re.compile(
 )
 
 
+def _is_specific_street_address(address: str) -> bool:
+    low = (address or "").strip().lower()
+    if len(low) < 10:
+        return False
+    if "openstreetmap" in low or low.startswith("trung tâm ") or low.startswith("khu vực "):
+        return False
+    return ("," in low) or any(ch.isdigit() for ch in low) or any(
+        tok in low for tok in ("đường", "phường", "quận", "huyện", "xã", "thôn", "khu phố", "ql", "đèo")
+    )
+
+
 def _format_gmaps_stop(stop: tuple[float, float] | dict[str, Any]) -> str:
     if isinstance(stop, dict):
         lat = float(stop["lat"])
@@ -688,7 +699,12 @@ def _format_gmaps_stop(stop: tuple[float, float] | dict[str, Any]) -> str:
         address = str(stop.get("address") or "").strip()
         raw_name = str(stop.get("canonical_name") or stop.get("name") or stop.get("title") or "").strip()
         clean_name = _STOP_PREFIX_RE.sub("", raw_name).strip()
-        if not use_coords and clean_name and address and not clean_name.lower().startswith("vị trí gps"):
+        if (
+            not use_coords
+            and clean_name
+            and _is_specific_street_address(address)
+            and not clean_name.lower().startswith("vị trí gps")
+        ):
             return quote_plus(f"{clean_name}, {address}")
         return f"{lat:.5f},{lng:.5f}"
     return f"{float(stop[0]):.5f},{float(stop[1]):.5f}"

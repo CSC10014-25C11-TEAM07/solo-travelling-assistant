@@ -93,6 +93,8 @@ class GenerateTripInput(BaseModel):
     must_include_place_ids: list[str] = Field(default_factory=list, max_length=15)
     origin: OriginPayload | None = None
     include_road_trip_leg: bool = False
+    origin_departure_time: str = Field(default="06:00", pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
+    prefer_ev_charging: bool = False
     set_active: bool = True
 
     @field_validator("start_date", "end_date", mode="before")
@@ -219,7 +221,7 @@ class ReplanProposeInput(BaseModel):
     scenario: Literal["WEATHER_RAIN", "RUNNING_LATE", "LIGHTEN_DAY", "SWAP_PLACE", "NEARBY_ESSENTIAL", "FREEFORM_AI"]
     delay_minutes: int = Field(default=60, ge=15, le=180)
     target_item_id: str | None = None
-    essential_kind: Literal["HOSPITAL", "PHARMACY", "ATM", "FUEL", "PARKING"] = "PHARMACY"
+    essential_kind: Literal["HOSPITAL", "PHARMACY", "ATM", "FUEL", "EV_CHARGING", "REPAIR", "REST_STOP", "PARKING"] = "PHARMACY"
     user_lat: float | None = Field(default=None, ge=-90, le=90)
     user_lng: float | None = Field(default=None, ge=-180, le=180)
     user_note: str = Field(default="", max_length=400)
@@ -424,6 +426,7 @@ def explore_places(
     lng: float | None = Query(default=None),
     radius_km: float | None = Query(default=None, gt=0),
     include_live_osm: bool = Query(default=True),
+    include_en_route: bool = Query(default=False),
     limit: int = Query(default=500, ge=1, le=1000),
     user_id: Annotated[str, Depends(current_user)] = "",
 ):
@@ -443,7 +446,7 @@ def explore_places(
         lng=lng,
         radius_km=radius_km,
         sort=sort,
-        include_en_route=False,
+        include_en_route=include_en_route,
         limit=10000,
     )
     total_matched = len(all_matched)
@@ -535,22 +538,44 @@ def get_place_detail_v3(
 
 @router.get("/explore/nearby-essentials")
 def nearby_essentials(
+    request: Request,
     lat: float = Query(ge=-90, le=90),
     lng: float = Query(ge=-180, le=180),
-    kind: Literal["HOSPITAL", "PHARMACY", "ATM", "FUEL", "PARKING"] = "PHARMACY",
+    kind: Literal["HOSPITAL", "PHARMACY", "ATM", "FUEL", "EV_CHARGING", "REPAIR", "REST_STOP", "PARKING"] = "PHARMACY",
     destination_id: str = Query(default="dalat"),
     user_id: Annotated[str, Depends(current_user)] = "",
 ):
+    origin = _request_origin(request)
     results: list[dict[str, Any]] = []
-    if kind in ("HOSPITAL", "FUEL"):
+    if kind in ("HOSPITAL", "FUEL", "EV_CHARGING", "REPAIR", "REST_STOP"):
+        cat_filter = "EN_ROUTE_REST" if kind == "REST_STOP" else "UTILITY"
+        search_radius = 25.0 if kind in ("EV_CHARGING", "FUEL", "REPAIR", "REST_STOP") else 15.0
         for p in tstore.query_places(
-            user_id=user_id, destination_id=destination_id, category="UTILITY",
-            lat=lat, lng=lng, radius_km=12.0, sort="distance", limit=10
+            user_id=user_id,
+            destination_id=destination_id,
+            category=cat_filter,
+            lat=lat,
+            lng=lng,
+            radius_km=search_radius,
+            sort="distance",
+            include_en_route=True,
+            limit=40,
         ):
-            is_med = "medical" in (p.get("interests") or []) or p["place_id"].startswith("UT-MED")
-            if (kind == "HOSPITAL" and is_med) or (kind == "FUEL" and not is_med):
-                results.append(p)
-    if len(results) < 5:
+            pid = p["place_id"]
+            tags = {str(x).lower() for x in (p.get("interests") or [])}
+            is_med = "medical" in tags or pid.startswith("UT-MED")
+            is_ev = "ev_charging" in tags or pid.startswith("UT-EV")
+            is_fix = "rescue" in tags or pid.startswith("UT-FIX")
+            is_fuel = "fuel" in tags or pid.startswith("UT-FUEL")
+            if (
+                (kind == "HOSPITAL" and is_med)
+                or (kind == "EV_CHARGING" and is_ev)
+                or (kind == "REPAIR" and is_fix)
+                or (kind == "FUEL" and is_fuel)
+                or (kind == "REST_STOP" and p["category"] == "EN_ROUTE_REST")
+            ):
+                results.append(_resolve_place_photos(p, origin))
+    if len(results) < 5 and kind in ("HOSPITAL", "PHARMACY", "ATM", "FUEL", "PARKING"):
         live = ext.fetch_overpass_pois(lat, lng, kind=kind, destination_id=destination_id, radius_m=5000, limit=8)
         seen = {x["name"].lower() for x in results}
         results.extend([p for p in live if p["name"].lower() not in seen])
@@ -695,6 +720,8 @@ def generate_trip_v3(
         must_include_place_ids=payload.must_include_place_ids,
         origin=payload.origin.model_dump() if payload.origin else None,
         include_road_trip_leg=payload.include_road_trip_leg,
+        origin_departure_time=payload.origin_departure_time,
+        prefer_ev_charging=payload.prefer_ev_charging,
         title=payload.title,
     )
     saved = tstore.create_trip(
@@ -706,6 +733,7 @@ def generate_trip_v3(
         set_active=payload.set_active,
     )
     enriched = planner.enrich_trip(saved, include_weather=True)
+    enriched["ai_engine"] = generated["trip_meta"].get("ai_engine", "heuristic")
     return {"trip": _resolve_trip_photos(enriched, origin_url)}
 
 

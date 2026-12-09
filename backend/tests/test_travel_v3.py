@@ -455,6 +455,176 @@ class TravelV3CommercialTests(unittest.TestCase):
         }
         self.assertIn(pinned_id, all_place_ids)
 
+        # 7. Auto-selected stay parity: preview recommended_stay MUST match generated stay 1-to-1
+        auto_est_res = self.client.post(
+            "/api/v3/trips/estimate-budget",
+            headers=self.headers,
+            json={
+                "destination_id": "dalat",
+                "start_date": "2026-12-10",
+                "end_date": "2026-12-12",
+                "transport_mode": "FLIGHT",
+                "travel_group": "FAMILY",
+                "pace": "BALANCED",
+                "interests": ["nature", "cafe", "food"],
+            },
+        )
+        self.assertEqual(auto_est_res.status_code, 200)
+        auto_est = auto_est_res.json()["estimate"]
+        auto_gen_res = self.client.post(
+            "/api/v3/trips/generate",
+            headers=self.headers,
+            json={
+                "destination_id": "dalat",
+                "start_date": "2026-12-10",
+                "end_date": "2026-12-12",
+                "transport_mode": "FLIGHT",
+                "travel_group": "FAMILY",
+                "pace": "BALANCED",
+                "interests": ["nature", "cafe", "food"],
+                "ai_suggested_budget": True,
+            },
+        )
+        self.assertEqual(auto_gen_res.status_code, 201)
+        auto_trip = auto_gen_res.json()["trip"]
+        self.assertEqual(auto_trip["stay"]["name"], auto_est["recommended_stay"]["name"])
+        self.assertEqual(
+            auto_trip["stay"]["price_per_night_vnd"],
+            auto_est["recommended_stay"]["price_per_night_vnd"],
+        )
+
+        # 8. Zero-cost custom stay (e.g. staying with family) stays 0 VND (never overwritten to 550k)
+        free_stay_est = self.client.post(
+            "/api/v3/trips/estimate-budget",
+            headers=self.headers,
+            json={
+                "destination_id": "dalat",
+                "start_date": "2026-12-18",
+                "end_date": "2026-12-20",
+                "transport_mode": "BUS",
+                "travel_group": "SOLO",
+                "pace": "BALANCED",
+                "custom_stay": {"name": "Nhà người thân", "price_per_night_vnd": 0},
+            },
+        )
+        self.assertEqual(free_stay_est.status_code, 200)
+        self.assertEqual(free_stay_est.json()["estimate"]["breakdown"]["stay_vnd"], 0)
+        self.assertEqual(free_stay_est.json()["estimate"]["recommended_stay"]["price_per_night_vnd"], 0)
+
+        # 9. Sightseeing pins must NOT reduce food_vnd meal count when paired with a pricey restaurant
+        foods = self.client.get(
+            "/api/v3/explore/places?destination_id=dalat&category=FOOD&sort=price_desc&limit=3",
+            headers=self.headers,
+        ).json()["places"]
+        if foods and len(sights) >= 3:
+            food_only_est = self.client.post(
+                "/api/v3/trips/estimate-budget",
+                headers=self.headers,
+                json={
+                    "destination_id": "dalat",
+                    "start_date": "2026-12-18",
+                    "end_date": "2026-12-19",
+                    "transport_mode": "LOCAL_ONLY",
+                    "pace": "RELAXED",
+                    "must_include_place_ids": [foods[0]["place_id"]],
+                },
+            ).json()["estimate"]
+            food_plus_sights_est = self.client.post(
+                "/api/v3/trips/estimate-budget",
+                headers=self.headers,
+                json={
+                    "destination_id": "dalat",
+                    "start_date": "2026-12-18",
+                    "end_date": "2026-12-19",
+                    "transport_mode": "LOCAL_ONLY",
+                    "pace": "RELAXED",
+                    "must_include_place_ids": [foods[0]["place_id"], sights[0]["place_id"], sights[1]["place_id"], sights[2]["place_id"]],
+                },
+            ).json()["estimate"]
+            self.assertEqual(
+                food_plus_sights_est["breakdown"]["food_vnd"],
+                food_only_est["breakdown"]["food_vnd"],
+            )
+
+    def test_09_corridor_en_route_explore_essentials_and_ai(self):
+        # 1. EN_ROUTE explore category exposes curated TP.HCM <-> Da Lat corridor stops cleanly
+        en_res = self.client.get(
+            "/api/v3/explore/places?destination_id=dalat&category=EN_ROUTE&limit=500",
+            headers=self.headers,
+        )
+        self.assertEqual(en_res.status_code, 200)
+        en_body = en_res.json()
+        self.assertGreaterEqual(en_body["total"], 220)
+        self.assertTrue(all(p["area"] == "EN_ROUTE" for p in en_body["places"]))
+        self.assertTrue(any(p["place_id"].startswith("UT-EV-") for p in en_body["places"]))
+        self.assertTrue(any(p["place_id"].startswith("EN-STOP-") for p in en_body["places"]))
+        self.assertTrue(any(p["place_id"].startswith("EN-FD-") for p in en_body["places"]))
+        self.assertTrue(any(p["place_id"].startswith("EN-CF-") for p in en_body["places"]))
+        self.assertTrue(any(p["place_id"].startswith("EN-SG-") for p in en_body["places"]))
+
+        # 2. Default in-city Dalat query still excludes EN_ROUTE corridor stops
+        city_res = self.client.get(
+            "/api/v3/explore/places?destination_id=dalat&limit=1000",
+            headers=self.headers,
+        )
+        self.assertEqual(city_res.status_code, 200)
+        self.assertTrue(all(p["area"] != "EN_ROUTE" for p in city_res.json()["places"]))
+
+        # 3. Keyword search for VinFast / Pongour auto-includes corridor stops
+        ev_search = self.client.get(
+            "/api/v3/explore/places?destination_id=dalat&q=VinFast&limit=50",
+            headers=self.headers,
+        )
+        self.assertEqual(ev_search.status_code, 200)
+        self.assertGreaterEqual(ev_search.json()["total"], 10)
+        self.assertTrue(any(p["place_id"].startswith("UT-EV-") for p in ev_search.json()["places"]))
+
+        wf_search = self.client.get(
+            "/api/v3/explore/places?destination_id=dalat&q=Pongour&limit=10",
+            headers=self.headers,
+        )
+        self.assertEqual(wf_search.status_code, 200)
+        self.assertTrue(any(p["place_id"].startswith("EN-SG-") for p in wf_search.json()["places"]))
+
+        # 4. Nearby essentials along corridor (Bao Loc coords) returns EV_CHARGING, REPAIR, REST_STOP
+        for kind, prefix in (("EV_CHARGING", "UT-EV-"), ("FUEL", "UT-FUEL-"), ("REPAIR", "UT-FIX-"), ("REST_STOP", "EN-")):
+            ess = self.client.get(
+                f"/api/v3/explore/nearby-essentials?lat=11.547&lng=107.807&kind={kind}&destination_id=dalat",
+                headers=self.headers,
+            )
+            self.assertEqual(ess.status_code, 200, msg=f"kind={kind}")
+            places = ess.json()["places"]
+            self.assertGreaterEqual(len(places), 1, msg=f"Expected curated corridor matches for {kind}")
+            self.assertTrue(any(p["place_id"].startswith(prefix) for p in places), msg=f"kind={kind} got {places[:2]}")
+
+        # 5. AI Concierge & RAG handle EV charging & corridor food queries cleanly with grounded cards
+        chat = self.client.post(
+            "/api/v3/assistant/chat",
+            headers=self.headers,
+            json={
+                "message": "Tìm trạm sạc VinFast ở Bảo Lộc trên đường đi Đà Lạt",
+                "destination_id": "dalat",
+            },
+        )
+        self.assertEqual(chat.status_code, 200)
+        cards = chat.json()["message"]["rich_cards"]
+        place_cards = [c for c in cards if c["type"] == "PLACE_LIST"]
+        self.assertGreaterEqual(len(place_cards), 1)
+        self.assertTrue(any(p["place_id"].startswith("UT-EV-") for p in place_cards[0]["places"]))
+
+        food_chat = self.client.post(
+            "/api/v3/assistant/chat",
+            headers=self.headers,
+            json={
+                "message": "Gợi ý quán ăn ngon ở Bảo Lộc dọc đường đi Đà Lạt",
+                "destination_id": "dalat",
+            },
+        )
+        self.assertEqual(food_chat.status_code, 200)
+        f_cards = [c for c in food_chat.json()["message"]["rich_cards"] if c["type"] == "PLACE_LIST"]
+        self.assertGreaterEqual(len(f_cards), 1)
+        self.assertTrue(any(p["place_id"].startswith("EN-FD-") for p in f_cards[0]["places"]))
+
 
 if __name__ == "__main__":
     unittest.main()

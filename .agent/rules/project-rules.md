@@ -25,3 +25,10 @@
 
 - After every feature addition, UI/UX update, backend/API change, or bug fix, **always** update `Updates/CHANGELOG.md` (reverse-chronological, newest changes at the top) before finishing the task.
 - **One updates file per day**: Whenever changes are made on a **new calendar day** (`YYYY-MM-DD`), always create a **new** dated summary file `Updates/YYYY-MM-DD-<short-slug>.md` (do not append new-day changes into a previous day's file) detailing what changed, affected files, API contracts, and verification results, and link it at the top of `Updates/CHANGELOG.md`. For multiple updates on the same day, update that day's file and `Updates/CHANGELOG.md`.
+
+## 5. Mandatory Cross-Layer & UI Sync
+
+- Whenever adding, modifying, or removing **any dataset/catalog count, enum/category, route, pagination limit, schema field, or API contract**, **always** audit and update every coupled layer before finishing — especially **Mobile UI**:
+  - **Mobile UI & pickers (`mobile/src/**`)**: check all screens, modals, pickers, badges, and counters (`Explore`, `Home`, `Search`, `DestinationPickerModal`, `PreferredLocationPickerModal`, `TripWizardModal`, `PlanBuilderModal`, `Assistant`) so fetch `limit`s do not truncate new records and displayed counts come from the API's true `total` rather than a limit-capped `places.length`.
+  - **Backend APIs & AI copy (`backend/*.py`)**: list endpoints must return the true matched `total` (before applying `limit` slicing), search endpoints must return the same count/metadata fields as list endpoints, and prompts/citations/responses must never hardcode record counts (always compute dynamically from the catalog/DB).
+  - **Repo-wide reverse grep before completion**: search `backend/`, `mobile/src/`, `eval/`, and `backend/tests/` for stale counts, limits, routes, or category names before running verification checks and reporting done.

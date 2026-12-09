@@ -61,6 +61,38 @@ const PACE_OPTIONS: TripPace[] = ['RELAXED', 'BALANCED', 'PACKED'];
 const MIN_BUDGET_VND = 200_000;
 const TIME_RE = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
 
+type OriginPreset = { id: string; name: string; short: string; lat: number; lng: number };
+
+const ORIGIN_CITY_PRESETS: OriginPreset[] = [
+  { id: 'hcmc', name: 'TP. Hồ Chí Minh', short: 'TP.HCM', lat: 10.7769, lng: 106.7009 },
+  { id: 'bienhoa', name: 'Biên Hòa · Đồng Nai', short: 'Biên Hòa', lat: 10.9574, lng: 106.8427 },
+  { id: 'vungtau', name: 'Vũng Tàu', short: 'Vũng Tàu', lat: 10.346, lng: 107.0843 },
+  { id: 'nhatrang', name: 'Nha Trang', short: 'Nha Trang', lat: 12.2388, lng: 109.1967 },
+  { id: 'phanthiet', name: 'Phan Thiết', short: 'Phan Thiết', lat: 10.9289, lng: 108.1021 },
+  { id: 'cantho', name: 'Cần Thơ', short: 'Cần Thơ', lat: 10.0452, lng: 105.7469 },
+  { id: 'danang', name: 'Đà Nẵng', short: 'Đà Nẵng', lat: 16.0544, lng: 108.2022 },
+  { id: 'hanoi', name: 'Hà Nội', short: 'Hà Nội', lat: 21.0285, lng: 105.8542 },
+];
+
+function approxRoadKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  const straightKm = 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return Math.round(straightKm * 1.3);
+}
+
+function defaultOriginForProfile(homeCity?: string | null): OriginPreset {
+  const low = (homeCity || '').toLowerCase();
+  const matched = ORIGIN_CITY_PRESETS.find(
+    o => low.includes(o.short.toLowerCase()) || low.includes(o.name.toLowerCase())
+  );
+  return matched || ORIGIN_CITY_PRESETS[0];
+}
+
 function parseDigits(raw: string): number {
   const digits = raw.replace(/[^\d]/g, '');
   return digits ? Number(digits) : 0;
@@ -117,8 +149,17 @@ export function TripWizardModal({
   const [staySelection, setStaySelection] = useState<PreferredStaySelection>({ mode: 'AI' });
   const [mustVisitPlaces, setMustVisitPlaces] = useState<PlaceV3[]>([]);
 
-  // Optional self-drive road trip leg (only when CAR or MOTORBIKE)
-  const [includeRoadLeg, setIncludeRoadLeg] = useState(false);
+  // Road-trip origin & en-route corridor rest stops (TP.HCM <-> Da Lat and any road corridor >= 60km)
+  const [includeRoadLeg, setIncludeRoadLeg] = useState(
+    () =>
+      (initialDestination || activeDestination).destination_id === 'dalat' &&
+      (profile?.default_transport === 'CAR' || profile?.default_transport === 'MOTORBIKE')
+  );
+  const [selectedOrigin, setSelectedOrigin] = useState<OriginPreset>(() =>
+    defaultOriginForProfile(profile?.home_city)
+  );
+  const [originDepartureTime, setOriginDepartureTime] = useState('06:00');
+  const [preferEvCharging, setPreferEvCharging] = useState(false);
 
   const [busyMode, setBusyMode] = useState<'AI' | 'MANUAL' | null>(null);
   const [error, setError] = useState('');
@@ -127,11 +168,13 @@ export function TripWizardModal({
   if (visible !== prevVisible) {
     setPrevVisible(visible);
     if (visible) {
+      const nextDest = initialDestination || activeDestination;
+      const nextTransport = profile?.default_transport || transport;
       setStep(1);
       setError('');
       setBudgetError('');
       setAiEstimateErr('');
-      setDestination(initialDestination || activeDestination);
+      setDestination(nextDest);
       setStartDate(defaultStartDate);
       setEndDate(addDaysIso(defaultStartDate, 2));
       setBudgetMode('AI');
@@ -140,6 +183,13 @@ export function TripWizardModal({
       setLoadedEstimateKey('');
       setStaySelection({ mode: 'AI' });
       setMustVisitPlaces([]);
+      setSelectedOrigin(defaultOriginForProfile(profile?.home_city));
+      setOriginDepartureTime('06:00');
+      setPreferEvCharging(false);
+      setIncludeRoadLeg(
+        nextDest.destination_id === 'dalat' &&
+          (nextTransport === 'CAR' || nextTransport === 'MOTORBIKE')
+      );
       if (profile?.default_transport) setTransport(profile.default_transport);
       if (profile?.default_group) setGroup(profile.default_group);
       if (profile?.travel_styles?.length) setInterests(profile.travel_styles.slice(0, 4));
@@ -147,7 +197,22 @@ export function TripWizardModal({
   }
 
   const numDays = Math.max(1, diffDaysIso(startDate, endDate) + 1);
-  const isSelfDrive = transport === 'CAR' || transport === 'MOTORBIKE';
+  const isRoadTransport = transport === 'CAR' || transport === 'MOTORBIKE' || transport === 'BUS';
+  const destLat = destination.center_lat || destination.lat;
+  const destLng = destination.center_lng || destination.lng;
+  const validOriginPresets = ORIGIN_CITY_PRESETS.filter(
+    o => approxRoadKm(o.lat, o.lng, destLat, destLng) >= 60
+  );
+  const effectiveOrigin =
+    validOriginPresets.find(o => o.id === selectedOrigin.id) || validOriginPresets[0] || ORIGIN_CITY_PRESETS[0];
+  const activeRoadOrigin =
+    isRoadTransport && includeRoadLeg && effectiveOrigin
+      ? { name: effectiveOrigin.name, lat: effectiveOrigin.lat, lng: effectiveOrigin.lng }
+      : null;
+  const roadDistanceKm = effectiveOrigin
+    ? approxRoadKm(effectiveOrigin.lat, effectiveOrigin.lng, destLat, destLng)
+    : 0;
+
   const parsedManualBudget = parseDigits(customBudgetText);
   const interestKey = interests.join(',');
   const mustIdsKey = mustVisitPlaces.map(p => p.place_id).join(',');
@@ -157,11 +222,16 @@ export function TripWizardModal({
       : staySelection.mode === 'CATALOG'
         ? `CAT:${staySelection.place.place_id}`
         : `CUST:${staySelection.name}:${staySelection.price_per_night_vnd}`;
+  const originKey = activeRoadOrigin ? `${activeRoadOrigin.name}:${originDepartureTime}` : 'NONE';
 
-  const estimateKey = `${destination.destination_id}|${startDate}|${endDate}|${transport}|${group}|${pace}|${interestKey}|${stayKey}|${mustIdsKey}`;
+  const activeOriginName = activeRoadOrigin?.name ?? '';
+  const activeOriginLat = activeRoadOrigin?.lat ?? null;
+  const activeOriginLng = activeRoadOrigin?.lng ?? null;
+
+  const estimateKey = `${destination.destination_id}|${startDate}|${endDate}|${transport}|${group}|${pace}|${interestKey}|${stayKey}|${mustIdsKey}|${originKey}`;
   const aiEstimateLoading = visible && step === 2 && loadedEstimateKey !== estimateKey;
 
-  // Always calculate live AI cost preview on Step 2 from ALL independent prior selections (without modifying them)
+  // Always calculate live AI cost preview on Step 2 from ALL independent prior selections (debounced, without modifying them)
   useEffect(() => {
     if (!visible || step !== 2) return;
     let cancelled = false;
@@ -175,44 +245,53 @@ export function TripWizardModal({
             address: staySelection.address || destination.name,
             lat: staySelection.lat,
             lng: staySelection.lng,
-            price_per_night_vnd: Math.max(150_000, staySelection.price_per_night_vnd || 650_000),
+            price_per_night_vnd: Number.isFinite(staySelection.price_per_night_vnd)
+              ? Math.max(0, staySelection.price_per_night_vnd)
+              : 650_000,
           }
         : null;
 
-    estimateTripBudgetV3({
-      destination_id: destination.destination_id,
-      destination_name: destination.name,
-      destination_lat: destination.center_lat || destination.lat,
-      destination_lng: destination.center_lng || destination.lng,
-      start_date: startDate,
-      end_date: endDate,
-      transport_mode: transport,
-      travel_group: group,
-      pace,
-      interests: interestKey ? interestKey.split(',') : ['nature', 'food', 'cafe'],
-      stay_place_id: stayPlaceId,
-      custom_stay: customStayPayload,
-      must_include_place_ids: mustIdsKey ? mustIdsKey.split(',') : [],
-    })
-      .then(est => {
-        if (cancelled) return;
-        setAiEstimate(est);
-        setAiEstimateErr('');
-        setLoadedEstimateKey(reqKey);
+    const timer = setTimeout(() => {
+      estimateTripBudgetV3({
+        destination_id: destination.destination_id,
+        destination_name: destination.name,
+        destination_lat: destination.center_lat || destination.lat,
+        destination_lng: destination.center_lng || destination.lng,
+        start_date: startDate,
+        end_date: endDate,
+        transport_mode: transport,
+        travel_group: group,
+        pace,
+        interests: interestKey ? interestKey.split(',') : ['nature', 'food', 'cafe'],
+        stay_place_id: stayPlaceId,
+        custom_stay: customStayPayload,
+        must_include_place_ids: mustIdsKey ? mustIdsKey.split(',') : [],
+        origin:
+          activeOriginName && activeOriginLat !== null && activeOriginLng !== null
+            ? { name: activeOriginName, lat: activeOriginLat, lng: activeOriginLng }
+            : null,
       })
-      .catch(e => {
-        if (cancelled) return;
-        setAiEstimate(null);
-        setAiEstimateErr(
-          e instanceof Error
-            ? e.message
-            : 'Chưa thể ước tính chi phí lúc này. Hệ thống sẽ tự tính khi bạn tạo chuyến đi.'
-        );
-        setLoadedEstimateKey(reqKey);
-      });
+        .then(est => {
+          if (cancelled) return;
+          setAiEstimate(est);
+          setAiEstimateErr('');
+          setLoadedEstimateKey(reqKey);
+        })
+        .catch(e => {
+          if (cancelled) return;
+          setAiEstimate(null);
+          setAiEstimateErr(
+            e instanceof Error
+              ? e.message
+              : 'Chưa thể ước tính chi phí lúc này. Hệ thống sẽ tự tính khi bạn tạo chuyến đi.'
+          );
+          setLoadedEstimateKey(reqKey);
+        });
+    }, 220);
 
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
   }, [
     visible,
@@ -232,6 +311,9 @@ export function TripWizardModal({
     interestKey,
     staySelection,
     mustIdsKey,
+    activeOriginName,
+    activeOriginLat,
+    activeOriginLng,
   ]);
 
   function handleSelectDestination(nextDest: Destination) {
@@ -274,6 +356,10 @@ export function TripWizardModal({
       setError('Giờ đến và giờ về cần theo định dạng HH:MM (ví dụ 10:00 và 16:00).');
       return false;
     }
+    if (isRoadTransport && includeRoadLeg && !TIME_RE.test(originDepartureTime.trim())) {
+      setError('Giờ xuất phát đường bộ cần theo định dạng HH:MM (ví dụ 06:00).');
+      return false;
+    }
     if (numDays < 1 || numDays > 14) {
       setError('Chuyến đi hỗ trợ từ 1 đến 14 ngày.');
       return false;
@@ -310,7 +396,9 @@ export function TripWizardModal({
               address: staySelection.address || destination.name,
               lat: staySelection.lat,
               lng: staySelection.lng,
-              price_per_night_vnd: Math.max(150_000, staySelection.price_per_night_vnd || 650_000),
+              price_per_night_vnd: Number.isFinite(staySelection.price_per_night_vnd)
+                ? Math.max(0, staySelection.price_per_night_vnd)
+                : 650_000,
             }
           : null;
       const mustIds = mustVisitPlaces.map(p => p.place_id);
@@ -335,7 +423,10 @@ export function TripWizardModal({
           stay_place_id: stayPlaceId,
           custom_stay: customStay,
           must_include_place_ids: mustIds,
-          include_road_trip_leg: isSelfDrive && includeRoadLeg,
+          origin: activeRoadOrigin,
+          include_road_trip_leg: Boolean(activeRoadOrigin),
+          origin_departure_time: originDepartureTime.trim() || '06:00',
+          prefer_ev_charging: preferEvCharging,
         });
       } else {
         trip = await createManualTripV3({
@@ -377,7 +468,7 @@ export function TripWizardModal({
       ? 'Nhấn để tìm kiếm khách sạn, homestay hoặc khu vực mong muốn'
       : staySelection.mode === 'CATALOG'
         ? `${formatCompactVnd(staySelection.place.price_min_vnd)}/đêm · ★ ${staySelection.place.rating.toFixed(1)} · ${staySelection.place.address || destination.name}`
-        : `${formatCompactVnd(staySelection.price_per_night_vnd)}/đêm · ${staySelection.address || destination.name}`;
+        : `${formatCompactVnd(staySelection.price_per_night_vnd, '0 VND')}/đêm · ${staySelection.address || destination.name}`;
 
   const activeBudgetDisplay =
     budgetMode === 'MANUAL' && parsedManualBudget >= MIN_BUDGET_VND
@@ -531,7 +622,15 @@ export function TripWizardModal({
                       return (
                         <Pressable
                           key={opt.id}
-                          onPress={() => setTransport(opt.id)}
+                          onPress={() => {
+                            setTransport(opt.id);
+                            if (
+                              destination.destination_id === 'dalat' &&
+                              (opt.id === 'MOTORBIKE' || opt.id === 'CAR')
+                            ) {
+                              setIncludeRoadLeg(true);
+                            }
+                          }}
                           style={[
                             styles.tile,
                             {
@@ -588,29 +687,135 @@ export function TripWizardModal({
                   </View>
                 </View>
 
-                {isSelfDrive && (
-                  <Pressable
-                    onPress={() => setIncludeRoadLeg(v => !v)}
+                {isRoadTransport && (
+                  <View
                     style={[
-                      styles.toggleRow,
-                      { backgroundColor: theme.surface, borderColor: theme.border },
+                      styles.roadTripCard,
+                      {
+                        backgroundColor: theme.surface,
+                        borderColor: includeRoadLeg ? theme.primaryBorder : theme.border,
+                      },
                     ]}
                   >
-                    <AppIcon
-                      name={includeRoadLeg ? 'checkSquare' : 'square'}
-                      size={20}
-                      color={includeRoadLeg ? theme.primary : theme.muted}
-                      weight={includeRoadLeg ? 'fill' : 'regular'}
-                    />
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.toggleTitle, { color: theme.ink }]}>
-                        Thêm ghi chú chặng tự lái đường dài
-                      </Text>
-                      <Text style={[styles.toggleSub, { color: theme.muted }]}>
-                        Bật nếu bạn tự lái từ thành phố khác đến {destination.name}
-                      </Text>
-                    </View>
-                  </Pressable>
+                    <Pressable
+                      onPress={() => setIncludeRoadLeg(v => !v)}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: includeRoadLeg }}
+                      style={styles.roadTripHeader}
+                    >
+                      <AppIcon
+                        name={includeRoadLeg ? 'checkSquare' : 'square'}
+                        size={20}
+                        color={includeRoadLeg ? theme.primary : theme.muted}
+                        weight={includeRoadLeg ? 'fill' : 'regular'}
+                      />
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.toggleTitle, { color: theme.ink }]}>
+                          Lập các điểm dừng chân dọc tuyến (Đi & Về)
+                        </Text>
+                        <Text style={[styles.toggleSub, { color: theme.muted }]}>
+                          Tự động sắp trạm dừng chân, ăn nhẹ & nghỉ ngơi dọc đường đến {destination.name}
+                        </Text>
+                      </View>
+                    </Pressable>
+
+                    {includeRoadLeg && (
+                      <View style={styles.roadTripBody}>
+                        <View style={{ gap: 6 }}>
+                          <Text style={[styles.miniLabel, { color: theme.muted }]}>Điểm xuất phát</Text>
+                          <View style={styles.chipRow}>
+                            {validOriginPresets.map(orig => {
+                              const active = effectiveOrigin?.id === orig.id;
+                              return (
+                                <Pressable
+                                  key={orig.id}
+                                  onPress={() => setSelectedOrigin(orig)}
+                                  style={[
+                                    styles.chip,
+                                    {
+                                      backgroundColor: active ? theme.primarySoft : theme.bg,
+                                      borderColor: active ? theme.primary : theme.border,
+                                    },
+                                  ]}
+                                >
+                                  <Text
+                                    style={[
+                                      styles.chipText,
+                                      { color: active ? theme.primary : theme.ink },
+                                    ]}
+                                  >
+                                    {orig.short}
+                                  </Text>
+                                </Pressable>
+                              );
+                            })}
+                          </View>
+                        </View>
+
+                        <View style={styles.twoCol}>
+                          <View style={{ flex: 1, gap: 4 }}>
+                            <Text style={[styles.miniLabel, { color: theme.muted }]}>
+                              Giờ xuất phát từ {effectiveOrigin?.short}
+                            </Text>
+                            <TextInput
+                              value={originDepartureTime}
+                              onChangeText={setOriginDepartureTime}
+                              placeholder="06:00"
+                              placeholderTextColor={theme.muted}
+                              style={[
+                                styles.textInput,
+                                { backgroundColor: theme.bg, borderColor: theme.border, color: theme.ink },
+                              ]}
+                            />
+                          </View>
+                          <View style={{ flex: 1, justifyContent: 'flex-end' }}>
+                            <Pressable
+                              onPress={() => setPreferEvCharging(v => !v)}
+                              accessibilityRole="checkbox"
+                              accessibilityState={{ checked: preferEvCharging }}
+                              style={[
+                                styles.evChipBtn,
+                                {
+                                  backgroundColor: preferEvCharging ? theme.primarySoft : theme.bg,
+                                  borderColor: preferEvCharging ? theme.primary : theme.border,
+                                },
+                              ]}
+                            >
+                              <AppIcon
+                                name="bolt"
+                                size={16}
+                                color={preferEvCharging ? theme.primary : theme.muted}
+                                weight={preferEvCharging ? 'fill' : 'regular'}
+                              />
+                              <Text
+                                numberOfLines={1}
+                                style={[
+                                  styles.evChipText,
+                                  { color: preferEvCharging ? theme.primary : theme.ink },
+                                ]}
+                              >
+                                Kèm trạm sạc EV
+                              </Text>
+                            </Pressable>
+                          </View>
+                        </View>
+
+                        <View
+                          style={[
+                            styles.roadSummaryBox,
+                            { backgroundColor: theme.primarySoft, borderColor: theme.primaryBorder },
+                          ]}
+                        >
+                          <AppIcon name="navigate" size={14} color={theme.primary} weight="duotone" />
+                          <Text style={[styles.roadSummaryText, { color: theme.primary }]}>
+                            {effectiveOrigin?.name} → {destination.name} (~{roadDistanceKm} km): tự động chèn 2–3 điểm
+                            dừng chân dọc tuyến{preferEvCharging ? ' (có trạm sạc VinFast)' : ''} ở Ngày 1 & Ngày về, mở
+                            thẳng Google Maps dẫn đường từng chặng.
+                          </Text>
+                        </View>
+                      </View>
+                    )}
+                  </View>
                 )}
 
                 {!!error && (
@@ -1463,5 +1668,48 @@ const styles = StyleSheet.create({
   backBtnText: {
     fontSize: 13,
     fontFamily: fonts.sansSemiBold,
+  },
+  roadTripCard: {
+    borderRadius: radius.md,
+    borderWidth: 1,
+    padding: 12,
+    gap: 10,
+  },
+  roadTripHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  roadTripBody: {
+    gap: 10,
+    paddingTop: 4,
+  },
+  evChipBtn: {
+    minHeight: 42,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  evChipText: {
+    fontSize: 12,
+    fontFamily: fonts.sansSemiBold,
+  },
+  roadSummaryBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    padding: 10,
+    borderRadius: radius.md,
+    borderWidth: 1,
+  },
+  roadSummaryText: {
+    flex: 1,
+    fontSize: 11.5,
+    fontFamily: fonts.sansMedium,
+    lineHeight: 16,
   },
 });
