@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import math
+import time
 from typing import Any
 
 import llm_client
@@ -651,3 +652,77 @@ def propose_replan_with_ai(
         timeout=20.0,
         max_output_tokens=2048,
     )
+
+
+# ==================== AI-CALIBRATED DYNAMIC TRIP BUDGET ESTIMATOR ====================
+
+_BUDGET_AI_CACHE: dict[str, tuple[float, dict[str, Any], dict[str, Any]]] = {}
+_BUDGET_AI_TTL_SECONDS = 600.0
+
+BUDGET_CALIBRATION_DEVELOPER_PROMPT = """Bạn là chuyên gia dự toán chi phí du lịch nội địa Việt Nam thực tế của ứng dụng Solo Travelling.
+
+NHIỆM VỤ:
+- Dựa trên toàn bộ tham số chuyến đi (điểm xuất phát, khoảng cách đường bộ/bay, điểm đến, ngày đi & số đêm cuối tuần, số người lớn & trẻ em, số phòng, phương tiện di chuyển, nơi lưu trú, nhịp độ, từng sở thích đã chọn, các địa điểm ưu tiên ghé thăm) và khung giá chuẩn (`baseline_vnd`) kèm giá thực tế từ danh mục địa phương (`catalog_medians_vnd`), hãy hiệu chỉnh dự toán 5 khoản chi (VND) sao cho sát thực tế thị trường Việt Nam nhất.
+
+QUY TẮC BẮT BUỘC:
+1. Nếu `nights == 0`, `stay_vnd` BẮT BUỘC bằng `0`.
+2. Nếu `has_user_stay == true`, GIỮ NGUYÊN TUYỆT ĐỐI `stay_vnd = baseline_vnd.stay_vnd` (không tự ý đổi giá phòng người dùng đã chọn).
+3. Tính đúng theo cấu trúc đoàn:
+   - Người lớn tính 100%, trẻ em tính ~50–60% ăn uống/vé tham quan và ~75% vé máy bay/xe khách/tàu hỏa; trẻ nhỏ đi cùng gia đình dùng chung xe nội thành.
+   - Phương tiện đường dài (`FLIGHT`, `BUS`, `TRAIN`, `CAR`, `MOTORBIKE`) phải phản ánh rõ khoảng cách từ `origin` tới `destination` (vé khứ hồi, xăng + phí cao tốc QL20/Dầu Giây, trung chuyển sân bay/bến xe, di chuyển nội thành).
+   - Mọi sở thích đã chọn (`food`, `cafe`, `checkin`, `culture`, `relax`, `nightlife`, `cloud_hunting`, `nature`, `adventure`) đều phản ánh vào ăn uống/vé/trải nghiệm tương xứng.
+   - Cuối tuần (Thứ 6/Thứ 7) tại điểm du lịch nổi tiếng như Đà Lạt có thể tăng nhẹ giá lưu trú AI gợi ý (~10-15%).
+4. Mọi số tiền làm tròn bội số 50.000 VND.
+5. `explanation_vi`: viết 1-2 câu tiếng Việt súc tích, minh bạch nêu rõ các yếu tố chính (số người lớn/trẻ em, phương tiện từ điểm xuất phát, lưu trú, sở thích) đã tác động tới mức dự toán.
+"""
+
+BUDGET_CALIBRATION_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "stay_vnd": {"type": "integer"},
+        "transport_vnd": {"type": "integer"},
+        "food_vnd": {"type": "integer"},
+        "activities_vnd": {"type": "integer"},
+        "buffer_vnd": {"type": "integer"},
+        "explanation_vi": {"type": "string"},
+    },
+    "required": [
+        "stay_vnd",
+        "transport_vnd",
+        "food_vnd",
+        "activities_vnd",
+        "buffer_vnd",
+        "explanation_vi",
+    ],
+}
+
+
+def estimate_budget_with_ai(
+    *,
+    context: dict[str, Any],
+) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    """Optionally calibrate the grounded budget breakdown with the configured LLM (cached 10m)."""
+    cache_key = json.dumps(context, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    now = time.monotonic()
+    cached = _BUDGET_AI_CACHE.get(cache_key)
+    if cached and (now - cached[0]) < _BUDGET_AI_TTL_SECONDS:
+        return dict(cached[1]), dict(cached[2])
+
+    user_prompt = (
+        "Hãy hiệu chỉnh dự toán chi phí sát thực tế Việt Nam từ dữ liệu JSON sau:\n"
+        + cache_key
+    )
+    parsed, meta = llm_client.call_structured_json(
+        schema_name="solo_travelling_budget_estimate",
+        developer_prompt=BUDGET_CALIBRATION_DEVELOPER_PROMPT,
+        user_prompt=user_prompt,
+        schema=BUDGET_CALIBRATION_SCHEMA,
+        reasoning_effort="low",
+        timeout=4.5,
+        max_output_tokens=600,
+    )
+    if parsed and isinstance(parsed, dict):
+        if len(_BUDGET_AI_CACHE) >= 256:
+            _BUDGET_AI_CACHE.clear()
+        _BUDGET_AI_CACHE[cache_key] = (now, dict(parsed), dict(meta))
+    return parsed, meta

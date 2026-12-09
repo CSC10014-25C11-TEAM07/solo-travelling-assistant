@@ -500,6 +500,121 @@ class TestHybridAIPlannerAndAdapt(unittest.TestCase):
         ev_day1_ids = [it.get("place_id") or "" for it in ev_gen["days"][0]["items"]]
         self.assertTrue(any(pid.startswith("UT-EV") for pid in ev_day1_ids), "EV mode should include a VinFast EV station")
 
+    def test_review_fixes_duration_sos_budget_llm_and_geocode(self):
+        from fastapi.testclient import TestClient
+
+        start = date.today() + timedelta(days=15)
+        with TestClient(self.app) as client:
+            login = client.post("/api/v1/auth/login", json={"username": "ai_v4_tester", "password": "password123"})
+            self.assertEqual(login.status_code, 200)
+            headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+            # 1) Dynamic budget responds to party (adults/children/rooms), origin distance, and EVERY interest
+            base_body = {
+                "destination_id": "dalat",
+                "start_date": start.isoformat(),
+                "end_date": (start + timedelta(days=2)).isoformat(),
+                "transport_mode": "FLIGHT",
+                "travel_group": "SOLO",
+                "pace": "BALANCED",
+                "interests": ["nature"],
+                "origin": {"name": "TP. Hồ Chí Minh", "lat": 10.7769, "lng": 106.7009},
+            }
+            est_solo = client.post("/api/v3/trips/estimate-budget", headers=headers, json=base_body).json()["estimate"]
+            est_hanoi = client.post(
+                "/api/v3/trips/estimate-budget",
+                headers=headers,
+                json={**base_body, "origin": {"name": "Hà Nội", "lat": 21.0285, "lng": 105.8542}},
+            ).json()["estimate"]
+            self.assertGreater(est_hanoi["breakdown"]["transport_vnd"], est_solo["breakdown"]["transport_vnd"])
+
+            est_rich_interests = client.post(
+                "/api/v3/trips/estimate-budget",
+                headers=headers,
+                json={**base_body, "interests": ["nature", "food", "cafe", "nightlife", "cloud_hunting"]},
+            ).json()["estimate"]
+            self.assertGreater(est_rich_interests["breakdown"]["food_vnd"], est_solo["breakdown"]["food_vnd"])
+            self.assertGreater(est_rich_interests["breakdown"]["activities_vnd"], est_solo["breakdown"]["activities_vnd"])
+
+            est_family_3 = client.post(
+                "/api/v3/trips/estimate-budget",
+                headers=headers,
+                json={**base_body, "travel_group": "FAMILY", "party": {"adults": 2, "children": 1}},
+            ).json()["estimate"]
+            self.assertEqual(est_family_3["quantities"]["rooms"], 1)
+            self.assertGreater(est_family_3["recommended_budget_vnd"], est_solo["recommended_budget_vnd"])
+
+            # LLM budget calibration respects guardrails and never overwrites user custom stay
+            mock_llm_budget = (
+                {
+                    "stay_vnd": 99_000_000,  # Must be ignored because custom_stay is locked!
+                    "transport_vnd": est_solo["breakdown"]["transport_vnd"] + 250_000,
+                    "food_vnd": est_solo["breakdown"]["food_vnd"] + 150_000,
+                    "activities_vnd": est_solo["breakdown"]["activities_vnd"] + 100_000,
+                    "buffer_vnd": 500_000,
+                    "explanation_vi": "AI hiệu chỉnh theo tuyến TP.HCM – Đà Lạt và sở thích đã chọn.",
+                },
+                {"provider": "openai", "model": "gpt-6.2-sol"},
+            )
+            with patch.object(self.ai_planner, "estimate_budget_with_ai", return_value=mock_llm_budget):
+                est_llm = client.post(
+                    "/api/v3/trips/estimate-budget",
+                    headers=headers,
+                    json={
+                        **base_body,
+                        "custom_stay": {"name": "Homestay Riêng", "price_per_night_vnd": 900_000},
+                    },
+                ).json()["estimate"]
+            self.assertEqual(est_llm["source"], "AI_LLM_CALIBRATED")
+            self.assertEqual(est_llm["breakdown"]["stay_vnd"], 1_800_000)
+
+            # 2) Create trip & verify 1-4 minute duration succeeds (SQLite CHECK >= 1)
+            created = client.post(
+                "/api/v3/trips/generate",
+                headers=headers,
+                json={
+                    "destination_id": "dalat",
+                    "start_date": start.isoformat(),
+                    "end_date": (start + timedelta(days=1)).isoformat(),
+                    "transport_mode": "LOCAL_ONLY",
+                    "travel_group": "SOLO",
+                    "pace": "BALANCED",
+                },
+            )
+            self.assertEqual(created.status_code, 201)
+            trip = created.json()["trip"]
+            tid = trip["trip_id"]
+            first_item = trip["days"][0]["items"][0]
+
+            patch_short = client.patch(
+                f"/api/v3/trips/{tid}/items/{first_item['item_id']}",
+                headers=headers,
+                json={"duration_minutes": 3},
+            )
+            self.assertEqual(patch_short.status_code, 200)
+            patched_item = next(
+                it for it in patch_short.json()["trip"]["days"][0]["items"] if it["item_id"] == first_item["item_id"]
+            )
+            self.assertEqual(patched_item["duration_minutes"], 3)
+
+            # 3) Medical emergency takes priority over SMART_REPLAN even with active trip & "đổi lịch" phrasing
+            sos_res = client.post(
+                "/api/v3/assistant/chat",
+                headers=headers,
+                json={
+                    "message": "Mình bị tai nạn cần đổi lịch đi bệnh viện cấp cứu gấp",
+                    "trip_id": tid,
+                    "destination_id": "dalat",
+                },
+            )
+            self.assertEqual(sos_res.status_code, 200)
+            self.assertEqual(sos_res.json()["intent"], "EMERGENCY_SOS")
+
+            # 4) Reverse geocode endpoint works offline with coordinate fallback
+            rev = client.get("/api/v3/reverse-geocode?lat=10.7769&lng=106.7009", headers=headers)
+            self.assertEqual(rev.status_code, 200)
+            self.assertIn("10.7769", rev.json()["result"]["name"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -262,8 +262,13 @@ export function buildLeafletHtml(input: LeafletMapInput): string {
         iconSize: [34, 34],
         iconAnchor: [17, 17],
       });
+      const hPopup = document.createElement('div');
+      const hTitle = document.createElement('div');
+      hTitle.className = 'popup-title';
+      hTitle.textContent = hp.name || 'Vị trí đã chọn';
+      hPopup.appendChild(hTitle);
       L.marker([hp.lat, hp.lng], { icon: hIcon, zIndexOffset: 900 }).addTo(map)
-        .bindPopup('<div class="popup-title">Đề xuất mới: ' + hp.name + '</div>').openPopup();
+        .bindPopup(hPopup).openPopup();
       bounds.push([hp.lat, hp.lng]);
     }
 

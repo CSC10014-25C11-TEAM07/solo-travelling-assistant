@@ -287,12 +287,20 @@ def _chat_replan_preview(
         replacement = re.search(r"\b(?:sang|thanh)\s+(.+)$", text) if target else None
         if replacement:
             name = re.sub(r"\bngay\s+\d+\b", "", replacement.group(1)).strip(" .!?")
-            matches = [
-                p for p in tstore.query_places(user_id=user_id, destination_id=trip["destination_id"], q=name, limit=15)
-                if _norm(p["name"]) == name
-            ]
+            candidates = tstore.query_places(
+                user_id=user_id, destination_id=trip["destination_id"], q=name, limit=15
+            )
+            exact = [p for p in candidates if _norm(p["name"]) == name]
+            matches = exact or [p for p in candidates if name in _norm(p["name"])]
+            if not matches and name:
+                tokens = [tok for tok in name.split() if len(tok) >= 2]
+                if tokens:
+                    matches = [p for p in candidates if all(tok in _norm(p["name"]) for tok in tokens)]
             if len(matches) != 1:
-                return "Bạn cho mình tên địa điểm chính xác như trong mục Khám phá hoặc để mình tự gợi ý điểm thay thế nhé.", None
+                if len(matches) > 1:
+                    suggestions = ", ".join(p["name"] for p in matches[:3])
+                    return f"Có nhiều địa điểm khớp gần giống ({suggestions}). Bạn chọn tên cụ thể hơn nhé.", None
+                return "Bạn cho mình tên địa điểm gần giống trong mục Khám phá hoặc để mình tự gợi ý điểm thay thế nhé.", None
             before = day["items"]
             index = before.index(target)
             items = copy.deepcopy(before)
@@ -301,7 +309,12 @@ def _chat_replan_preview(
                 return "Điểm thay thế đã có trong lịch. Hãy chọn một điểm khác.", None
             items[index] = planner._place_to_item(matches[0], start_m=planner.to_min(target["start_time"]))
             items[index]["item_id"] = target["item_id"]
-            items = planner.reflow_day_items(items, transport_mode=trip["transport_mode"], from_index=index)
+            items = planner.reflow_day_items(
+                items,
+                stay=trip.get("stay"),
+                transport_mode=trip["transport_mode"],
+                from_index=index,
+            )
             result = {"scenario": scenario, "options": [{
                 "option_id": str(uuid4()), "title": f"Đổi sang {matches[0]['name']}", "proposed_items": items,
             }]}
@@ -381,16 +394,7 @@ def chat_with_concierge(
         )
         quick_replies = [f"Gợi ý điểm ăn ngon ở {dest['name']}", f"Thời tiết {dest['name']} tuần này", "Tạo lịch trình mới"]
 
-    # 2. Medical emergency handoff
-    elif active_trip and (
-        follow_up or any(k in n for k in ("doi dia diem", "doi diem", "doi lich", "dieu chinh lich", "di tre", "rut gon"))
-        or ("mua" in n and re.search(r"\bngay\s+\d+\b", n) and any(k in n for k in ("doi", "dieu chinh", "troi mua")))
-    ):
-        intent = "SMART_REPLAN"
-        reply_text, card = _chat_replan_preview(user_id, active_trip, follow_up or n)
-        if card:
-            rich_cards.append(card)
-
+    # 2. Medical emergency handoff (ALWAYS higher priority than schedule replanning)
     elif _is_medical_emergency(message):
         intent = "EMERGENCY_SOS"
         ref_lat = current_lat if current_lat is not None else float(dest["center_lat"])
@@ -437,6 +441,16 @@ def chat_with_concierge(
                 "places": [_place_card(h) for h in hospitals[:3]],
             })
         quick_replies = ["Tìm nhà thuốc gần đây", "Xem lịch trình hiện tại"]
+
+    # 3. Direct chat smart replanning preview
+    elif active_trip and (
+        follow_up or any(k in n for k in ("doi dia diem", "doi diem", "doi lich", "dieu chinh lich", "di tre", "rut gon"))
+        or ("mua" in n and re.search(r"\bngay\s+\d+\b", n) and any(k in n for k in ("doi", "dieu chinh", "troi mua")))
+    ):
+        intent = "SMART_REPLAN"
+        reply_text, card = _chat_replan_preview(user_id, active_trip, follow_up or n)
+        if card:
+            rich_cards.append(card)
 
     # 3. Natural-language expense logging into active trip
     elif _parse_expense(message) is not None:

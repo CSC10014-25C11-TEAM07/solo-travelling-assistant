@@ -35,6 +35,7 @@ import {
   formatCurrencyVnd,
   generateTripV3,
   geocodeV3,
+  reverseGeocodeV3,
   GROUP_LABELS,
   INTEREST_OPTIONS,
   PACE_LABELS,
@@ -225,7 +226,13 @@ export function TripWizardModal({
   const isRoadTransport = transport === 'CAR' || transport === 'MOTORBIKE';
   const destLat = destination.center_lat || destination.lat;
   const destLng = destination.center_lng || destination.lng;
-  const effectiveOrigin = selectedOrigin;
+  const validOriginPresets = ORIGIN_CITY_PRESETS.filter(
+    o => approxRoadKm(o.lat, o.lng, destLat, destLng) >= 25
+  );
+  const effectiveOrigin =
+    validOriginPresets.find(o => o.id === selectedOrigin.id) ||
+    validOriginPresets[0] ||
+    ORIGIN_CITY_PRESETS[0];
   const selectedDeparture = customOrigin ?? effectiveOrigin;
   const activeOrigin = transport !== 'LOCAL_ONLY' ? selectedDeparture : customOrigin;
   const roadDistanceKm = selectedDeparture
@@ -379,6 +386,22 @@ export function TripWizardModal({
     setBudgetMode('MANUAL');
   }
 
+  async function resolveAndSetCustomOrigin(lat: number, lng: number, fallbackLabel: string) {
+    const coordLabel = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+    setCustomOrigin({ name: fallbackLabel, address: `Tọa độ ${coordLabel}`, lat, lng });
+    try {
+      const { result } = await reverseGeocodeV3(lat, lng);
+      setCustomOrigin({
+        name: (result.name || fallbackLabel).slice(0, 120),
+        address: (result.address || `Tọa độ ${coordLabel}`).slice(0, 240),
+        lat,
+        lng,
+      });
+    } catch {
+      // Keep coordinates fallback already displayed to user
+    }
+  }
+
   async function findOrigin(useGps: boolean) {
     setOriginError('');
     setOriginResults([]);
@@ -388,12 +411,15 @@ export function TripWizardModal({
         const permission = await Location.requestForegroundPermissionsAsync();
         if (!permission.granted) throw new Error('Bạn có thể nhập địa chỉ hoặc chọn vị trí ngay trên bản đồ.');
         const { coords } = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-        setCustomOrigin({ name: 'Vị trí GPS đã chọn', lat: coords.latitude, lng: coords.longitude });
-        setPickOriginOnMap(false);
+        await resolveAndSetCustomOrigin(coords.latitude, coords.longitude, 'Vị trí GPS hiện tại');
+        setPickOriginOnMap(true);
       } else {
         const query = originQuery.trim().replace(/\s+/g, ' ').normalize('NFC');
         if (query.length < 2) throw new Error('Nhập địa chỉ cần tìm. Bạn có thể thêm tên quận và tỉnh.');
-        const { results } = await geocodeV3(query);
+        const { results } = await geocodeV3(query, effectiveOrigin.lat, effectiveOrigin.lng, {
+          city: effectiveOrigin.name,
+          bounded: true,
+        });
         if (!results.length) throw new Error('Chưa tìm thấy địa chỉ. Hãy thêm tên phường, tỉnh hoặc chọn trên bản đồ.');
         setOriginResults(results);
       }
@@ -489,7 +515,11 @@ export function TripWizardModal({
           custom_stay: customStay,
           must_include_place_ids: mustIds,
           origin: activeOrigin,
-          must_visit_days: Object.fromEntries(mustIds.filter(id => visitDays[id] > 0).map(id => [id, visitDays[id]])),
+          must_visit_days: Object.fromEntries(
+            mustIds
+              .filter(id => visitDays[id] >= 1 && visitDays[id] <= numDays)
+              .map(id => [id, visitDays[id]])
+          ),
           include_road_trip_leg: isRoadTransport && includeRoadLeg,
           origin_departure_time: originDepartureTime.trim() || '06:00',
           prefer_ev_charging: preferEvCharging,
@@ -758,25 +788,39 @@ export function TripWizardModal({
 
                 {(group === 'FRIENDS' || group === 'FAMILY') && (
                   <View style={styles.twoCol}>
-                    <TextInput
-                      accessibilityLabel="Số người lớn"
-                      placeholder="Người lớn"
-                      keyboardType="number-pad"
-                      value={adultsText}
-                      onChangeText={setAdultsText}
-                      maxLength={2}
-                      style={[styles.textInput, { flex: 1, color: theme.ink, borderColor: theme.border }]}
-                    />
-                    {group === 'FAMILY' && (
+                    <View style={{ flex: 1, gap: 4 }}>
+                      <Text style={[styles.miniLabel, { color: theme.muted }]}>Số người lớn</Text>
                       <TextInput
-                        accessibilityLabel="Số trẻ em"
-                        placeholder="Trẻ em"
+                        accessibilityLabel="Số người lớn"
+                        placeholder="Ví dụ: 2"
+                        placeholderTextColor={theme.muted}
                         keyboardType="number-pad"
-                        value={childrenText}
-                        onChangeText={setChildrenText}
+                        value={adultsText}
+                        onChangeText={setAdultsText}
                         maxLength={2}
-                        style={[styles.textInput, { flex: 1, color: theme.ink, borderColor: theme.border }]}
+                        style={[
+                          styles.textInput,
+                          { backgroundColor: theme.surface, color: theme.ink, borderColor: theme.border },
+                        ]}
                       />
+                    </View>
+                    {group === 'FAMILY' && (
+                      <View style={{ flex: 1, gap: 4 }}>
+                        <Text style={[styles.miniLabel, { color: theme.muted }]}>Số trẻ em</Text>
+                        <TextInput
+                          accessibilityLabel="Số trẻ em"
+                          placeholder="Ví dụ: 1"
+                          placeholderTextColor={theme.muted}
+                          keyboardType="number-pad"
+                          value={childrenText}
+                          onChangeText={setChildrenText}
+                          maxLength={2}
+                          style={[
+                            styles.textInput,
+                            { backgroundColor: theme.surface, color: theme.ink, borderColor: theme.border },
+                          ]}
+                        />
+                      </View>
                     )}
                   </View>
                 )}
@@ -786,16 +830,22 @@ export function TripWizardModal({
                         <View style={{ gap: 6 }}>
                           <Text style={[styles.miniLabel, { color: theme.muted }]}>Điểm xuất phát</Text>
                           <View style={styles.chipRow}>
-                            {ORIGIN_CITY_PRESETS.map(orig => {
+                            {validOriginPresets.map(orig => {
                               const active = !customOrigin && effectiveOrigin?.id === orig.id;
                               return (
                                 <Pressable
                                   key={orig.id}
-                                  onPress={() => { setSelectedOrigin(orig); setCustomOrigin(null); setPickOriginOnMap(false); }}
+                                  onPress={() => {
+                                    setSelectedOrigin(orig);
+                                    setCustomOrigin(null);
+                                    setOriginResults([]);
+                                    setOriginError('');
+                                    setPickOriginOnMap(false);
+                                  }}
                                   style={[
                                     styles.chip,
                                     {
-                                      backgroundColor: active ? theme.primarySoft : theme.bg,
+                                      backgroundColor: active ? theme.primarySoft : theme.surface,
                                       borderColor: active ? theme.primary : theme.border,
                                     },
                                   ]}
@@ -814,16 +864,50 @@ export function TripWizardModal({
                           </View>
                         </View>
 
-                    <Text style={[styles.miniLabel, { color: theme.ink }]}>
-                      {customOrigin?.address || selectedDeparture.name}
-                    </Text>
+                    {/* Visible Selected Origin Summary Card */}
+                    <View
+                      style={[
+                        styles.originSelectedCard,
+                        { backgroundColor: theme.surface, borderColor: customOrigin ? theme.primary : theme.border },
+                      ]}
+                    >
+                      <View style={[styles.iconBox, { backgroundColor: theme.primarySoft }]}>
+                        <AppIcon name="pin" size={16} color={theme.primary} weight="fill" />
+                      </View>
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <Text numberOfLines={1} style={[styles.originSelectedTitle, { color: theme.ink }]}>
+                          {selectedDeparture.name}
+                        </Text>
+                        <Text numberOfLines={2} style={[styles.originSelectedSub, { color: theme.muted }]}>
+                          {customOrigin?.address
+                            ? `${customOrigin.address} · (${selectedDeparture.lat.toFixed(4)}, ${selectedDeparture.lng.toFixed(4)})`
+                            : `Cách ${destination.name} khoảng ${roadDistanceKm} km`}
+                        </Text>
+                      </View>
+                      {customOrigin && (
+                        <Pressable
+                          accessibilityLabel="Đặt lại điểm xuất phát mặc định"
+                          onPress={() => {
+                            setCustomOrigin(null);
+                            setOriginError('');
+                          }}
+                          hitSlop={8}
+                        >
+                          <AppIcon name="close" size={16} color={theme.muted} weight="bold" />
+                        </Pressable>
+                      )}
+                    </View>
+
                     <TextInput
                       accessibilityLabel="Tìm địa chỉ xuất phát"
-                      placeholder="Nhập số nhà, tên đường và tỉnh"
+                      placeholder={`Tìm địa chỉ trong ${effectiveOrigin.short} (hoặc nhập kèm tên tỉnh)...`}
                       placeholderTextColor={theme.muted}
                       value={originQuery}
                       onChangeText={value => { setOriginQuery(value); setOriginResults([]); }}
-                      style={[styles.textInput, { color: theme.ink, borderColor: theme.border }]}
+                      style={[
+                        styles.textInput,
+                        { backgroundColor: theme.surface, color: theme.ink, borderColor: theme.border },
+                      ]}
                     />
                     <View style={styles.chipRow}>
                       <ActionButton label="Tìm địa chỉ" disabled={originBusy} onPress={() => void findOrigin(false)} />
@@ -832,24 +916,60 @@ export function TripWizardModal({
                     </View>
                     {originBusy && <ActivityIndicator color={theme.primary} />}
                     {!!originError && <Text style={{ color: theme.danger }}>{originError}</Text>}
-                    {originResults.map((result, idx) => (
-                      <Pressable key={idx} accessibilityRole="button" onPress={() => {
-                        setCustomOrigin({ ...result, name: result.name.slice(0, 120), address: result.address?.slice(0, 240) });
-                        setOriginResults([]);
-                        setPickOriginOnMap(false);
-                      }}>
-                        <Text style={{ color: theme.primary }}>{result.address || result.name}</Text>
-                      </Pressable>
-                    ))}
+                    {originResults.length > 0 && (
+                      <View style={[styles.originResultsBox, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+                        {originResults.map((result, idx) => (
+                          <Pressable
+                            key={idx}
+                            accessibilityRole="button"
+                            onPress={() => {
+                              setCustomOrigin({
+                                ...result,
+                                name: result.name.slice(0, 120),
+                                address: result.address?.slice(0, 240),
+                              });
+                              setOriginResults([]);
+                              setOriginError('');
+                              setPickOriginOnMap(true);
+                            }}
+                            style={[
+                              styles.originResultRow,
+                              idx > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.border },
+                            ]}
+                          >
+                            <AppIcon name="pin" size={15} color={theme.primary} weight="duotone" />
+                            <View style={{ flex: 1 }}>
+                              <Text numberOfLines={1} style={[styles.originResultName, { color: theme.ink }]}>
+                                {result.name}
+                              </Text>
+                              <Text numberOfLines={2} style={[styles.originResultAddr, { color: theme.muted }]}>
+                                {result.address}
+                              </Text>
+                            </View>
+                          </Pressable>
+                        ))}
+                      </View>
+                    )}
                     {pickOriginOnMap && (
-                      <>
-                        <Text style={{ color: theme.muted }}>Chạm vào vị trí xuất phát trên bản đồ để chọn.</Text>
-                        <LiveJourneyMap height={255} markers={[]} center={selectedDeparture} onSelectPoint={point => {
-                          setCustomOrigin({ ...point, name: 'Điểm đã chọn trên bản đồ' });
-                          setPickOriginOnMap(false);
-                          setOriginError('');
-                        }} />
-                      </>
+                      <View style={{ gap: 6 }}>
+                        <Text style={[styles.originSelectedSub, { color: theme.muted }]}>
+                          Chạm vào vị trí xuất phát trên bản đồ — ghim sao sẽ hiển thị ngay địa chỉ đã chọn.
+                        </Text>
+                        <LiveJourneyMap
+                          height={255}
+                          markers={[]}
+                          center={selectedDeparture}
+                          highlightPosition={{
+                            lat: selectedDeparture.lat,
+                            lng: selectedDeparture.lng,
+                            name: selectedDeparture.name,
+                          }}
+                          onSelectPoint={point => {
+                            setOriginError('');
+                            void resolveAndSetCustomOrigin(point.lat, point.lng, 'Điểm xuất phát trên bản đồ');
+                          }}
+                        />
+                      </View>
                     )}
                   </View>
                 )}
@@ -944,7 +1064,7 @@ export function TripWizardModal({
                         >
                           <AppIcon name="navigate" size={14} color={theme.primary} weight="duotone" />
                           <Text style={[styles.roadSummaryText, { color: theme.primary }]}>
-                            {effectiveOrigin?.name} → {destination.name} (~{roadDistanceKm} km): tự động chèn 2–3 điểm
+                            {selectedDeparture.name} → {destination.name} (~{roadDistanceKm} km): tự động chèn 2–3 điểm
                             dừng chân dọc tuyến{preferEvCharging ? ' (có trạm sạc VinFast)' : ''} ở Ngày 1 & Ngày về, mở
                             thẳng Google Maps dẫn đường từng chặng.
                           </Text>
@@ -1068,6 +1188,39 @@ export function TripWizardModal({
                       <Text style={[styles.changeLink, { color: theme.primary }]}>Chọn</Text>
                     </Pressable>
 
+                    {staySelection.mode !== 'AI' && numDays > 1 && (
+                      <View style={styles.twoCol}>
+                        <View style={{ flex: 1, gap: 4 }}>
+                          <Text style={[styles.miniLabel, { color: theme.muted }]}>Giờ nhận phòng</Text>
+                          <TextInput
+                            accessibilityLabel="Giờ nhận phòng"
+                            placeholder="14:00"
+                            placeholderTextColor={theme.muted}
+                            value={checkIn}
+                            onChangeText={setCheckIn}
+                            style={[
+                              styles.textInput,
+                              { backgroundColor: theme.surface, color: theme.ink, borderColor: theme.border },
+                            ]}
+                          />
+                        </View>
+                        <View style={{ flex: 1, gap: 4 }}>
+                          <Text style={[styles.miniLabel, { color: theme.muted }]}>Giờ trả phòng</Text>
+                          <TextInput
+                            accessibilityLabel="Giờ trả phòng"
+                            placeholder="11:30"
+                            placeholderTextColor={theme.muted}
+                            value={checkOut}
+                            onChangeText={setCheckOut}
+                            style={[
+                              styles.textInput,
+                              { backgroundColor: theme.surface, color: theme.ink, borderColor: theme.border },
+                            ]}
+                          />
+                        </View>
+                      </View>
+                    )}
+
                     {/* Must-Visit Places Selector Card */}
                     <View
                       style={[
@@ -1091,43 +1244,53 @@ export function TripWizardModal({
                           <AppIcon name="search" size={14} color={theme.primary} weight="bold" />
                           <Text style={[styles.addSpotBtnText, { color: theme.primary }]}>Tìm điểm</Text>
                         </Pressable>
-
-                    {staySelection.mode !== 'AI' && numDays > 1 && (
-                      <View style={styles.twoCol}>
-                        <TextInput accessibilityLabel="Giờ nhận phòng" placeholder="Nhận phòng · 14:00"
-                          placeholderTextColor={theme.muted} value={checkIn} onChangeText={setCheckIn}
-                          style={[styles.textInput, { flex: 1, color: theme.ink, borderColor: theme.border }]} />
-                        <TextInput accessibilityLabel="Giờ trả phòng" placeholder="Trả phòng · 11:30"
-                          placeholderTextColor={theme.muted} value={checkOut} onChangeText={setCheckOut}
-                          style={[styles.textInput, { flex: 1, color: theme.ink, borderColor: theme.border }]} />
-                      </View>
-                    )}
-
                       </View>
 
                       {mustVisitPlaces.length > 0 && (
                         <View style={styles.chipRow}>
-                          {mustVisitPlaces.map(p => (
-                            <View key={p.place_id} style={styles.fieldGroup}>
-                              <View style={[styles.pinnedChip, { backgroundColor: theme.primarySoft, borderColor: theme.primaryBorder }]}>
-                                <Text numberOfLines={1} style={[styles.pinnedChipText, { color: theme.primary }]}>{p.name}</Text>
-                                <Pressable accessibilityLabel={'Bỏ ' + p.name} onPress={() =>
-                                  setMustVisitPlaces(prev => prev.filter(x => x.place_id !== p.place_id))
-                                }>
-                                  <AppIcon name="close" size={16} color={theme.primary} weight="bold" />
+                          {mustVisitPlaces.map(p => {
+                            const assignedDay =
+                              visitDays[p.place_id] >= 1 && visitDays[p.place_id] <= numDays
+                                ? visitDays[p.place_id]
+                                : 0;
+                            return (
+                              <View key={p.place_id} style={styles.fieldGroup}>
+                                <View style={[styles.pinnedChip, { backgroundColor: theme.primarySoft, borderColor: theme.primaryBorder }]}>
+                                  <Text numberOfLines={1} style={[styles.pinnedChipText, { color: theme.primary }]}>{p.name}</Text>
+                                  <Pressable
+                                    accessibilityLabel={'Bỏ ' + p.name}
+                                    onPress={() => {
+                                      setMustVisitPlaces(prev => prev.filter(x => x.place_id !== p.place_id));
+                                      setVisitDays(prev => {
+                                        const next = { ...prev };
+                                        delete next[p.place_id];
+                                        return next;
+                                      });
+                                    }}
+                                  >
+                                    <AppIcon name="close" size={16} color={theme.primary} weight="bold" />
+                                  </Pressable>
+                                </View>
+                                <Pressable
+                                  accessibilityRole="button"
+                                  accessibilityLabel={'Chọn ngày cho ' + p.name}
+                                  onPress={() =>
+                                    setVisitDays(prev => {
+                                      const cur =
+                                        prev[p.place_id] >= 1 && prev[p.place_id] <= numDays
+                                          ? prev[p.place_id]
+                                          : 0;
+                                      return { ...prev, [p.place_id]: (cur + 1) % (numDays + 1) };
+                                    })
+                                  }
+                                >
+                                  <Text style={{ color: theme.primary }}>
+                                    {assignedDay ? 'Ngày ' + assignedDay : 'Tự xếp ngày'} · Đổi ngày
+                                  </Text>
                                 </Pressable>
                               </View>
-                              <Pressable accessibilityRole="button"
-                                accessibilityLabel={'Chọn ngày cho ' + p.name}
-                                onPress={() => setVisitDays(prev => ({
-                                  ...prev, [p.place_id]: ((prev[p.place_id] || 0) + 1) % (numDays + 1),
-                                }))}>
-                                <Text style={{ color: theme.primary }}>
-                                  {visitDays[p.place_id] ? 'Ngày ' + visitDays[p.place_id] : 'Tự xếp ngày'} · Đổi ngày
-                                </Text>
-                              </Pressable>
-                            </View>
-                          ))}
+                            );
+                          })}
                         </View>
                       )}
                     </View>
@@ -1173,7 +1336,9 @@ export function TripWizardModal({
                         />
                         <Text style={[styles.aiBadgeLabel, { color: theme.primary }]}>
                           {budgetMode === 'AI'
-                            ? 'DỰ TOÁN CHI PHÍ · ĐANG ÁP DỤNG'
+                            ? aiEstimate?.source === 'AI_LLM_CALIBRATED'
+                              ? 'DỰ TOÁN AI HIỆU CHỈNH · ĐANG ÁP DỤNG'
+                              : 'DỰ TOÁN CHI PHÍ · ĐANG ÁP DỤNG'
                             : 'DỰ TOÁN CHI PHÍ (THAM KHẢO)'}
                         </Text>
                       </View>
@@ -1869,5 +2034,43 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontFamily: fonts.sansMedium,
     lineHeight: 16,
+  },
+  originSelectedCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 10,
+    borderRadius: radius.md,
+    borderWidth: 1,
+  },
+  originSelectedTitle: {
+    fontSize: 13,
+    fontFamily: fonts.sansSemiBold,
+  },
+  originSelectedSub: {
+    fontSize: 11.5,
+    fontFamily: fonts.sans,
+    lineHeight: 16,
+  },
+  originResultsBox: {
+    borderRadius: radius.md,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  originResultRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+  },
+  originResultName: {
+    fontSize: 12.5,
+    fontFamily: fonts.sansSemiBold,
+  },
+  originResultAddr: {
+    fontSize: 11.5,
+    fontFamily: fonts.sans,
+    lineHeight: 15,
   },
 });

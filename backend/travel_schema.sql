@@ -95,7 +95,7 @@ CREATE TABLE IF NOT EXISTS trip_items (
     lng REAL,
     start_time TEXT NOT NULL,
     end_time TEXT NOT NULL,
-    duration_minutes INTEGER NOT NULL DEFAULT 60 CHECK (duration_minutes >= 5),
+    duration_minutes INTEGER NOT NULL DEFAULT 60 CHECK (duration_minutes >= 1),
     estimated_cost_vnd INTEGER NOT NULL DEFAULT 0 CHECK (estimated_cost_vnd >= 0),
     booking_code TEXT NOT NULL DEFAULT '',
     notes TEXT NOT NULL DEFAULT '',

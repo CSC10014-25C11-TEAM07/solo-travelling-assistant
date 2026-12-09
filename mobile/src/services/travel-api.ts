@@ -362,7 +362,7 @@ export type AssistantRichCardV3 =
   | { type: 'PLACE_LIST'; title: string; places: PlaceV3[] }
   | { type: 'WEATHER_CARD'; weather: DestinationWeather }
   | { type: 'TRIP_WIZARD_CTA'; title: string; subtitle: string; destination_id?: string }
-  | { type: 'REPLAN_PREVIEW'; title: string; trip_id: string; proposal_id: string; option_id: string; day_number: number; changes: { before: string; after: string }[] }
+  | { type: 'REPLAN_PREVIEW'; title: string; trip_id: string; proposal_id: string; option_id: string; day_number: number; changes: { before: string; after: string }[]; decision?: 'ACCEPT' | 'REJECT' | null }
   | { type: 'REPLAN_ACTION'; title: string; subtitle: string; trip_id: string; scenario: ReplanScenarioV3; user_note?: string }
   | { type: 'EXPENSE_LOGGED'; title: string; total_spent_vnd: number; budget_vnd?: number | null }
   | {
@@ -459,14 +459,47 @@ export async function fetchWeatherV3(params: {
   return request(`/api/v3/weather?${qs.toString()}`);
 }
 
-export async function geocodeV3(q: string, lat?: number, lng?: number) {
+export async function geocodeV3(
+  q: string,
+  lat?: number,
+  lng?: number,
+  options?: { city?: string; bounded?: boolean }
+) {
   const qs = new URLSearchParams({ q });
   if (lat !== undefined && lng !== undefined) {
     qs.set('lat', String(lat));
     qs.set('lng', String(lng));
   }
+  if (options?.city) {
+    qs.set('city', options.city);
+  }
+  if (options?.bounded) {
+    qs.set('bounded', 'true');
+  }
   return request(`/api/v3/geocode?${qs.toString()}`) as Promise<{
-    results: { place_id: string; name: string; address: string; lat: number; lng: number; google_maps_url: string }[];
+    results: {
+      place_id: string;
+      name: string;
+      address: string;
+      city?: string;
+      lat: number;
+      lng: number;
+      google_maps_url: string;
+    }[];
+  }>;
+}
+
+export async function reverseGeocodeV3(lat: number, lng: number) {
+  const qs = new URLSearchParams({ lat: String(lat), lng: String(lng) });
+  return request(`/api/v3/reverse-geocode?${qs.toString()}`) as Promise<{
+    result: {
+      name: string;
+      address: string;
+      city?: string;
+      lat: number;
+      lng: number;
+      source?: string;
+    };
   }>;
 }
 
@@ -522,6 +555,7 @@ export type TripBudgetEstimateV3 = {
   recommended_stay: TripStay | null;
   explanation: string;
   source: string;
+  ai_engine?: string | null;
 };
 
 export async function estimateTripBudgetV3(input: {

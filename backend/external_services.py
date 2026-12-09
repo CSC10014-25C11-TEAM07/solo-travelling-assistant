@@ -497,19 +497,80 @@ def fetch_osrm_route_v3(
 # ==================== GLOBAL SEARCH & LIVE OVERPASS DISCOVERY (v3) ====================
 
 
+_VN_PROVINCE_ALIASES: tuple[str, ...] = (
+    "ho chi minh", "tphcm", "tp hcm", "sai gon", "ha noi", "da nang", "hai phong", "can tho",
+    "bien hoa", "dong nai", "vung tau", "ba ria", "nha trang", "khanh hoa", "phan thiet",
+    "binh thuan", "da lat", "lam dong", "hue", "thua thien", "hoi an", "quang nam",
+    "phu quoc", "kien giang", "binh duong", "long an", "tay ninh", "tien giang", "ben tre",
+    "vinh long", "an giang", "ca mau", "dak lak", "buon ma thuot", "gia lai", "pleiku",
+    "quy nhon", "binh dinh", "phu yen", "tuy hoa", "ninh thuan", "phan rang", "quang ninh",
+    "ha long", "sapa", "sa pa", "lao cai", "ninh binh", "thanh hoa", "nghe an", "vinh",
+    "quang binh", "dong hoi",
+)
+
+
+def _norm_ascii(text: str) -> str:
+    import unicodedata
+
+    raw = unicodedata.normalize("NFD", (text or "").lower().replace("đ", "d"))
+    return "".join(ch for ch in raw if unicodedata.category(ch) != "Mn")
+
+
+def _query_mentions_explicit_locality(query: str) -> bool:
+    norm = _norm_ascii(query)
+    return any(alias in norm for alias in _VN_PROVINCE_ALIASES)
+
+
+def _format_nominatim_row(row: dict[str, Any], fallback_name: str) -> dict[str, Any]:
+    rlat = round(float(row["lat"]), 5)
+    rlng = round(float(row["lon"]), 5)
+    display = str(row.get("display_name") or fallback_name)
+    addr = row.get("address") if isinstance(row.get("address"), dict) else {}
+    house = str(addr.get("house_number") or "").strip()
+    road = str(addr.get("road") or addr.get("pedestrian") or addr.get("neighbourhood") or "").strip()
+    ward = str(addr.get("suburb") or addr.get("quarter") or addr.get("village") or "").strip()
+    district = str(addr.get("city_district") or addr.get("county") or addr.get("town") or "").strip()
+    city = str(addr.get("city") or addr.get("state") or addr.get("province") or "").strip()
+    short_parts = [p for p in (" ".join(filter(None, (house, road))), ward, district or city) if p]
+    name = str(row.get("name") or "").strip()
+    if not name or name.isdigit():
+        name = ", ".join(short_parts[:2]) if short_parts else display.split(",")[0].strip()
+    elif road and road.lower() not in name.lower() and house:
+        name = f"{house} {road}"
+    return {
+        "place_id": f"OSM-{row.get('osm_type', 'n')[:1].upper()}{row.get('osm_id', '')}",
+        "name": name[:120],
+        "address": display[:240],
+        "city": city or district,
+        "lat": rlat,
+        "lng": rlng,
+        "osm_type": str(row.get("type") or ""),
+        "source": "OSM_NOMINATIM",
+        "google_maps_url": f"https://www.google.com/maps/search/?api=1&query={rlat:.5f},{rlng:.5f}",
+    }
+
+
 def search_places_global(
     query: str,
     *,
     lat: float | None = None,
     lng: float | None = None,
+    city: str | None = None,
+    bounded: bool = False,
     country_codes: str | None = "vn",
     limit: int = 8,
 ) -> list[dict[str, Any]]:
-    """Search real cities, addresses, hotels, or POIs via OpenStreetMap Nominatim."""
+    """Search real cities, addresses, hotels, or POIs via OpenStreetMap Nominatim.
+
+    When `city` and/or `(lat, lng)` are provided and the query does not explicitly name another
+    province/city, prefer results inside the selected locality first so street searches stay
+    accurate to the user's chosen departure city instead of jumping to another province.
+    """
     cleaned = query.strip()
     if len(cleaned) < 2:
         return []
-    cache_key = f"glob:{country_codes}:{lat}:{lng}:{cleaned.lower()}:{limit}"
+    clean_city = (city or "").split("·")[0].strip()
+    cache_key = f"glob:{country_codes}:{lat}:{lng}:{clean_city.lower()}:{int(bounded)}:{cleaned.lower()}:{limit}"
     cached = _GEO_CACHE.get(cache_key)
     if cached and (time.monotonic() - cached[0]) < GEO_TTL_SECONDS:
         return cached[1]
@@ -517,45 +578,119 @@ def search_places_global(
     if _external_network_disabled():
         return []
 
-    params: dict[str, Any] = {
-        "q": cleaned,
-        "format": "json",
-        "addressdetails": 1,
-        "limit": limit,
-        "accept-language": "vi",
-    }
-    if country_codes:
-        params["countrycodes"] = country_codes
-    if lat is not None and lng is not None:
-        params["viewbox"] = f"{lng - 0.25:.4f},{lat + 0.25:.4f},{lng + 0.25:.4f},{lat - 0.25:.4f}"
+    def _run_nominatim(q_text: str, use_bounded: bool, box_delta: float = 0.38) -> list[dict[str, Any]]:
+        params: dict[str, Any] = {
+            "q": q_text,
+            "format": "json",
+            "addressdetails": 1,
+            "limit": limit,
+            "accept-language": "vi",
+        }
+        if country_codes:
+            params["countrycodes"] = country_codes
+        if lat is not None and lng is not None:
+            params["viewbox"] = (
+                f"{lng - box_delta:.4f},{lat + box_delta:.4f},{lng + box_delta:.4f},{lat - box_delta:.4f}"
+            )
+            if use_bounded:
+                params["bounded"] = 1
+        try:
+            with httpx.Client(timeout=4.5, headers={"User-Agent": HTTP_USER_AGENT}) as client:
+                resp = client.get("https://nominatim.openstreetmap.org/search", params=params)
+                resp.raise_for_status()
+                rows = resp.json()
+                if isinstance(rows, list):
+                    return [_format_nominatim_row(row, cleaned) for row in rows[:limit]]
+        except Exception:
+            pass
+        return []
 
+    explicit_locality = _query_mentions_explicit_locality(cleaned)
     results: list[dict[str, Any]] = []
+
+    if clean_city and not explicit_locality:
+        scoped_query = f"{cleaned}, {clean_city}"
+        results = _run_nominatim(scoped_query, use_bounded=bool(lat is not None and lng is not None), box_delta=0.45)
+        if not results and lat is not None and lng is not None:
+            results = _run_nominatim(cleaned, use_bounded=True, box_delta=0.45)
+        if not results:
+            results = _run_nominatim(scoped_query, use_bounded=False)
+
+    if not results:
+        if bounded and not explicit_locality and lat is not None and lng is not None:
+            results = _run_nominatim(cleaned, use_bounded=True, box_delta=0.45)
+        if not results:
+            results = _run_nominatim(cleaned, use_bounded=False)
+
+    # Deduplicate and rank local matches closest to the selected city anchor when applicable
+    deduped: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    for item in results:
+        pid = item["place_id"]
+        if pid not in seen_ids:
+            seen_ids.add(pid)
+            deduped.append(item)
+
+    if lat is not None and lng is not None and not explicit_locality and len(deduped) > 1:
+        import travel_store as tstore
+
+        city_norm = _norm_ascii(clean_city)
+        deduped.sort(
+            key=lambda it: (
+                0 if (city_norm and city_norm in _norm_ascii(it.get("address", ""))) else 1,
+                tstore.haversine_km(lat, lng, float(it["lat"]), float(it["lng"])),
+            )
+        )
+
+    _GEO_CACHE[cache_key] = (time.monotonic(), deduped[:limit])
+    return deduped[:limit]
+
+
+def reverse_geocode(lat: float, lng: float) -> dict[str, Any]:
+    """Resolve `(lat, lng)` into a readable Vietnamese street/ward/city label via Nominatim."""
+    rlat = round(float(lat), 5)
+    rlng = round(float(lng), 5)
+    cache_key = f"rev:{rlat:.4f},{rlng:.4f}"
+    cached = _GEO_CACHE.get(cache_key)
+    if cached and (time.monotonic() - cached[0]) < GEO_TTL_SECONDS:
+        return cached[1]
+
+    fallback = {
+        "name": f"Vị trí ({rlat:.4f}, {rlng:.4f})",
+        "address": f"Tọa độ {rlat:.5f}, {rlng:.5f}",
+        "city": "",
+        "lat": rlat,
+        "lng": rlng,
+        "source": "COORDINATES",
+    }
+    if _external_network_disabled():
+        return fallback
+
     try:
         with httpx.Client(timeout=4.5, headers={"User-Agent": HTTP_USER_AGENT}) as client:
-            resp = client.get("https://nominatim.openstreetmap.org/search", params=params)
+            resp = client.get(
+                "https://nominatim.openstreetmap.org/reverse",
+                params={
+                    "format": "json",
+                    "lat": rlat,
+                    "lon": rlng,
+                    "zoom": 18,
+                    "addressdetails": 1,
+                    "accept-language": "vi",
+                },
+            )
             resp.raise_for_status()
-            rows = resp.json()
-            if isinstance(rows, list):
-                for row in rows[:limit]:
-                    rlat = round(float(row["lat"]), 5)
-                    rlng = round(float(row["lon"]), 5)
-                    display = str(row.get("display_name") or cleaned)
-                    name = str(row.get("name") or display.split(",")[0]).strip()
-                    results.append({
-                        "place_id": f"OSM-{row.get('osm_type', 'n')[:1].upper()}{row.get('osm_id', '')}",
-                        "name": name,
-                        "address": display,
-                        "lat": rlat,
-                        "lng": rlng,
-                        "osm_type": str(row.get("type") or ""),
-                        "source": "OSM_NOMINATIM",
-                        "google_maps_url": f"https://www.google.com/maps/search/?api=1&query={rlat:.5f},{rlng:.5f}",
-                    })
+            row = resp.json()
+            if isinstance(row, dict) and row.get("display_name"):
+                formatted = _format_nominatim_row(
+                    {**row, "lat": rlat, "lon": rlng},
+                    fallback["name"],
+                )
+                _GEO_CACHE[cache_key] = (time.monotonic(), formatted)
+                return formatted
     except Exception:
         pass
-
-    _GEO_CACHE[cache_key] = (time.monotonic(), results)
-    return results
+    return fallback
 
 
 _OVERPASS_FILTERS: dict[str, tuple[str, str]] = {

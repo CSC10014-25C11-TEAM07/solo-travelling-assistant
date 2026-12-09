@@ -637,12 +637,28 @@ def get_weather_v3(
 @router.get("/geocode")
 def geocode_v3(
     q: str = Query(min_length=2, max_length=160),
-    lat: float | None = Query(default=None),
-    lng: float | None = Query(default=None),
+    lat: float | None = Query(default=None, ge=-90, le=90),
+    lng: float | None = Query(default=None, ge=-180, le=180),
+    city: str | None = Query(default=None, max_length=100),
+    bounded: bool = Query(default=False),
     user_id: Annotated[str, Depends(current_user)] = "",
 ):
     _ = user_id
-    return {"results": ext.search_places_global(q, lat=lat, lng=lng, country_codes="vn", limit=8)}
+    return {
+        "results": ext.search_places_global(
+            q, lat=lat, lng=lng, city=city, bounded=bounded, country_codes="vn", limit=8
+        )
+    }
+
+
+@router.get("/reverse-geocode")
+def reverse_geocode_v3(
+    lat: float = Query(ge=-90, le=90),
+    lng: float = Query(ge=-180, le=180),
+    user_id: Annotated[str, Depends(current_user)] = "",
+):
+    _ = user_id
+    return {"result": ext.reverse_geocode(lat, lng)}
 
 
 # ==================== SAVED PLACES (WISHLIST) ====================
@@ -981,7 +997,7 @@ def add_item_to_day(
             "lat": payload.lat,
             "lng": payload.lng,
             "start_time": planner.to_clock(start_m),
-            "end_time": planner.to_clock(min(planner.to_min("23:30"), start_m + dur)),
+            "end_time": planner.to_clock(min(planner.to_min("23:59"), start_m + dur)),
             "duration_minutes": dur,
             "estimated_cost_vnd": payload.estimated_cost_vnd or 0,
             "booking_code": payload.booking_code,
@@ -995,8 +1011,11 @@ def add_item_to_day(
     existing_items.append(new_item)
     existing_items.sort(key=lambda x: (planner.to_min(x["start_time"]), x["title"]))
     reflowed = planner.reflow_day_items(
-        existing_items, transport_mode=trip["transport_mode"],
-        from_index=existing_items.index(new_item), keep_start_id=new_item["item_id"] if payload.start_time else None,
+        existing_items,
+        stay=trip.get("stay"),
+        transport_mode=trip["transport_mode"],
+        from_index=existing_items.index(new_item),
+        keep_start_id=new_item["item_id"] if payload.start_time else None,
     )
     updated = tstore.replace_day_items(trip_id, user_id, day_number, reflowed, expected_version=trip["version"])
     assert updated is not None
@@ -1059,7 +1078,7 @@ def patch_trip_item(
             sm = planner.to_min(payload.start_time or item["start_time"])
             dur = int(payload.duration_minutes or item["duration_minutes"])
             item["start_time"] = planner.to_clock(sm)
-            item["end_time"] = planner.to_clock(min(planner.to_min("23:30"), sm + dur))
+            item["end_time"] = planner.to_clock(min(planner.to_min("23:59"), sm + dur))
             item["duration_minutes"] = dur
 
     if payload.time_locked is not None:
@@ -1079,13 +1098,19 @@ def patch_trip_item(
             raise APIError(404, "DAY_NOT_FOUND", "Ngày đích không tồn tại trong chuyến đi.")
         moved = src_items.pop(target_idx)
         changes[src_day["day_number"]] = planner.reflow_day_items(
-            src_items, transport_mode=trip["transport_mode"], from_index=target_idx,
+            src_items,
+            stay=trip.get("stay"),
+            transport_mode=trip["transport_mode"],
+            from_index=target_idx,
         )
         dst_items = copy.deepcopy(dst_day["items"])
         dst_items.append(moved)
         dst_items.sort(key=lambda x: planner.to_min(x["start_time"]))
         changes[dst_day["day_number"]] = planner.reflow_day_items(
-            dst_items, transport_mode=trip["transport_mode"], from_index=dst_items.index(moved),
+            dst_items,
+            stay=trip.get("stay"),
+            transport_mode=trip["transport_mode"],
+            from_index=dst_items.index(moved),
             keep_start_id=item_id if start_changed else None,
         )
     else:
@@ -1093,7 +1118,10 @@ def patch_trip_item(
             src_items.sort(key=lambda x: planner.to_min(x["start_time"]))
         if start_changed or duration_changed or route_changed or payload.swap_place_id:
             src_items = planner.reflow_day_items(
-                src_items, transport_mode=trip["transport_mode"], from_index=min(target_idx, src_items.index(item)),
+                src_items,
+                stay=trip.get("stay"),
+                transport_mode=trip["transport_mode"],
+                from_index=min(target_idx, src_items.index(item)),
                 keep_start_id=item_id if start_changed else None,
             )
         changes[src_day["day_number"]] = src_items
@@ -1120,7 +1148,12 @@ def delete_trip_item(
         if any(it["item_id"] == item_id for it in d["items"]):
             remaining = [copy.deepcopy(it) for it in d["items"] if it["item_id"] != item_id]
             deleted_index = next(i for i, it in enumerate(d["items"]) if it["item_id"] == item_id)
-            reflowed = planner.reflow_day_items(remaining, transport_mode=trip["transport_mode"], from_index=deleted_index)
+            reflowed = planner.reflow_day_items(
+                remaining,
+                stay=trip.get("stay"),
+                transport_mode=trip["transport_mode"],
+                from_index=deleted_index,
+            )
             updated = tstore.replace_day_items(trip_id, user_id, d["day_number"], reflowed, expected_version=trip["version"])
             assert updated is not None
             enriched = planner.enrich_trip(updated, include_weather=True)
@@ -1177,16 +1210,32 @@ def optimize_route_for_day(
         raise APIError(404, "DAY_NOT_FOUND", "Không tìm thấy ngày cần tối ưu.")
 
     note = None
-    try:
-        optimized = planner.optimize_day_route(
-            day["items"], stay=trip.get("stay"), transport_mode=trip["transport_mode"]
-        )
-    except planner.ScheduleConflict as exc:
+    movable_count = sum(
+        1
+        for it in day["items"]
+        if it.get("status") == "PLANNED"
+        and not it.get("time_locked")
+        and it["item_type"] not in ("STAY", "TRANSPORT", "NOTE")
+        and it.get("lat") is not None
+    )
+    if movable_count <= 1:
+        note = "Ngày này có ít hơn 2 điểm linh hoạt (hoặc các điểm đã khóa giờ cố định) nên giữ nguyên thứ tự hiện tại."
         updated = trip
-        note = f"Đã giữ thứ tự hiện tại. {exc}"
     else:
-        updated = tstore.replace_day_items(trip_id, user_id, day_number, optimized, expected_version=trip["version"])
-        assert updated is not None
+        try:
+            optimized = planner.optimize_day_route(
+                day["items"], stay=trip.get("stay"), transport_mode=trip["transport_mode"]
+            )
+        except planner.ScheduleConflict as exc:
+            updated = tstore.load_trip(trip_id, user_id) or trip
+            note = f"Đã giữ thứ tự hiện tại. {exc}"
+        else:
+            before_ids = [it["item_id"] for it in day["items"]]
+            after_ids = [it["item_id"] for it in optimized]
+            if before_ids == after_ids:
+                note = "Thứ tự hiện tại đã là tuyến hợp lý nhất theo khoảng cách và giờ mở cửa."
+            updated = tstore.replace_day_items(trip_id, user_id, day_number, optimized, expected_version=trip["version"])
+            assert updated is not None
     enriched = planner.enrich_trip(updated, include_weather=True)
     return {"trip": _resolve_trip_photos(enriched, origin_url), "optimization_note": note}
 

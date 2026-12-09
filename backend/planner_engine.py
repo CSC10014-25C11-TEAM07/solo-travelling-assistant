@@ -182,6 +182,7 @@ def select_stay_for_trip(
     custom_stay: dict[str, Any] | None,
     budget_vnd: int | None,
     nights: int,
+    rooms: int = 1,
     budget_tier: str = "MODERATE",
     reserved_non_stay_vnd: int = 0,
 ) -> dict[str, Any] | None:
@@ -245,9 +246,10 @@ def select_stay_for_trip(
         }
 
     if budget_vnd:
-        # Honor total trip budget by accounting for transport & daily meals/activities first
-        ratio_cap = int((budget_vnd * 0.42) / max(1, nights))
-        rem_cap = int(max(220_000, budget_vnd - reserved_non_stay_vnd) / max(1, nights))
+        # Honor total trip budget by accounting for transport & daily meals/activities and room count
+        room_nights = max(1, nights * max(1, rooms))
+        ratio_cap = int((budget_vnd * 0.42) / room_nights)
+        rem_cap = int(max(220_000, budget_vnd - reserved_non_stay_vnd) / room_nights)
         nightly_cap = max(220_000, min(ratio_cap, rem_cap))
     else:
         nightly_cap = {"BUDGET": 450_000, "MODERATE": 800_000, "COMFORT": 1_500_000, "LUXURY": 4_000_000}.get(
@@ -487,7 +489,8 @@ def _build_slot_schedule(
             prospective_start = round_up_5(max(open_m, cursor + t_min + 20))
 
         if role in meal_windows and prospective_start > to_min(meal_windows[role][1]):
-            continue
+            if not is_pinned:
+                continue
         min_fit = 30 if is_pinned else 40
         end_m = prospective_start + dur
         if end_m > close_m:
@@ -496,7 +499,7 @@ def _build_slot_schedule(
                 if prospective_start + dur > close_m:
                     dur = max(25, close_m - prospective_start)
                 end_m = prospective_start + dur
-            elif is_pinned and role not in meal_windows and open_m <= cursor + t_min and close_m - (cursor + t_min) >= 30:
+            elif is_pinned and open_m <= cursor + t_min and close_m - (cursor + t_min) >= 30:
                 prospective_start = round_up_5(max(open_m, cursor + t_min))
                 dur = max(30, min(dur, close_m - prospective_start))
                 end_m = prospective_start + dur
@@ -920,16 +923,68 @@ def normalize_party(group: str, party: dict[str, int] | None) -> dict[str, int]:
     return {"adults": adults, "children": children}
 
 
-def budget_quantities(group: str, party: dict[str, int] | None, mode: str) -> dict[str, int]:
+def budget_quantities(group: str, party: dict[str, int] | None, mode: str) -> dict[str, Any]:
     counts = normalize_party(group, party)
-    people = counts["adults"] + counts["children"]
-    seats = {"MOTORBIKE": 2, "CAR": 4}.get(mode)
+    adults = counts["adults"]
+    children = counts["children"]
+    people = adults + children
+    # Family rooming: 2 adults + 1 child share 1 room; additional children add 0.65 room-bed capacity
+    effective_beds = adults + max(0, children - (adults // 2)) * 0.65
+    rooms = max(1, math.ceil(effective_beds / 2.0))
+    m = (mode or "LOCAL_ONLY").upper()
+    seats = {"MOTORBIKE": 2, "CAR": 4, "LOCAL_ONLY": 4}.get(m)
+    transport_units = max(1, math.ceil(people / seats)) if seats else people
     return {
         **counts,
         "people": people,
-        "rooms": math.ceil(people / 2),
-        "transport_units": math.ceil(people / seats) if seats else people,
+        "rooms": rooms,
+        "transport_units": transport_units,
+        "food_units": round(adults + children * 0.6, 2),
+        "activity_units": round(adults + children * 0.5, 2),
+        "intercity_ticket_units": round(adults + children * 0.75, 2),
+        "local_vehicle_units": max(1, math.ceil(people / 4)),
     }
+
+
+_INTEREST_DAILY_DELTAS: dict[str, tuple[int, int]] = {
+    # (food_delta_vnd_per_adult_per_day, activity_delta_vnd_per_adult_per_day)
+    "food": (95_000, 0),
+    "cafe": (65_000, 0),
+    "coffee": (65_000, 0),
+    "nightlife": (70_000, 65_000),
+    "cloud_hunting": (15_000, 90_000),
+    "sunrise": (15_000, 85_000),
+    "checkin": (0, 80_000),
+    "photo": (0, 75_000),
+    "culture": (0, 55_000),
+    "nature": (0, 45_000),
+    "adventure": (15_000, 160_000),
+    "relax": (55_000, 110_000),
+}
+
+
+def _count_weekend_nights(start_date: date, nights: int) -> int:
+    return sum(
+        1 for offset in range(max(0, nights))
+        if (start_date + timedelta(days=offset)).weekday() in (4, 5)  # Friday & Saturday nights
+    )
+
+
+def _catalog_price_medians(user_id: str, dest_id: str) -> dict[str, int]:
+    places = tstore.query_places(user_id=user_id, destination_id=dest_id, limit=250)
+    by_cat: dict[str, list[int]] = {"FOOD": [], "CAFE": [], "SIGHTSEEING": [], "STAY": []}
+    for p in places:
+        cat = p.get("category")
+        if cat in by_cat:
+            val = avg_price(p)
+            if val > 0:
+                by_cat[cat].append(val)
+    medians: dict[str, int] = {}
+    for cat, vals in by_cat.items():
+        if vals:
+            vals.sort()
+            medians[cat.lower()] = vals[len(vals) // 2]
+    return medians
 
 
 def estimate_trip_budget(
@@ -948,12 +1003,13 @@ def estimate_trip_budget(
     must_include_place_ids: list[str] | None = None,
     origin: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Compute a grounded, realistic AI-recommended trip budget preview strictly honoring
-    all user-chosen options (dates, transport, stay, and preferred must-visit places)
-    without modifying or overriding any prior user selection.
+    """Compute a grounded, responsive, optionally LLM-calibrated trip budget preview strictly
+    honoring all user-chosen options (dates, party, transport, origin distance, stay, interests,
+    and preferred must-visit places) without modifying or overriding any prior user selection.
     """
     days_count = max(1, (end_date - start_date).days + 1)
     nights = max(0, days_count - 1)
+    weekend_nights = _count_weekend_nights(start_date, nights)
     center_lat = float(destination.get("center_lat") or destination["lat"])
     center_lng = float(destination.get("center_lng") or destination["lng"])
 
@@ -961,7 +1017,16 @@ def estimate_trip_budget(
     budget_tier = profile.get("budget_tier", "MODERATE")
 
     quantities = budget_quantities(travel_group, party, transport_mode)
-    transport_vnd = _estimate_transport_cost(transport_mode, days_count, origin, center_lat, center_lng) * quantities["transport_units"]
+    pace_key = (pace or "BALANCED").upper()
+    transport_vnd = _estimate_transport_cost_for_party(
+        transport_mode=transport_mode,
+        days_count=days_count,
+        origin=origin,
+        dest_lat=center_lat,
+        dest_lng=center_lng,
+        quantities=quantities,
+        pace=pace_key,
+    )
     has_user_stay = bool(stay_place_id or (custom_stay and custom_stay.get("name")))
     recommended_stay = select_stay_for_trip(
         user_id=user_id,
@@ -970,35 +1035,69 @@ def estimate_trip_budget(
         custom_stay=custom_stay,
         budget_vnd=None,
         nights=nights,
+        rooms=quantities["rooms"],
         budget_tier=budget_tier,
-        reserved_non_stay_vnd=transport_vnd + days_count * 260_000,
+        reserved_non_stay_vnd=transport_vnd + int(days_count * 260_000 * quantities["food_units"]),
     )
-    stay_vnd = (
-        int(recommended_stay.get("price_per_night_vnd") or 0) * nights * quantities["rooms"]
-        if (recommended_stay and nights > 0)
-        else 0
-    )
+    if recommended_stay and nights > 0:
+        nightly_rate = int(recommended_stay.get("price_per_night_vnd") or 0)
+        if has_user_stay:
+            stay_vnd = nightly_rate * nights * quantities["rooms"]
+        else:
+            # Apply realistic ~12% weekend surcharge on AI-recommended stays for Fri/Sat nights
+            weekday_nights = max(0, nights - weekend_nights)
+            stay_vnd = _round_50k(
+                nightly_rate * quantities["rooms"] * (weekday_nights + weekend_nights * 1.12)
+            )
+    else:
+        stay_vnd = 0
 
-    # Calibrate daily food & activity baseline from destination avg budget + pace + group
+    # Calibrate daily food & activity baseline from destination avg budget + catalog medians + pace + EVERY interest
     dest_daily_ref = int(destination.get("avg_daily_budget_vnd") or 1_050_000)
     city_factor = max(0.85, min(1.45, dest_daily_ref / 1_000_000.0))
-    pace_key = (pace or "BALANCED").upper()
-    pace_food = {"RELAXED": 260_000, "BALANCED": 330_000, "PACKED": 400_000}.get(pace_key, 330_000)
-    pace_act = {"RELAXED": 130_000, "BALANCED": 190_000, "PACKED": 260_000}.get(pace_key, 190_000)
+    cat_medians = _catalog_price_medians(user_id, destination["destination_id"])
+    catalog_food_ref = cat_medians.get("food", 110_000)
+    catalog_cafe_ref = cat_medians.get("cafe", 60_000)
+    catalog_sight_ref = cat_medians.get("sightseeing", 90_000)
 
-    interest_set = ai_planner.expand_interests(interests)
-    interest_act_bonus = (
-        35_000 if ({"adventure", "culture", "photo", "checkin", "cloud_hunting", "sunrise"} & interest_set) else 0
-    )
+    pace_food = {
+        "RELAXED": max(240_000, int(catalog_food_ref * 2.0 + catalog_cafe_ref * 0.8)),
+        "BALANCED": max(310_000, int(catalog_food_ref * 2.5 + catalog_cafe_ref * 1.1)),
+        "PACKED": max(390_000, int(catalog_food_ref * 3.0 + catalog_cafe_ref * 1.4)),
+    }.get(pace_key, 320_000)
+    pace_act = {
+        "RELAXED": max(110_000, int(catalog_sight_ref * 1.3)),
+        "BALANCED": max(175_000, int(catalog_sight_ref * 2.0)),
+        "PACKED": max(250_000, int(catalog_sight_ref * 2.8)),
+    }.get(pace_key, 180_000)
 
-    base_food_vnd = days_count * pace_food * city_factor
-    base_act_vnd = days_count * (pace_act + interest_act_bonus) * city_factor
+    raw_interests = sorted({str(x).strip().lower() for x in (interests or []) if str(x).strip()})
+    interest_food_bonus = 0
+    interest_act_bonus = 0
+    seen_interest_buckets: set[str] = set()
+    for key in raw_interests:
+        canon = "cafe" if key == "coffee" else ("checkin" if key == "photo" else ("cloud_hunting" if key == "sunrise" else key))
+        if canon in seen_interest_buckets:
+            continue
+        seen_interest_buckets.add(canon)
+        f_delta, a_delta = _INTEREST_DAILY_DELTAS.get(canon, (0, 25_000))
+        interest_food_bonus += f_delta
+        interest_act_bonus += a_delta
+
+    # Apply diminishing returns when many interests are picked so cost stays realistic yet responsive to every toggle
+    if interest_food_bonus > 0:
+        interest_food_bonus = int(round(interest_food_bonus * 0.72))
+    if interest_act_bonus > 0:
+        interest_act_bonus = int(round(interest_act_bonus * 0.68))
+
+    base_food_per_unit = days_count * (pace_food + interest_food_bonus) * city_factor
+    base_act_per_unit = days_count * (pace_act + interest_act_bonus) * city_factor
 
     # Factor in actual pricing of user-selected must-visit places when provided
     pinned_food_sum = 0
     pinned_food_count = 0
     pinned_act_sum = 0
-    pinned_count = 0
+    pinned_names: list[dict[str, Any]] = []
     if must_include_place_ids:
         cat_map = tstore.catalog_by_id(user_id, include_en_route=False)
         seen_pins: set[str] = set()
@@ -1009,8 +1108,8 @@ def estimate_trip_budget(
             if not place:
                 continue
             seen_pins.add(pid)
-            pinned_count += 1
             p_cost = avg_price(place)
+            pinned_names.append({"name": place["name"], "category": place.get("category"), "avg_price_vnd": p_cost})
             if place.get("category") in ("FOOD", "CAFE"):
                 pinned_food_sum += p_cost
                 pinned_food_count += 1
@@ -1019,13 +1118,81 @@ def estimate_trip_budget(
 
     # Blend pinned costs cleanly so choosing pricey restaurants/tickets visibly adjusts the preview
     # Only subtract food/cafe pins from remaining daily meal allowance (never sightseeing pins).
-    food_vnd = _round_50k(max(base_food_vnd, pinned_food_sum + max(0, days_count * 2 - pinned_food_count) * 95_000))
-    activities_vnd = _round_50k(max(base_act_vnd, pinned_act_sum + days_count * 80_000))
+    food_per_unit = max(base_food_per_unit, pinned_food_sum + max(0, days_count * 2 - pinned_food_count) * 95_000)
+    act_per_unit = max(base_act_per_unit, pinned_act_sum + days_count * 80_000)
 
-    food_vnd *= quantities["people"]
-    activities_vnd *= quantities["people"]
+    food_vnd = _round_50k(food_per_unit * quantities["food_units"])
+    activities_vnd = _round_50k(act_per_unit * quantities["activity_units"])
     subtotal = stay_vnd + transport_vnd + food_vnd + activities_vnd
     buffer_vnd = _round_50k(max(150_000, subtotal * 0.12))
+
+    # Optional LLM Calibration (runs when online & configured, cached 10m for exact 1-to-1 parity with generation)
+    origin_dist_km = (
+        round(tstore.haversine_km(float(origin["lat"]), float(origin["lng"]), center_lat, center_lng) * 1.3, 1)
+        if origin and origin.get("lat") is not None and origin.get("lng") is not None
+        else None
+    )
+    ai_source = "AI_ESTIMATE"
+    ai_engine: str | None = None
+    ai_explanation: str | None = None
+
+    llm_ctx = {
+        "destination": destination["name"],
+        "destination_id": destination["destination_id"],
+        "start_date": start_date.isoformat(),
+        "end_date": end_date.isoformat(),
+        "days_count": days_count,
+        "nights": nights,
+        "weekend_nights": weekend_nights,
+        "origin_name": (origin or {}).get("name") or "",
+        "origin_road_km": origin_dist_km,
+        "transport_mode": (transport_mode or "LOCAL_ONLY").upper(),
+        "travel_group": travel_group,
+        "adults": quantities["adults"],
+        "children": quantities["children"],
+        "rooms": quantities["rooms"],
+        "pace": pace_key,
+        "interests": raw_interests,
+        "has_user_stay": has_user_stay,
+        "stay_name": recommended_stay["name"] if recommended_stay else "",
+        "pinned_places": pinned_names,
+        "catalog_medians_vnd": cat_medians,
+        "baseline_vnd": {
+            "stay_vnd": stay_vnd,
+            "transport_vnd": transport_vnd,
+            "food_vnd": food_vnd,
+            "activities_vnd": activities_vnd,
+            "buffer_vnd": buffer_vnd,
+        },
+    }
+    ai_cal, ai_meta = ai_planner.estimate_budget_with_ai(context=llm_ctx)
+    if ai_cal:
+        def _bounded_round(ai_val: Any, base_val: int, lo: float = 0.70, hi: float = 1.65) -> int:
+            try:
+                val = int(ai_val)
+            except Exception:
+                return base_val
+            if base_val <= 0:
+                return 0
+            clamped = max(int(base_val * lo), min(int(base_val * hi), val))
+            return _round_50k(clamped)
+
+        if nights == 0:
+            stay_vnd = 0
+        elif not has_user_stay and stay_vnd > 0:
+            stay_vnd = _bounded_round(ai_cal.get("stay_vnd"), stay_vnd, 0.75, 1.45)
+
+        transport_vnd = _bounded_round(ai_cal.get("transport_vnd"), transport_vnd, 0.70, 1.65)
+        food_vnd = _bounded_round(ai_cal.get("food_vnd"), food_vnd, 0.75, 1.55)
+        activities_vnd = _bounded_round(ai_cal.get("activities_vnd"), activities_vnd, 0.70, 1.65)
+        subtotal = stay_vnd + transport_vnd + food_vnd + activities_vnd
+        buffer_vnd = _bounded_round(ai_cal.get("buffer_vnd"), _round_50k(max(150_000, subtotal * 0.12)), 0.70, 1.50)
+        cand_exp = str(ai_cal.get("explanation_vi") or "").strip()
+        if cand_exp:
+            ai_explanation = cand_exp
+        ai_source = "AI_LLM_CALIBRATED"
+        ai_engine = f"{ai_meta.get('provider', 'openai')}:{ai_meta.get('model', 'gpt-6.2-sol')}"
+
     recommended_total = _round_50k(subtotal + buffer_vnd)
     range_min = _round_50k(max(200_000, subtotal * 0.92))
     range_max = _round_50k(recommended_total * 1.18)
@@ -1041,19 +1208,33 @@ def estimate_trip_budget(
     pace_vi = {"RELAXED": "thư giãn", "BALANCED": "cân bằng", "PACKED": "khám phá trọn vẹn"}.get(
         pace_key, "cân bằng"
     )
+    party_note = (
+        f"{quantities['adults']} người lớn + {quantities['children']} trẻ em"
+        if quantities["children"] > 0
+        else (f"{quantities['adults']} người lớn" if quantities["adults"] > 1 else "1 người")
+    )
+    origin_note = (
+        f" từ {origin['name']} (~{int(round(origin_dist_km))} km)"
+        if origin and origin.get("name") and origin_dist_km is not None and (transport_mode or "").upper() != "LOCAL_ONLY"
+        else ""
+    )
     if recommended_stay and nights > 0:
+        room_suffix = f" ({quantities['rooms']} phòng)" if quantities["rooms"] > 1 else ""
         stay_note = (
-            f" lưu trú {nights} đêm tại {recommended_stay['name']} (bạn đã chọn),"
+            f" lưu trú {nights} đêm{room_suffix} tại {recommended_stay['name']} (bạn đã chọn),"
             if has_user_stay
-            else f" lưu trú {nights} đêm (ước tính theo {recommended_stay['name']}),"
+            else f" lưu trú {nights} đêm{room_suffix} (ước tính theo {recommended_stay['name']}),"
         )
     else:
         stay_note = ""
-    pin_note = f" {pinned_count} địa điểm ưu tiên đã chọn," if pinned_count > 0 else ""
-    explanation = (
-        f"Ước tính chi phí cho {days_count}N{nights}Đ tại {destination['name']} ({mode_vi}, {pace_vi}): "
-        f"bao gồm{stay_note}{pin_note} di chuyển, ăn uống, tham quan và ~12% dự phòng."
+    pin_note = f" {len(pinned_names)} địa điểm ưu tiên đã chọn," if pinned_names else ""
+    fallback_explanation = (
+        f"Dự toán cho {party_note}, {days_count}N{nights}Đ tại {destination['name']} ({mode_vi}{origin_note}, {pace_vi}): "
+        f"gồm{stay_note}{pin_note} di chuyển, ăn uống, trải nghiệm theo sở thích và ~12% dự phòng."
     )
+    explanation = ai_explanation or fallback_explanation
+    if has_user_stay and recommended_stay and recommended_stay["name"] not in explanation:
+        explanation = f"{explanation} (Đã giữ nguyên giá lưu trú tại {recommended_stay['name']}.)"
 
     return {
         "destination_id": destination["destination_id"],
@@ -1061,7 +1242,13 @@ def estimate_trip_budget(
         "days_count": days_count,
         "nights": nights,
         "recommended_budget_vnd": recommended_total,
-        "quantities": quantities,
+        "quantities": {
+            "adults": quantities["adults"],
+            "children": quantities["children"],
+            "people": quantities["people"],
+            "rooms": quantities["rooms"],
+            "transport_units": quantities["transport_units"],
+        },
         "range_min_vnd": range_min,
         "range_max_vnd": range_max,
         "breakdown": {
@@ -1073,7 +1260,8 @@ def estimate_trip_budget(
         },
         "recommended_stay": recommended_stay,
         "explanation": explanation,
-        "source": "AI_ESTIMATE",
+        "source": ai_source,
+        "ai_engine": ai_engine,
     }
 
 
@@ -1559,14 +1747,22 @@ def generate_realistic_trip(
     profile = tstore.get_traveler_profile(user_id)
     budget_tier = profile.get("budget_tier", "MODERATE")
     if budget_vnd:
-        per_day = budget_vnd / max(1, days_count)
+        per_day = budget_vnd / max(1.0, days_count * max(1.0, float(quantities["food_units"])))
         budget_tier = "BUDGET" if per_day < 700_000 else ("MODERATE" if per_day <= 1_400_000 else "COMFORT")
 
     weather = ext.fetch_destination_weather(
         center_lat, center_lng, destination["name"], start_date=start_date.isoformat(), days=min(7, days_count)
     )
-    transport_est = _estimate_transport_cost(transport_mode, days_count, origin, center_lat, center_lng) * quantities["transport_units"]
-    reserved_non_stay = transport_est + days_count * 260_000
+    transport_est = _estimate_transport_cost_for_party(
+        transport_mode=transport_mode,
+        days_count=days_count,
+        origin=origin,
+        dest_lat=center_lat,
+        dest_lng=center_lng,
+        quantities=quantities,
+        pace=pace,
+    )
+    reserved_non_stay = transport_est + int(days_count * 260_000 * quantities["food_units"])
     has_user_stay = bool(stay_place_id or (custom_stay and custom_stay.get("name")))
     if not has_user_stay and estimated_stay is not None:
         # Keep exact 1-to-1 parity with the stay shown in the AI cost preview card
@@ -1579,6 +1775,7 @@ def generate_realistic_trip(
             custom_stay=custom_stay,
             budget_vnd=budget_vnd,
             nights=nights,
+            rooms=quantities["rooms"],
             budget_tier=budget_tier,
             reserved_non_stay_vnd=reserved_non_stay,
         )
@@ -1624,9 +1821,9 @@ def generate_realistic_trip(
 
 
     # Budget left after stay & estimated transport
-    stay_total_est = (stay["price_per_night_vnd"] * nights) if (stay and nights > 0) else 0
+    stay_total_est = (stay["price_per_night_vnd"] * nights * quantities["rooms"]) if (stay and nights > 0) else 0
     remaining_act_budget = (
-        max(150_000 * days_count, budget_vnd - stay_total_est - transport_est)
+        max(150_000 * days_count, int((budget_vnd - stay_total_est - transport_est) / max(1.0, float(quantities["food_units"]))))
         if budget_vnd
         else None
     )
@@ -1687,16 +1884,20 @@ def generate_realistic_trip(
                     prefer_ev_charging=prefer_ev_charging,
                 )
                 milestones.extend(corridor_ms)
-                return_start = max(departure_m, arrive_dest_m + 45)
-                return_ms, _, _ = _build_corridor_leg_milestones(
-                    dest_id=dest_id, origin_name=destination["name"], origin_coords=stay_coords,
-                    dest_name=origin_name, dest_coords=(float(origin["lat"]), float(origin["lng"])),
-                    depart_m=return_start, transport_mode=transport_mode, direction="RETURN",
-                    prefer_ev_charging=prefer_ev_charging, exclude_place_ids=c_ids,
-                )
-                milestones.extend(return_ms)
+                return_start = max(departure_m, arrive_dest_m + 60)
+                try:
+                    return_ms, _, _ = _build_corridor_leg_milestones(
+                        dest_id=dest_id, origin_name=destination["name"], origin_coords=stay_coords,
+                        dest_name=origin_name, dest_coords=(float(origin["lat"]), float(origin["lng"])),
+                        depart_m=return_start, transport_mode=transport_mode, direction="RETURN",
+                        prefer_ev_charging=prefer_ev_charging, exclude_place_ids=c_ids,
+                    )
+                    milestones.extend(return_ms)
+                    day_end_m = max(arrive_dest_m + 45, return_start - 10)
+                except ScheduleConflict:
+                    # For long 1-day corridors (e.g. TP.HCM -> Da Lat), keep outbound + destination exploration cleanly
+                    day_end_m = to_min("21:00")
                 day_start_m = arrive_dest_m
-                day_end_m = return_start - 10
                 day_title = f"{origin_name} → {destination['name']} · Dừng chân dọc tuyến & Khám phá"
             else:
                 day_start_m = min(arrival_m, to_min("09:00")) if arrival_time == "11:00" else arrival_m
@@ -1882,11 +2083,10 @@ def generate_realistic_trip(
                 rng=rng,
             )
             if materialized is not None:
-                days_with_auto_pins = sum(
-                    any(it.get("place_id") in pinned_ids - explicit_days.keys() for it in d["items"])
-                    for d in materialized
-                )
-                if days_with_auto_pins < min(days_count, len(auto_places), 2) or any(
+                all_materialized_ids = {
+                    it.get("place_id") for d in materialized for it in d["items"] if it.get("place_id")
+                }
+                if (pinned_ids - all_materialized_ids) or any(
                     not any(it.get("place_id") == pid for it in materialized[number - 1]["items"])
                     for pid, number in explicit_days.items()
                 ):
@@ -1972,16 +2172,30 @@ def generate_realistic_trip(
             last = next((it for it in reversed(items) if it.get("lat") is not None and it.get("lng") is not None), None)
             if last is None or (last["lat"], last["lng"]) == stay_coords:
                 continue
-            _, matrix = ext.fetch_osrm_duration_matrix([(last["lat"], last["lng"]), stay_coords], transport_mode)
-            returns_at = to_min(last["end_time"]) + matrix[0][1]
+            dist_m, dur_m, routed_m = ext.fetch_route_matrix([(last["lat"], last["lng"]), stay_coords], transport_mode)
+            returns_at = to_min(last["end_time"]) + dur_m[0][1]
             if returns_at + 15 <= to_min("23:59"):
-                items.append(_milestone_item(
+                ret_item = _milestone_item(
                     item_type="STAY", title=f"Về nơi lưu trú · {stay['name']}",
                     address=stay.get("address") or destination["name"], lat=stay_coords[0], lng=stay_coords[1],
                     start_m=returns_at, duration_min=15, place_id=stay.get("place_id"),
-                ))
+                )
+                ret_item["leg_from_prev"] = {
+                    "distance_km": dist_m[0][1],
+                    "duration_minutes": dur_m[0][1],
+                    "source": "OSRM_LIVE" if routed_m[0][1] else "ESTIMATED",
+                }
+                items.append(ret_item)
             else:
-                day["notes"] = "Tuyến về nơi lưu trú dự kiến qua nửa đêm. Hãy điều chỉnh giờ các điểm cuối ngày."
+                day["notes"] = " ".join(
+                    filter(
+                        None,
+                        (
+                            day.get("notes"),
+                            "Tuyến về nơi lưu trú dự kiến qua nửa đêm. Hãy điều chỉnh giờ các điểm cuối ngày.",
+                        ),
+                    )
+                )
     trip_title = (title or "").strip() or f"{destination['name']} {days_count}N{nights}Đ"
     group_label = {"SOLO": "tự túc", "COUPLE": "cặp đôi", "FRIENDS": "nhóm bạn", "FAMILY": "gia đình"}.get(travel_group, "")
     ai_summary = ai_summary_text or (
@@ -2052,25 +2266,97 @@ def _estimate_transport_cost(
     dest_lat: float,
     dest_lng: float,
 ) -> int:
+    """Single-adult transport cost baseline (kept for backward compatibility)."""
+    return _estimate_transport_cost_for_party(
+        transport_mode=transport_mode,
+        days_count=days_count,
+        origin=origin,
+        dest_lat=dest_lat,
+        dest_lng=dest_lng,
+        quantities=budget_quantities("SOLO", None, transport_mode),
+        pace="BALANCED",
+    )
+
+
+def _estimate_transport_cost_for_party(
+    *,
+    transport_mode: str,
+    days_count: int,
+    origin: dict[str, Any] | None,
+    dest_lat: float,
+    dest_lng: float,
+    quantities: dict[str, Any],
+    pace: str = "BALANCED",
+) -> int:
+    """Estimate realistic round-trip + local intra-city transport cost for the full party."""
     m = (transport_mode or "LOCAL_ONLY").upper()
-    local_per_day = 120_000
+    pace_factor = {"RELAXED": 0.88, "BALANCED": 1.0, "PACKED": 1.18}.get((pace or "BALANCED").upper(), 1.0)
+    local_vehicles = int(quantities.get("local_vehicle_units") or 1)
+    ticket_units = float(quantities.get("intercity_ticket_units") or quantities.get("people") or 1)
+    vehicle_units = int(quantities.get("transport_units") or 1)
+
+    has_origin = bool(origin and origin.get("lat") is not None and origin.get("lng") is not None)
+    straight_km = (
+        tstore.haversine_km(float(origin["lat"]), float(origin["lng"]), dest_lat, dest_lng)
+        if has_origin
+        else 250.0
+    )
+    one_way_road_km = straight_km * 1.32
+
+    # Local daily transport inside destination (shared per car/bike group, not per person)
+    local_day_per_vehicle = int(round(160_000 * pace_factor))
+
     if m == "LOCAL_ONLY":
-        return local_per_day * days_count
+        return _round_50k(local_day_per_vehicle * days_count * local_vehicles)
+
     if m == "MOTORBIKE":
-        if origin and origin.get("lat") is not None:
-            km = tstore.haversine_km(float(origin["lat"]), float(origin["lng"]), dest_lat, dest_lng) * 2.64 + days_count * 25
-            return max(150_000, int(round((km / 40.0) * 24_000 / 10_000.0)) * 10_000)
-        return 140_000 * days_count  # local bike rental + fuel
+        if has_origin and straight_km >= 35.0:
+            round_trip_km = one_way_road_km * 2.0 + days_count * 35.0 * pace_factor
+            # Fuel (~650đ/km) + oil/maintenance/parking buffer (~250đ/km) per bike
+            per_bike = max(150_000, round_trip_km * 900.0 + days_count * 35_000)
+            return _round_50k(per_bike * vehicle_units)
+        # Local motorbike rental + fuel
+        return _round_50k((155_000 * days_count * pace_factor) * vehicle_units)
+
     if m == "CAR":
-        if origin and origin.get("lat") is not None:
-            km = tstore.haversine_km(float(origin["lat"]), float(origin["lng"]), dest_lat, dest_lng) * 2.64
-            return 200_000 * days_count + _round_50k(km * 2_200)
-        return 300_000 * days_count
-    if m in ("BUS", "TRAIN", "FLIGHT"):
-        base, per_km = {"BUS": (300_000, 1_600), "TRAIN": (450_000, 2_300), "FLIGHT": (1_350_000, 2_500)}[m]
-        km = tstore.haversine_km(float(origin["lat"]), float(origin["lng"]), dest_lat, dest_lng) if origin else 200
-        return base + _round_50k(km * per_km) + local_per_day * days_count
-    return local_per_day * days_count
+        if has_origin and straight_km >= 35.0:
+            round_trip_km = one_way_road_km * 2.0 + days_count * 35.0 * pace_factor
+            # Fuel (~2.100đ/km) + expressway tolls (~900đ/km) + local parking (~70k/day) per car
+            per_car = round_trip_km * 3_000.0 + days_count * 90_000
+            return _round_50k(per_car * vehicle_units)
+        # Self-drive car rental / taxi per car
+        return _round_50k((650_000 * days_count * pace_factor) * vehicle_units)
+
+    if m == "BUS":
+        # Sleeper/limousine round-trip ticket scaled smoothly by road distance
+        if one_way_road_km <= 220:
+            rt_ticket = 420_000 + one_way_road_km * 850
+        elif one_way_road_km <= 500:
+            rt_ticket = 520_000 + one_way_road_km * 950
+        else:
+            rt_ticket = 680_000 + one_way_road_km * 920
+        local_cost = local_day_per_vehicle * days_count * local_vehicles
+        return _round_50k(rt_ticket * ticket_units + local_cost)
+
+    if m == "TRAIN":
+        # Round-trip train ticket + last-mile shuttle (e.g., Thap Cham/Nha Trang -> Da Lat)
+        rt_ticket = 560_000 + one_way_road_km * 1_250
+        local_cost = local_day_per_vehicle * days_count * local_vehicles
+        return _round_50k(rt_ticket * ticket_units + local_cost)
+
+    if m == "FLIGHT":
+        # Domestic Vietnam round-trip airfare bands (short/mid/long haul) + airport transfer
+        if straight_km <= 420:
+            rt_airfare = 1_850_000 + straight_km * 1_650
+        elif straight_km <= 850:
+            rt_airfare = 2_150_000 + straight_km * 1_550
+        else:
+            rt_airfare = 2_400_000 + straight_km * 1_450
+        airport_transfer = 480_000 * local_vehicles
+        local_cost = local_day_per_vehicle * days_count * local_vehicles
+        return _round_50k(rt_airfare * ticket_units + airport_transfer + local_cost)
+
+    return _round_50k(local_day_per_vehicle * days_count * local_vehicles)
 
 
 # ==================== ENRICHMENT, TRANSIT CONNECTORS & QUALITY VALIDATION ====================
@@ -2213,16 +2499,22 @@ def enrich_trip(trip: dict[str, Any], *, include_weather: bool = True) -> dict[s
             })
 
     quantities = budget_quantities(enriched["travel_group"], enriched.get("party"), mode)
-    food_est *= quantities["people"]
-    activities_est *= quantities["people"]
+    food_est = int(round(food_est * quantities["food_units"]))
+    activities_est = int(round(activities_est * quantities["activity_units"]))
     # Budget summary combining Bookings + Planned Items + Actual Expenses
     bookings = enriched.get("bookings") or []
     stay_booked = sum(int(b.get("cost_vnd") or 0) for b in bookings if b.get("booking_type") == "STAY" and b.get("status") != "CANCELLED")
     transport_booked = sum(int(b.get("cost_vnd") or 0) for b in bookings if b.get("booking_type") in ("FLIGHT", "BUS", "TRAIN", "CAR_RENTAL") and b.get("status") != "CANCELLED")
     stay_est = stay_booked if stay_booked > 0 else ((int(stay.get("price_per_night_vnd") or 0) * nights * quantities["rooms"]) if stay and nights > 0 else 0)
-    transport_est = transport_booked if transport_booked > 0 else _estimate_transport_cost(
-        mode, len(days), enriched.get("origin"), dest_lat, dest_lng
-    ) * quantities["transport_units"]
+    transport_est = transport_booked if transport_booked > 0 else _estimate_transport_cost_for_party(
+        transport_mode=mode,
+        days_count=len(days),
+        origin=enriched.get("origin"),
+        dest_lat=dest_lat,
+        dest_lng=dest_lng,
+        quantities=quantities,
+        pace=enriched.get("pace") or "BALANCED",
+    )
     total_est = stay_est + transport_est + food_est + activities_est
 
     expenses = enriched.get("expenses") or []
@@ -2363,10 +2655,13 @@ def optimize_day_route(
     skipped = [copy.deepcopy(it) for it in items if it.get("status") == "SKIPPED"]
     planned = [copy.deepcopy(it) for it in items if it.get("status") == "PLANNED"]
 
-    fixed = [it for it in planned if it["item_type"] in ("STAY", "TRANSPORT", "NOTE") or it.get("lat") is None]
+    fixed = [
+        it for it in planned
+        if it.get("time_locked") or it["item_type"] in ("STAY", "TRANSPORT", "NOTE") or it.get("lat") is None
+    ]
     movable = [it for it in planned if it not in fixed]
 
-    if len(movable) <= 1 or any(it.get("time_locked") for it in items):
+    if len(movable) <= 1:
         return reflow_day_items(items, stay=stay, transport_mode=transport_mode)
 
     if visited and visited[-1].get("lat") is not None:

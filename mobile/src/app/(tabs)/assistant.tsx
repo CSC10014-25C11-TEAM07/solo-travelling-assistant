@@ -207,7 +207,13 @@ export default function AssistantConciergeScreen() {
     }
 
     if (card.type === 'REPLAN_PREVIEW') {
-      const status = decisions[card.proposal_id];
+      const status =
+        decisions[card.proposal_id] ||
+        (card.decision === 'ACCEPT'
+          ? 'Đã cập nhật lịch'
+          : card.decision === 'REJECT'
+            ? 'Đã giữ nguyên lịch'
+            : '');
       return (
         <View key={idx} style={[styles.richBox, { backgroundColor: theme.accentSoft, borderColor: theme.accentBorder }]}>
           <Text style={[styles.richTitle, { color: theme.accent }]}>Ngày {card.day_number} · {card.title}</Text>

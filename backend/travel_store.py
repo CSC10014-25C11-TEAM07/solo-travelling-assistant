@@ -52,6 +52,54 @@ def initialize_travel_db() -> None:
         ):
             if column not in {row["name"] for row in db.execute(f"PRAGMA table_info({table})")}:
                 db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {declaration}")
+        # Relax legacy CHECK (duration_minutes >= 5) on existing SQLite DBs so 1-4 minute edits succeed.
+        ddl_row = db.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'trip_items'"
+        ).fetchone()
+        if ddl_row and ddl_row["sql"] and "duration_minutes >= 5" in ddl_row["sql"]:
+            db.execute("PRAGMA foreign_keys = OFF")
+            db.execute(
+                """
+                CREATE TABLE trip_items_migrated (
+                    item_id TEXT PRIMARY KEY NOT NULL,
+                    day_id TEXT NOT NULL REFERENCES trip_days(day_id) ON DELETE CASCADE,
+                    sort_order INTEGER NOT NULL DEFAULT 0,
+                    item_type TEXT NOT NULL DEFAULT 'SIGHTSEEING'
+                        CHECK (item_type IN ('SIGHTSEEING', 'FOOD', 'CAFE', 'STAY', 'TRANSPORT', 'ACTIVITY', 'NOTE')),
+                    place_id TEXT,
+                    title TEXT NOT NULL,
+                    address TEXT NOT NULL DEFAULT '',
+                    lat REAL,
+                    lng REAL,
+                    start_time TEXT NOT NULL,
+                    end_time TEXT NOT NULL,
+                    duration_minutes INTEGER NOT NULL DEFAULT 60 CHECK (duration_minutes >= 1),
+                    estimated_cost_vnd INTEGER NOT NULL DEFAULT 0 CHECK (estimated_cost_vnd >= 0),
+                    booking_code TEXT NOT NULL DEFAULT '',
+                    notes TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'PLANNED'
+                        CHECK (status IN ('PLANNED', 'VISITED', 'SKIPPED')),
+                    image_url TEXT NOT NULL DEFAULT '',
+                    environment TEXT NOT NULL DEFAULT 'MIXED',
+                    time_locked INTEGER NOT NULL DEFAULT 0,
+                    leg_json TEXT,
+                    opening_hours_json TEXT NOT NULL DEFAULT '{}',
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            cols = (
+                "item_id, day_id, sort_order, item_type, place_id, title, address, lat, lng, "
+                "start_time, end_time, duration_minutes, estimated_cost_vnd, booking_code, notes, "
+                "status, image_url, environment, time_locked, leg_json, opening_hours_json, created_at"
+            )
+            db.execute(f"INSERT INTO trip_items_migrated ({cols}) SELECT {cols} FROM trip_items")
+            db.execute("DROP TABLE trip_items")
+            db.execute("ALTER TABLE trip_items_migrated RENAME TO trip_items")
+            db.execute(
+                "CREATE INDEX IF NOT EXISTS idx_trip_items_day_order ON trip_items (day_id, sort_order, start_time)"
+            )
+            db.execute("PRAGMA foreign_keys = ON")
 
 
 def haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
@@ -1313,18 +1361,38 @@ def list_assistant_messages(user_id: str, session_id: str = "default", limit: in
             """,
             (user_id, session_id, limit),
         ).fetchall()
-    rows = list(reversed(rows))
-    return [
-        {
-            "message_id": r["message_id"],
-            "role": r["role"],
-            "content": r["content"],
-            "rich_cards": json.loads(r["rich_cards_json"] or "[]"),
-            "quick_replies": json.loads(r["quick_replies_json"] or "[]"),
-            "created_at": r["created_at"],
-        }
-        for r in rows
-    ]
+        rows = list(reversed(rows))
+        messages = [
+            {
+                "message_id": r["message_id"],
+                "role": r["role"],
+                "content": r["content"],
+                "rich_cards": json.loads(r["rich_cards_json"] or "[]"),
+                "quick_replies": json.loads(r["quick_replies_json"] or "[]"),
+                "created_at": r["created_at"],
+            }
+            for r in rows
+        ]
+        proposal_ids = [
+            str(card["proposal_id"])
+            for msg in messages
+            for card in msg["rich_cards"]
+            if isinstance(card, dict) and card.get("type") == "REPLAN_PREVIEW" and card.get("proposal_id")
+        ]
+        if proposal_ids:
+            placeholders = ",".join("?" for _ in proposal_ids)
+            prop_rows = db.execute(
+                f"SELECT proposal_id, decision FROM replan_proposals_v3 WHERE user_id = ? AND proposal_id IN ({placeholders})",
+                (user_id, *proposal_ids),
+            ).fetchall()
+            decisions = {r["proposal_id"]: r["decision"] for r in prop_rows}
+            for msg in messages:
+                for card in msg["rich_cards"]:
+                    if isinstance(card, dict) and card.get("type") == "REPLAN_PREVIEW":
+                        pid = str(card.get("proposal_id") or "")
+                        if pid in decisions and decisions[pid] is not None:
+                            card["decision"] = decisions[pid]
+    return messages
 
 
 def save_assistant_message(
