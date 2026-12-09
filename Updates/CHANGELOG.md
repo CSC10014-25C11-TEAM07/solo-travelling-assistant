@@ -4,6 +4,12 @@ Reverse-chronological log of product features, UI/UX improvements, backend APIs,
 
 ---
 
+## [2026-12-09] — Phản hồi kiểm thử lịch trình, bản đồ và chat
+
+- Tính lại giờ khi sửa lịch, giữ giờ đã ghim và xác nhận phương án ngay trong chat.
+- Chọn điểm xuất phát theo địa chỉ, GPS hoặc bản đồ. Bổ sung giờ lưu trú, chọn ngày ghé và dự toán cả nhóm.
+- Hiển thị chi tiết bản đồ theo thao tác người dùng, sửa phân loại thuê xe và hỗ trợ tìm tiện ích theo quãng đường.
+
 ## [2026-12-09] — Unified 700-Place Explore & Granular Service Tags (EV Charging, Fuel, Repair, Rest Stops, Medical)
 
 ### Changed

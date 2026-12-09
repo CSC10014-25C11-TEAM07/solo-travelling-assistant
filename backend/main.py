@@ -19,6 +19,7 @@ from fastapi.responses import JSONResponse
 import auth
 import itinerary_store as store
 import travel_store as tstore
+import planner_engine
 import upgrade_store as ustore
 from itinerary_api import APIError, mock_plan, router as itinerary_router
 from places_api import router as places_router
@@ -75,6 +76,11 @@ def create_app(plan_provider=mock_plan, option_validator=None, *, catalog_provid
             status_code=error.status,
             content={"code": error.code, "message": error.message},
         )
+
+    @app.exception_handler(planner_engine.ScheduleConflict)
+    @app.exception_handler(tstore.TripWriteConflict)
+    async def trip_conflict(request: Request, error: ValueError | tstore.TripWriteConflict):
+        return JSONResponse(status_code=409, content={"code": "SCHEDULE_CONFLICT", "message": str(error)})
 
     app.add_exception_handler(RequestValidationError, auth.handle_validation_error)
 

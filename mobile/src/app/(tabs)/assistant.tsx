@@ -22,6 +22,7 @@ import { ActionButton, WeatherConditionIcon } from '@/components/ui/travel-primi
 import { SocialImportModal } from '@/components/v2/SocialImportModal';
 import { useTravel } from '@/features/travel/context';
 import {
+  applyReplanV3,
   clearAssistantHistoryV3,
   fetchAssistantHistoryV3,
   formatCurrencyVnd,
@@ -51,6 +52,8 @@ export default function AssistantConciergeScreen() {
     note?: string;
   } | null>(null);
   const [toast, setToast] = useState('');
+  const [deciding, setDeciding] = useState<string | null>(null);
+  const [decisions, setDecisions] = useState<Record<string, string>>({});
 
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const backdropRef = useRef<ComponentRef<typeof View>>(null);
@@ -129,6 +132,26 @@ export default function AssistantConciergeScreen() {
     activeTrip ? 'Tóm tắt lịch trình chuyến đi hiện tại của tôi' : `Quán cà phê view đẹp ở ${activeDestination.name}`,
   ];
 
+  async function decidePreview(
+    card: Extract<AssistantRichCardV3, { type: 'REPLAN_PREVIEW' }>,
+    decision: 'ACCEPT' | 'REJECT',
+  ) {
+    if (deciding || decisions[card.proposal_id]) return;
+    setDeciding(card.proposal_id);
+    try {
+      const result = await applyReplanV3(card.trip_id, card.proposal_id, decision, card.option_id);
+      if (decision === 'ACCEPT') {
+        if (activeTrip?.trip_id === result.trip.trip_id) setActiveTrip(result.trip);
+        void refreshTrips(activeTrip?.trip_id);
+      }
+      setDecisions(prev => ({ ...prev, [card.proposal_id]: decision === 'ACCEPT' ? 'Đã cập nhật lịch' : 'Đã giữ nguyên lịch' }));
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : 'Chưa lưu được phương án.');
+    } finally {
+      setDeciding(null);
+    }
+  }
+
   function renderRichCard(card: AssistantRichCardV3, idx: number) {
     if (card.type === 'PLACE_LIST') {
       return (
@@ -179,6 +202,28 @@ export default function AssistantConciergeScreen() {
             icon="sparkle"
             onPress={() => setWizardOpen(true)}
           />
+        </View>
+      );
+    }
+
+    if (card.type === 'REPLAN_PREVIEW') {
+      const status = decisions[card.proposal_id];
+      return (
+        <View key={idx} style={[styles.richBox, { backgroundColor: theme.accentSoft, borderColor: theme.accentBorder }]}>
+          <Text style={[styles.richTitle, { color: theme.accent }]}>Ngày {card.day_number} · {card.title}</Text>
+          {card.changes.map((change, i) => (
+            <View key={i}>
+              <Text style={[styles.richSub, { color: theme.muted }]}>Trước · {change.before}</Text>
+              <Text style={[styles.richSub, { color: theme.ink }]}>Sau · {change.after}</Text>
+            </View>
+          ))}
+          {status ? <Text style={{ color: theme.success }}>{status}</Text> : (
+            <>
+              <ActionButton label="Áp dụng" disabled={deciding !== null} onPress={() => void decidePreview(card, 'ACCEPT')} />
+              <ActionButton label="Giữ nguyên lịch" variant="secondary" disabled={deciding !== null}
+                onPress={() => void decidePreview(card, 'REJECT')} />
+            </>
+          )}
         </View>
       );
     }

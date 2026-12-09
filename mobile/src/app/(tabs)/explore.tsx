@@ -37,6 +37,7 @@ const CATEGORY_TABS = [
   { id: 'FUEL', label: 'Cây xăng' },
   { id: 'REPAIR', label: 'Sửa xe' },
   { id: 'MEDICAL', label: 'Y tế' },
+  { id: 'RENTAL', label: 'Thuê xe' },
 ];
 
 type SortKey = 'recommended' | 'rating' | 'price_asc' | 'distance';
@@ -106,13 +107,7 @@ export default function ExploreMapScreen() {
       setPlaces(res.places);
       setTotalCount(typeof res.total === 'number' ? res.total : res.places.length);
       setSourceMode(res.source_mode);
-      if (res.places.length > 0) {
-        setSelectedPlaceId(prev =>
-          prev && res.places.some(p => p.place_id === prev) ? prev : res.places[0].place_id
-        );
-      } else {
-        setSelectedPlaceId(null);
-      }
+      setSelectedPlaceId(prev => prev && res.places.some(p => p.place_id === prev) ? prev : null);
     } catch {
       setPlaces([]);
       setTotalCount(0);
@@ -322,6 +317,7 @@ export default function ExploreMapScreen() {
               lng: activeDestination.center_lng || activeDestination.lng,
             }}
             markers={mapMarkers}
+            showMarkerPopups={false}
             selectedId={selectedPlaceId}
             onSelectMarker={id => setSelectedPlaceId(id)}
           />
@@ -340,6 +336,14 @@ export default function ExploreMapScreen() {
           {/* Native Google Maps-style Bottom Preview Card */}
           {selectedPlace && (
             <View style={styles.bottomCardHost}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Đóng thông tin địa điểm"
+                onPress={() => setSelectedPlaceId(null)}
+                style={[styles.closePlace, { backgroundColor: theme.surface, borderColor: theme.border }]}
+              >
+                <AppIcon name="close" size={18} color={theme.ink} />
+              </Pressable>
               <PlaceCardV3
                 place={selectedPlace}
                 horizontal
@@ -538,6 +542,16 @@ const styles = StyleSheet.create({
   mapCountText: {
     fontSize: 12,
     fontFamily: fonts.sansBold,
+  },
+  closePlace: {
+    alignSelf: 'flex-end',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 1,
+    marginBottom: 6,
   },
   bottomCardHost: {
     position: 'absolute',

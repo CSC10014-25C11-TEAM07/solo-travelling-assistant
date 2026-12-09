@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { buildLeafletHtml, type LeafletMapInput } from './leaflet-html';
@@ -8,28 +8,34 @@ import { radius } from '@/theme/highland';
 export type LiveJourneyMapProps = LeafletMapInput & {
   height?: number;
   onSelectMarker?: (id: string, name: string) => void;
+  onSelectPoint?: (point: { lat: number; lng: number }) => void;
   onInteractChange?: (interacting: boolean) => void;
 };
 
 export function LiveJourneyMap({
   height = 340,
   onSelectMarker,
+  onSelectPoint,
   onInteractChange,
   darkMode,
   ...mapInput
 }: LiveJourneyMapProps) {
+  const iframe = useRef<HTMLIFrameElement>(null);
   const { theme, isDark } = useAppTheme();
   const effectiveDark = darkMode ?? isDark;
-  const serialized = JSON.stringify({ ...mapInput, darkMode: effectiveDark });
+  const serialized = JSON.stringify({ ...mapInput, pickingPoint: Boolean(onSelectPoint), darkMode: effectiveDark });
   const html = useMemo(() => buildLeafletHtml(JSON.parse(serialized)), [serialized]);
 
   useEffect(() => {
-    if ((!onSelectMarker && !onInteractChange) || typeof window === 'undefined') return;
+    if ((!onSelectMarker && !onSelectPoint && !onInteractChange) || typeof window === 'undefined') return;
     const handler = (event: MessageEvent) => {
+      if (event.source !== iframe.current?.contentWindow) return;
       try {
         const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
         if (data?.type === 'SELECT_MARKER' && onSelectMarker) {
           onSelectMarker(data.id, data.name);
+        } else if (data?.type === 'SELECT_POINT' && Number.isFinite(data.lat) && Number.isFinite(data.lng)) {
+          onSelectPoint?.({ lat: data.lat, lng: data.lng });
         } else if (data?.type === 'MAP_INTERACT' && onInteractChange) {
           onInteractChange(Boolean(data.active));
         }
@@ -39,7 +45,7 @@ export function LiveJourneyMap({
     };
     window.addEventListener('message', handler);
     return () => window.removeEventListener('message', handler);
-  }, [onSelectMarker, onInteractChange]);
+  }, [onSelectMarker, onSelectPoint, onInteractChange]);
 
   return (
     <View
@@ -53,6 +59,7 @@ export function LiveJourneyMap({
       ]}
     >
       <iframe
+        ref={iframe}
         title="Solo Travelling Map"
         srcDoc={html}
         style={{ width: '100%', height: '100%', border: 'none' }}
