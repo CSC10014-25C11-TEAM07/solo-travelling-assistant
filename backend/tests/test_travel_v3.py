@@ -546,6 +546,85 @@ class TravelV3CommercialTests(unittest.TestCase):
                 food_only_est["breakdown"]["food_vnd"],
             )
 
+    def test_09_corridor_en_route_explore_essentials_and_ai(self):
+        # 1. EN_ROUTE explore category exposes curated TP.HCM <-> Da Lat corridor stops cleanly
+        en_res = self.client.get(
+            "/api/v3/explore/places?destination_id=dalat&category=EN_ROUTE&limit=500",
+            headers=self.headers,
+        )
+        self.assertEqual(en_res.status_code, 200)
+        en_body = en_res.json()
+        self.assertGreaterEqual(en_body["total"], 220)
+        self.assertTrue(all(p["area"] == "EN_ROUTE" for p in en_body["places"]))
+        self.assertTrue(any(p["place_id"].startswith("UT-EV-") for p in en_body["places"]))
+        self.assertTrue(any(p["place_id"].startswith("EN-STOP-") for p in en_body["places"]))
+        self.assertTrue(any(p["place_id"].startswith("EN-FD-") for p in en_body["places"]))
+        self.assertTrue(any(p["place_id"].startswith("EN-CF-") for p in en_body["places"]))
+        self.assertTrue(any(p["place_id"].startswith("EN-SG-") for p in en_body["places"]))
+
+        # 2. Default in-city Dalat query still excludes EN_ROUTE corridor stops
+        city_res = self.client.get(
+            "/api/v3/explore/places?destination_id=dalat&limit=1000",
+            headers=self.headers,
+        )
+        self.assertEqual(city_res.status_code, 200)
+        self.assertTrue(all(p["area"] != "EN_ROUTE" for p in city_res.json()["places"]))
+
+        # 3. Keyword search for VinFast / Pongour auto-includes corridor stops
+        ev_search = self.client.get(
+            "/api/v3/explore/places?destination_id=dalat&q=VinFast&limit=50",
+            headers=self.headers,
+        )
+        self.assertEqual(ev_search.status_code, 200)
+        self.assertGreaterEqual(ev_search.json()["total"], 10)
+        self.assertTrue(any(p["place_id"].startswith("UT-EV-") for p in ev_search.json()["places"]))
+
+        wf_search = self.client.get(
+            "/api/v3/explore/places?destination_id=dalat&q=Pongour&limit=10",
+            headers=self.headers,
+        )
+        self.assertEqual(wf_search.status_code, 200)
+        self.assertTrue(any(p["place_id"].startswith("EN-SG-") for p in wf_search.json()["places"]))
+
+        # 4. Nearby essentials along corridor (Bao Loc coords) returns EV_CHARGING, REPAIR, REST_STOP
+        for kind, prefix in (("EV_CHARGING", "UT-EV-"), ("FUEL", "UT-FUEL-"), ("REPAIR", "UT-FIX-"), ("REST_STOP", "EN-")):
+            ess = self.client.get(
+                f"/api/v3/explore/nearby-essentials?lat=11.547&lng=107.807&kind={kind}&destination_id=dalat",
+                headers=self.headers,
+            )
+            self.assertEqual(ess.status_code, 200, msg=f"kind={kind}")
+            places = ess.json()["places"]
+            self.assertGreaterEqual(len(places), 1, msg=f"Expected curated corridor matches for {kind}")
+            self.assertTrue(any(p["place_id"].startswith(prefix) for p in places), msg=f"kind={kind} got {places[:2]}")
+
+        # 5. AI Concierge & RAG handle EV charging & corridor food queries cleanly with grounded cards
+        chat = self.client.post(
+            "/api/v3/assistant/chat",
+            headers=self.headers,
+            json={
+                "message": "Tìm trạm sạc VinFast ở Bảo Lộc trên đường đi Đà Lạt",
+                "destination_id": "dalat",
+            },
+        )
+        self.assertEqual(chat.status_code, 200)
+        cards = chat.json()["message"]["rich_cards"]
+        place_cards = [c for c in cards if c["type"] == "PLACE_LIST"]
+        self.assertGreaterEqual(len(place_cards), 1)
+        self.assertTrue(any(p["place_id"].startswith("UT-EV-") for p in place_cards[0]["places"]))
+
+        food_chat = self.client.post(
+            "/api/v3/assistant/chat",
+            headers=self.headers,
+            json={
+                "message": "Gợi ý quán ăn ngon ở Bảo Lộc dọc đường đi Đà Lạt",
+                "destination_id": "dalat",
+            },
+        )
+        self.assertEqual(food_chat.status_code, 200)
+        f_cards = [c for c in food_chat.json()["message"]["rich_cards"] if c["type"] == "PLACE_LIST"]
+        self.assertGreaterEqual(len(f_cards), 1)
+        self.assertTrue(any(p["place_id"].startswith("EN-FD-") for p in f_cards[0]["places"]))
+
 
 if __name__ == "__main__":
     unittest.main()

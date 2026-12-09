@@ -70,3 +70,20 @@
   - **Sending Feedback & iOS Keyboard Bottom Gap** (`AssistantPromptComposer.tsx`, `assistant-composer-utils.ts`): Passed `loading={sending}` and `"Đang chờ phản hồi..."` on `ActionButton`, and tracked iOS `keyboardWillShow` / `keyboardWillHide` to drop the redundant bottom safe-area inset while the iOS keyboard is open (`getComposerSafeAreaEdges`).
   - **Web/Desktop Keyboard Submit Shortcut** (`AssistantPromptComposer.tsx`, `assistant-composer-utils.ts`): Added `onKeyPress` submission for `Enter` (without `Shift`) and `Ctrl/Cmd+Enter` on Web while respecting active IME composition (`isComposing` / `keyCode === 229`), paired with a subtle Web-only footer hint.
   - **Unit Tests:** Added `mobile/tests/assistant-composer.test.mjs` covering blur placement, safe-area edge calculation, and Web keyboard/IME submit rules.
+
+---
+
+## 5. Hybrid AI Planner (`gpt-6.2-sol`), AI ADAPT & Concierge Upgrade
+
+- **Restored Road-Trip En-Route Rest Stops (TP.HCM ⇄ Đà Lạt & Universal Corridors):**
+  - Added `_project_on_corridor` & `_build_corridor_leg_milestones` in `backend/planner_engine.py` + `origin_departure_time` / `prefer_ev_charging` fields in `backend/travel_api.py` so Day 1 outbound and Final Day return schedule real geographically ordered corridor rest stops (Dầu Giây/Định Quán → Madagui/Đèo Bảo Lộc → Bảo Lộc/Di Linh, or VinFast EV stations `UT-EV-*`) with photos, realistic timings, and per-leg Google Maps navigation URLs.
+  - Restored origin city selector (`TP. Hồ Chí Minh`, `Biên Hòa`, `Vũng Tàu`, `Nha Trang`, `Phan Thiết`, `Cần Thơ`, `Đà Nẵng`, `Hà Nội`), departure time, and EV charging toggle in `mobile/src/components/travel/TripWizardModal.tsx` and wired `origin` through `estimateTripBudgetV3` and `generateTripV3`.
+- **Unified AI Provider Layer (`backend/llm_client.py`, `backend/.env.example`, `backend/main.py`):**
+  - Supports OpenAI **`gpt-6.2-sol`** via `/v1/responses` (cached initial `developer` prompt, `reasoning.effort` guarded against `"none"`, strict JSON Schema) with automatic `/v1/chat/completions` → Gemini → Smart Heuristic fallback.
+- **Hybrid Itinerary Engine (`backend/ai_planner.py`, `backend/planner_engine.py`, `backend/travel_store.py`, `backend/external_services.py`, `backend/travel_api.py`):**
+  - Fixed baseline defects: Mobile↔Catalog interest key mismatch (`cafe`/`checkin`/`relax`/`cloud_hunting`), missing `travel_group` scoring, `limit=200` center starvation (`limit=600`), post-2-opt route breaking, forced 2-cafe days, silent dropping of pinned places, and generic-address Google Maps URLs.
+  - Added balanced multi-zone shortlisting, `gpt-6.2-sol` Structured JSON trip curation, deterministic OSRM + opening-hours materialization, 0% hallucination filtering, 100% pinned stop guarantee, and auto-repair.
+- **AI ADAPT & AI Concierge (`backend/ai_planner.py`, `backend/planner_engine.py`, `backend/travel_ai.py`):**
+  - Connected `FREEFORM_AI`, `WEATHER_RAIN`, `SWAP_PLACE`, `RUNNING_LATE`, and `LIGHTEN_DAY` replanning plus the AI Travel Concierge to `gpt-6.2-sol` (preserving `VISITED` immutability and deterministic SOS/essential lookups).
+- **Tooling & Verification (`backend/enrich_catalog_with_ai.py`, `backend/eval_planner_quality.py`, `backend/tests/test_ai_planner_v4.py`):**
+  - Added catalog metadata enrichment CLI, 4-scenario quality benchmark (`eval_planner_quality.py`), and 6 new unit/integration tests in `test_ai_planner_v4.py`.

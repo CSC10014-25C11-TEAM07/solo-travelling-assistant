@@ -15,6 +15,7 @@ import { ActionButton } from '@/components/ui/travel-primitives';
 import {
   applyReplanV3,
   proposeReplanV3,
+  type EssentialKindV3,
   type ReplanProposalV3,
   type ReplanScenarioV3,
   type TripDetailV3,
@@ -32,15 +33,18 @@ const SCENARIOS: {
   { id: 'RUNNING_LATE', label: 'Khởi hành trễ', desc: 'Dời khung giờ & cân đối lại các điểm còn lại', icon: 'clock' },
   { id: 'LIGHTEN_DAY', label: 'Nhẹ lịch hơn', desc: 'Lược bớt điểm xa để có thêm thời gian nghỉ ngơi', icon: 'leaf' },
   { id: 'SWAP_PLACE', label: 'Đổi điểm gần đây', desc: 'Thay điểm tiếp theo bằng lựa chọn chất lượng gần hơn', icon: 'swap' },
-  { id: 'NEARBY_ESSENTIAL', label: 'Tiện ích quanh đây', desc: 'Chèn nhanh nhà thuốc, bệnh viện, ATM, trạm xăng', icon: 'shield' },
+  { id: 'NEARBY_ESSENTIAL', label: 'Tiện ích quanh đây', desc: 'Chèn nhanh nhà thuốc, trạm sạc EV, cây xăng, sửa xe, trạm dừng', icon: 'shield' },
   { id: 'FREEFORM_AI', label: 'Yêu cầu tùy chỉnh', desc: 'Nhập nhu cầu cụ thể để AI đề xuất phương án', icon: 'sparkle' },
 ];
 
-const ESSENTIAL_KINDS: { id: 'PHARMACY' | 'HOSPITAL' | 'ATM' | 'FUEL' | 'PARKING'; label: string }[] = [
+const ESSENTIAL_KINDS: { id: EssentialKindV3; label: string }[] = [
   { id: 'PHARMACY', label: 'Nhà thuốc' },
   { id: 'HOSPITAL', label: 'Bệnh viện' },
-  { id: 'ATM', label: 'ATM / Ngân hàng' },
+  { id: 'EV_CHARGING', label: 'Trạm sạc EV' },
   { id: 'FUEL', label: 'Trạm xăng' },
+  { id: 'REPAIR', label: 'Sửa xe / Vá vỏ' },
+  { id: 'REST_STOP', label: 'Trạm dừng chân' },
+  { id: 'ATM', label: 'ATM / Ngân hàng' },
   { id: 'PARKING', label: 'Bãi giữ xe' },
 ];
 
@@ -64,7 +68,7 @@ export function SmartReplanSheet({
   const { theme } = useAppTheme();
   const [scenario, setScenario] = useState<ReplanScenarioV3>(initialScenario || 'WEATHER_RAIN');
   const [delayMinutes, setDelayMinutes] = useState(60);
-  const [essentialKind, setEssentialKind] = useState<'PHARMACY' | 'HOSPITAL' | 'ATM' | 'FUEL' | 'PARKING'>('PHARMACY');
+  const [essentialKind, setEssentialKind] = useState<EssentialKindV3>('PHARMACY');
   const [note, setNote] = useState(initialNote || '');
   const [proposal, setProposal] = useState<ReplanProposalV3 | null>(null);
   const [selectedOptionId, setSelectedOptionId] = useState<string>('');

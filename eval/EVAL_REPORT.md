@@ -1,9 +1,9 @@
 # CSC10014 AI Assistant Evaluation Report
 
-- **Run timestamp (UTC)**: `2026-12-08T12:43:29.187474+00:00`
+- **Run timestamp (UTC)**: `2026-12-09T05:47:55.756011+00:00`
 - **Mode**: Deterministic offline benchmark (isolated temp SQLite, zero external quota consumed)
 - **Overall Score**: **60 / 60 (100.0%)**
-- **Average Latency**: `87.7 ms`
+- **Average Latency**: `31.9 ms`
 
 ## Breakdown by Dimension
 

@@ -4,6 +4,13 @@ import sqlite3
 from pathlib import Path
 from contextlib import asynccontextmanager
 
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv(Path(__file__).resolve().parent / ".env", override=False)
+except Exception:
+    pass
+
 from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -80,11 +87,13 @@ def create_app(plan_provider=mock_plan, option_validator=None, *, catalog_provid
 
     @app.get("/health")
     def health(response: Response):
+        import llm_client
+
         release = os.environ.get("STA_RELEASE_SHA")
         if release:
             response.headers["X-STA-Release"] = release
             response.headers["Cache-Control"] = "no-store"
-        return {"status": "ok"}
+        return {"status": "ok", "ai": llm_client.active_ai_config_summary()}
 
     return app
 
