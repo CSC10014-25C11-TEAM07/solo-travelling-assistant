@@ -29,6 +29,8 @@ export type LeafletMapInput = {
   focusRider?: boolean;
   darkMode?: boolean;
   selectedId?: string | null;
+  pickingPoint?: boolean;
+  showMarkerPopups?: boolean;
 };
 
 export function buildLeafletHtml(input: LeafletMapInput): string {
@@ -161,6 +163,7 @@ export function buildLeafletHtml(input: LeafletMapInput): string {
       FUEL: '#D97706',
       REPAIR: '#475569',
       MEDICAL: '#DC2626',
+      RENTAL: '#0369A1',
       UTILITY: '#DC2626',
     };
 
@@ -174,10 +177,16 @@ export function buildLeafletHtml(input: LeafletMapInput): string {
       tap: false
     }).setView([${defaultLat}, ${defaultLng}], 13);
 
-    function notifyInteract(active) {
-      const msg = JSON.stringify({ type: 'MAP_INTERACT', active: !!active });
+    function sendMapMessage(data) {
+      const msg = JSON.stringify(data);
       if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(msg);
       else if (window.parent) window.parent.postMessage(msg, '*');
+    }
+    function notifyInteract(active) {
+      sendMapMessage({ type: 'MAP_INTERACT', active: !!active });
+    }
+    if (DATA.pickingPoint) {
+      map.on('click', e => sendMapMessage({ type: 'SELECT_POINT', lat: e.latlng.lat, lng: e.latlng.lng }));
     }
     const mapEl = document.getElementById('map');
     if (mapEl) {
@@ -225,14 +234,22 @@ export function buildLeafletHtml(input: LeafletMapInput): string {
         iconAnchor: [16, 16],
       });
       const marker = L.marker([m.lat, m.lng], { icon, zIndexOffset: isSelected ? 800 : (m.order ? 400 - m.order : 100) }).addTo(map);
-      marker.bindPopup(
-        '<div class="popup-title">' + m.name + '</div>' +
-        (m.subtitle ? '<div class="popup-sub">' + m.subtitle + '</div>' : '')
-      );
+      if (DATA.showMarkerPopups !== false) {
+        const popup = document.createElement('div');
+        const title = document.createElement('div');
+        title.className = 'popup-title';
+        title.textContent = m.name;
+        popup.appendChild(title);
+        if (m.subtitle) {
+          const subtitle = document.createElement('div');
+          subtitle.className = 'popup-sub';
+          subtitle.textContent = m.subtitle;
+          popup.appendChild(subtitle);
+        }
+        marker.bindPopup(popup);
+      }
       marker.on('click', () => {
-        const msg = JSON.stringify({ type: 'SELECT_MARKER', id: m.id, name: m.name });
-        if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(msg);
-        else if (window.parent) window.parent.postMessage(msg, '*');
+        sendMapMessage({ type: 'SELECT_MARKER', id: m.id, name: m.name });
       });
       bounds.push([m.lat, m.lng]);
     });

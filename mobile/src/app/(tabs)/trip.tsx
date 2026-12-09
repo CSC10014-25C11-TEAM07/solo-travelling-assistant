@@ -1,6 +1,6 @@
 import * as Location from 'expo-location';
 import { router } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Linking,
@@ -35,6 +35,7 @@ import {
   EXPENSE_CAT_LABELS,
   fetchDayRouteMapV3,
   fetchNearbyEssentialsV3,
+  fetchPlaceDetailV3,
   formatCompactVnd,
   formatCurrencyVnd,
   GROUP_LABELS,
@@ -54,12 +55,13 @@ import { fonts, getCategoryMeta, radius, spacing } from '@/theme/highland';
 
 type WorkspaceTab = 'ITINERARY' | 'MAP' | 'PREP' | 'BUDGET';
 
-const ESSENTIAL_BUTTONS: { id: 'PHARMACY' | 'HOSPITAL' | 'ATM' | 'FUEL' | 'PARKING'; label: string }[] = [
-  { id: 'PHARMACY', label: 'Nhà thuốc' },
-  { id: 'HOSPITAL', label: 'Bệnh viện' },
-  { id: 'ATM', label: 'ATM' },
-  { id: 'FUEL', label: 'Trạm xăng' },
-  { id: 'PARKING', label: 'Bãi xe' },
+type TripEssentialKind = 'HOSPITAL' | 'EV_CHARGING' | 'REPAIR' | 'REST_STOP';
+
+const ESSENTIAL_BUTTONS: { id: TripEssentialKind; label: string }[] = [
+  { id: 'EV_CHARGING', label: 'Trạm sạc điện' },
+  { id: 'REST_STOP', label: 'Điểm nghỉ' },
+  { id: 'REPAIR', label: 'Sửa xe' },
+  { id: 'HOSPITAL', label: 'Cơ sở y tế' },
 ];
 
 export default function TripWorkspaceScreen() {
@@ -78,6 +80,7 @@ export default function TripWorkspaceScreen() {
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [replanOpen, setReplanOpen] = useState(false);
+  const [revisitItemId, setRevisitItemId] = useState<string | null>(null);
   const [editingItem, setEditingItem] = useState<TripItemV3 | null>(null);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
 
@@ -94,7 +97,19 @@ export default function TripWorkspaceScreen() {
   const [selectedMarkerId, setSelectedMarkerId] = useState<string | null>(null);
   const [userGps, setUserGps] = useState<{ lat: number; lng: number } | null>(null);
   const [essentials, setEssentials] = useState<PlaceV3[]>([]);
-  const [activeEssentialKind, setActiveEssentialKind] = useState<string | null>(null);
+  const [activeEssentialKind, setActiveEssentialKind] = useState<TripEssentialKind | null>(null);
+  const [chosenPoint, setChosenPoint] = useState<{ lat: number; lng: number } | null>(null);
+  const [pickingPoint, setPickingPoint] = useState(false);
+  const [essentialLoading, setEssentialLoading] = useState(false);
+  const [essentialError, setEssentialError] = useState('');
+  const searchSequence = useRef(0);
+  const clearEssentials = () => {
+    searchSequence.current += 1;
+    setActiveEssentialKind(null);
+    setEssentials([]);
+    setEssentialLoading(false);
+    setEssentialError('');
+  };
 
   // Prep & Bookings form state
   const [bookingFormOpen, setBookingFormOpen] = useState(false);
@@ -137,7 +152,7 @@ export default function TripWorkspaceScreen() {
       .then(res => {
         if (!active) return;
         setDayMap(res);
-        setSelectedMarkerId(res.markers[0]?.id ?? null);
+        setSelectedMarkerId(null);
         setLoadedMapKey(key);
       })
       .catch(() => {
@@ -192,6 +207,23 @@ export default function TripWorkspaceScreen() {
     }
   }
 
+  async function handleRevisit(item: TripItemV3, day: number) {
+    if (!activeTrip || !item.place_id || busyAction) return;
+    setBusyAction(true);
+    try {
+      const { place } = await fetchPlaceDetailV3(item.place_id);
+      const { trip } = await addItemToDayV3(activeTrip.trip_id, day, { place_id: place.place_id, place_snapshot: place });
+      setActiveTrip(trip);
+      setSelectedDay(day);
+      setRevisitItemId(null);
+      showToast('Đã thêm điểm ghé lại vào Ngày ' + day + '.');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Chưa thêm được điểm ghé lại.');
+    } finally {
+      setBusyAction(false);
+    }
+  }
+
   async function handleQuickManualAdd() {
     if (!activeTrip || !currentDay || !manualTitle.trim()) return;
     setBusyAction(true);
@@ -226,27 +258,43 @@ export default function TripWorkspaceScreen() {
       }
       const pos = await Location.getCurrentPositionAsync({});
       setUserGps({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+      setChosenPoint(null);
+      clearEssentials();
       showToast('Đã cập nhật vị trí GPS thực tế.');
     } catch {
       showToast('Chưa lấy được vị trí GPS từ thiết bị.');
     }
   }
 
-  async function handleSearchEssential(kind: 'PHARMACY' | 'HOSPITAL' | 'ATM' | 'FUEL' | 'PARKING') {
+  async function handleSearchEssential(kind: TripEssentialKind) {
     if (!activeTrip) return;
     if (activeEssentialKind === kind) {
-      setActiveEssentialKind(null);
-      setEssentials([]);
+      clearEssentials();
       return;
     }
+    const point = chosenPoint ?? userGps;
+    if (!point) {
+      setEssentialError('Hãy dùng GPS hoặc chọn một điểm trên bản đồ để tìm quanh đó.');
+      setPickingPoint(true);
+      return;
+    }
+    const sequence = ++searchSequence.current;
     setActiveEssentialKind(kind);
-    const lat = userGps?.lat ?? dayMap?.center.lat ?? activeTrip.destination_lat;
-    const lng = userGps?.lng ?? dayMap?.center.lng ?? activeTrip.destination_lng;
+    setEssentials([]);
+    setEssentialLoading(true);
+    setEssentialError('');
+    const search = (roadDistance: boolean) =>
+      fetchNearbyEssentialsV3(point.lat, point.lng, kind, activeTrip.destination_id, roadDistance);
     try {
-      const res = await fetchNearbyEssentialsV3(lat, lng, kind, activeTrip.destination_id);
-      setEssentials(res.places);
+      const first = await search(false);
+      if (sequence !== searchSequence.current) return;
+      setEssentials(first.places);
+      const routed = await search(true);
+      if (sequence === searchSequence.current) setEssentials(routed.places);
     } catch {
-      setEssentials([]);
+      if (sequence === searchSequence.current) setEssentialError('Chưa cập nhật được tiện ích. Chạm vào nhóm để tắt rồi thử lại.');
+    } finally {
+      if (sequence === searchSequence.current) setEssentialLoading(false);
     }
   }
 
@@ -342,6 +390,7 @@ export default function TripWorkspaceScreen() {
     }
   }
 
+  const selectedRouteMarker = dayMap?.markers.find(marker => marker.id === selectedMarkerId);
   const mapMarkers: MapRenderMarker[] = useMemo(() => {
     const base: MapRenderMarker[] = (dayMap?.markers ?? []).map(m => ({
       id: m.id,
@@ -552,6 +601,7 @@ export default function TripWorkspaceScreen() {
                 )}
               </View>
 
+              {!!currentDay.notes && <Text style={[styles.dayMeta, { color: theme.muted }]}>{currentDay.notes}</Text>}
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.actionRow}>
                 <Pressable
                   onPress={() => void handleOptimizeRoute()}
@@ -636,7 +686,8 @@ export default function TripWorkspaceScreen() {
                           >
                             <AppIcon name="navigate" size={12} color={theme.primary} weight="duotone" />
                             <Text style={[styles.transitText, { color: theme.inkSecondary }]}>
-                              {item.transit_from_prev.distance_km} km · ~{item.transit_from_prev.duration_minutes} phút
+                              {item.transit_from_prev.distance_km} km · {item.transit_from_prev.duration_minutes} phút
+                              {item.transit_from_prev.source !== "OSRM_LIVE" ? " · ước tính" : ""}
                             </Text>
                           </Pressable>
                         </View>
@@ -792,6 +843,20 @@ export default function TripWorkspaceScreen() {
                             </Pressable>
                           </View>
                         </View>
+                        {visited && hasPlaceDetail && currentDay.day_number < activeTrip.days.length && (
+                          <View style={{ gap: 6, padding: 10 }}>
+                            <ActionButton label="Ghé lại vào ngày sau" variant="secondary"
+                              onPress={() => setRevisitItemId(prev => prev === item.item_id ? null : item.item_id)} />
+                            {revisitItemId === item.item_id && (
+                              <ScrollView horizontal contentContainerStyle={styles.actionRow}>
+                                {activeTrip.days.filter(day => day.day_number > currentDay.day_number).map(day => (
+                                  <ActionButton key={day.day_number} label={'Ngày ' + day.day_number} disabled={busyAction}
+                                    variant="secondary" onPress={() => void handleRevisit(item, day.day_number)} />
+                                ))}
+                              </ScrollView>
+                            )}
+                          </View>
+                        )}
                       </View>
                     </View>
                   );
@@ -813,15 +878,18 @@ export default function TripWorkspaceScreen() {
                 <Text style={[styles.mapChipText, { color: theme.ink }]}>Vị trí của tôi</Text>
               </Pressable>
 
-              {!!dayMap?.google_maps_dir_url && (
+              {(dayMap?.google_maps_segments ?? (dayMap?.google_maps_dir_url ? [dayMap.google_maps_dir_url] : [])).map((url, idx, links) => (
                 <Pressable
-                  onPress={() => void Linking.openURL(dayMap.google_maps_dir_url)}
+                  key={url}
+                  onPress={() => void Linking.openURL(url)}
                   style={[styles.mapChipBtn, { backgroundColor: theme.primary, borderColor: theme.primary }]}
                 >
-                  <AppIcon name="navigate" size={15} color="#FFFFFF" weight="fill" />
-                  <Text style={[styles.mapChipText, { color: '#FFFFFF' }]}>Chỉ đường Google Maps</Text>
+                  <AppIcon name="navigate" size={15} color={theme.onPrimary} weight="fill" />
+                  <Text style={[styles.mapChipText, { color: theme.onPrimary }]}>
+                    {links.length === 1 ? 'Chỉ đường Google Maps' : 'Google Maps · Chặng ' + (idx + 1)}
+                  </Text>
                 </Pressable>
-              )}
+              ))}
             </View>
 
             {loadingMap ? (
@@ -841,9 +909,29 @@ export default function TripWorkspaceScreen() {
                 markers={mapMarkers}
                 routeCoords={dayMap?.route.coordinates ?? []}
                 riderPosition={userGps}
+                showMarkerPopups={false}
                 selectedId={selectedMarkerId}
+                onSelectPoint={pickingPoint ? point => {
+                  setChosenPoint(point);
+                  setPickingPoint(false);
+                  clearEssentials();
+                } : undefined}
+                highlightPosition={chosenPoint ? { ...chosenPoint, name: 'Điểm tìm tiện ích' } : undefined}
                 onSelectMarker={id => setSelectedMarkerId(id)}
               />
+            )}
+
+            {selectedRouteMarker && (
+              <View style={[styles.routeSummaryBar, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.routeSummaryTitle, { color: theme.ink }]}>{selectedRouteMarker.name}</Text>
+                  <Text style={[styles.essSub, { color: theme.muted }]}>{selectedRouteMarker.time} · {selectedRouteMarker.address}</Text>
+                </View>
+                <Pressable accessibilityRole="button" accessibilityLabel="Đóng thông tin địa điểm" hitSlop={10}
+                  onPress={() => setSelectedMarkerId(null)}>
+                  <AppIcon name="close" size={20} color={theme.ink} />
+                </Pressable>
+              </View>
             )}
 
             {dayMap && (
@@ -859,7 +947,20 @@ export default function TripWorkspaceScreen() {
 
             {/* Nearby Essentials Strip */}
             <View style={{ gap: 8 }}>
-              <Text style={[styles.sectionLabel, { color: theme.ink }]}>Tìm tiện ích thiết yếu quanh tuyến</Text>
+              <Text style={[styles.sectionLabel, { color: theme.ink }]}>Tìm tiện ích thiết yếu</Text>
+              <ActionButton
+                label={pickingPoint ? 'Hủy chọn vị trí' : 'Chọn điểm tìm trên bản đồ'}
+                onPress={() => setPickingPoint(v => !v)}
+              />
+              <Text style={[styles.essSub, { color: theme.muted }]}>
+                {pickingPoint ? 'Chạm vào một điểm trống trên bản đồ.' :
+                  chosenPoint ? 'Tìm quanh điểm bạn đã chọn.' : userGps ? 'Tìm quanh vị trí GPS.' : 'Chưa chọn vị trí tìm.'}
+              </Text>
+              {!!essentialError && <Text style={[styles.essSub, { color: theme.danger }]}>{essentialError}</Text>}
+              {essentialLoading && <Text style={[styles.essSub, { color: theme.muted }]}>Đang tìm và tính theo đường đi…</Text>}
+              {activeEssentialKind && !essentialLoading && !essentialError && essentials.length === 0 &&
+                <Text style={[styles.essSub, { color: theme.muted }]}>Chưa tìm thấy tiện ích thuộc nhóm này quanh điểm đã chọn.</Text>}
+
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.actionRow}>
                 {ESSENTIAL_BUTTONS.map(btn => {
                   const active = activeEssentialKind === btn.id;
@@ -895,7 +996,7 @@ export default function TripWorkspaceScreen() {
                       <View style={{ flex: 1 }}>
                         <Text style={[styles.essName, { color: theme.ink }]}>{es.name}</Text>
                         <Text numberOfLines={1} style={[styles.essSub, { color: theme.muted }]}>
-                          {es.distance_km !== undefined ? `${es.distance_km.toFixed(1)} km · ` : ''}
+                          {es.distance_km !== undefined ? `${es.distance_km.toFixed(1)} km ${es.distance_source === 'ROAD' ? 'đường đi' : 'đường chim bay'} · ` : ''}
                           {es.address}
                         </Text>
                       </View>

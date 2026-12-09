@@ -14,9 +14,11 @@ from __future__ import annotations
 import json
 import logging
 import os
+import copy
 import re
 import unicodedata
 from typing import Any
+from uuid import uuid4
 
 import external_services as ext
 import llm_client
@@ -249,6 +251,99 @@ CONCIERGE_SCHEMA: dict[str, Any] = {
 }
 
 
+def _chat_replan_preview(
+    user_id: str, trip: dict[str, Any], text: str,
+) -> tuple[str, dict[str, Any] | None]:
+    day_match = re.search(r"\bngay\s+(\d+)\b", text)
+    if not day_match:
+        return "Bạn muốn điều chỉnh ngày nào? Ví dụ «Đổi điểm thứ 3 ngày 2».", None
+    day_number = int(day_match.group(1))
+    day = next((entry for entry in trip["days"] if entry["day_number"] == day_number), None)
+    if day is None:
+        return "Chuyến đi không có ngày đó. Hãy chọn một ngày trong lịch hiện tại.", None
+
+    swap = re.search(r"\bdoi (?:dia )?diem\b", text) is not None
+    ordinal = re.search(r"\b(?:diem|thu)\s+(?:thu\s+)?(\d+)\b", text)
+    delay = re.search(r"\b(\d+)\s*phut\b", text)
+    target = None
+    if swap:
+        stops = [it for it in day["items"] if it["item_type"] not in ("TRANSPORT", "STAY", "NOTE") and it["status"] != "SKIPPED"]
+        if ordinal and 1 <= int(ordinal.group(1)) <= len(stops):
+            target = stops[int(ordinal.group(1)) - 1]
+        elif not ordinal:
+            old_name = re.split(r"\b(?:sang|thanh)\b", text, maxsplit=1)[0]
+            matches = [it for it in stops if _norm(it["title"]) in old_name]
+            target = matches[0] if len(matches) == 1 else None
+        if target is None:
+            return f"Bạn muốn đổi điểm nào trong Ngày {day_number}? Hãy nêu tên hoặc số thứ tự điểm.", None
+        if target["status"] == "VISITED" or target.get("time_locked"):
+            return "Điểm này đã đến hoặc đang giữ giờ cố định. Hãy chọn điểm khác hoặc mở khóa trong lịch.", None
+
+    scenario = (
+        "SWAP_PLACE" if swap else "WEATHER_RAIN" if "mua" in text
+        else "LIGHTEN_DAY" if "rut gon" in text else "RUNNING_LATE"
+    )
+    try:
+        replacement = re.search(r"\b(?:sang|thanh)\s+(.+)$", text) if target else None
+        if replacement:
+            name = re.sub(r"\bngay\s+\d+\b", "", replacement.group(1)).strip(" .!?")
+            matches = [
+                p for p in tstore.query_places(user_id=user_id, destination_id=trip["destination_id"], q=name, limit=15)
+                if _norm(p["name"]) == name
+            ]
+            if len(matches) != 1:
+                return "Bạn cho mình tên địa điểm chính xác như trong mục Khám phá hoặc để mình tự gợi ý điểm thay thế nhé.", None
+            before = day["items"]
+            index = before.index(target)
+            items = copy.deepcopy(before)
+            if any(it.get("place_id") == matches[0]["place_id"] and it["status"] != "SKIPPED"
+                   for d in trip["days"] for it in d["items"]):
+                return "Điểm thay thế đã có trong lịch. Hãy chọn một điểm khác.", None
+            items[index] = planner._place_to_item(matches[0], start_m=planner.to_min(target["start_time"]))
+            items[index]["item_id"] = target["item_id"]
+            items = planner.reflow_day_items(items, transport_mode=trip["transport_mode"], from_index=index)
+            result = {"scenario": scenario, "options": [{
+                "option_id": str(uuid4()), "title": f"Đổi sang {matches[0]['name']}", "proposed_items": items,
+            }]}
+        else:
+            result = planner.propose_smart_replan(
+                user_id=user_id, trip=trip, day_number=day_number, scenario=scenario,
+                target_item_id=target["item_id"] if target else None,
+                delay_minutes=min(180, max(15, int(delay.group(1)))) if delay else 45,
+                user_note="" if swap else text,
+            )
+    except ValueError as error:
+        return str(error), None
+    options = result["options"]
+    if not options:
+        return "Mình chưa tìm được phương án phù hợp với giờ mở cửa và các điểm đã khóa.", None
+
+    before = [it for it in day["items"] if it["status"] != "SKIPPED"]
+    after = [it for it in options[0]["proposed_items"] if it["status"] != "SKIPPED"]
+    before_rows = {it["item_id"]: (it["title"], it["start_time"], it["end_time"]) for it in before}
+    after_rows = {it["item_id"]: (it["title"], it["start_time"], it["end_time"]) for it in after}
+    changes = [
+        (before_rows.get(iid), after_rows.get(iid))
+        for iid in dict.fromkeys([*before_rows, *after_rows])
+        if before_rows.get(iid) != after_rows.get(iid)
+    ]
+    if not changes:
+        return "Phương án tính được giữ nguyên lịch ngày này. Bạn có thể nêu thay đổi cụ thể hơn.", None
+
+    def describe(entry):
+        return f"{entry[1]}–{entry[2]} · {entry[0]}" if entry else "—"
+
+    proposal_id = tstore.save_replan_proposal(
+        trip_id=trip["trip_id"], user_id=user_id, day_number=day_number,
+        scenario=scenario, base_version=trip["version"], payload=result,
+    )
+    return f"Xem trước thay đổi cho Ngày {day_number}. Chạm «Áp dụng» để lưu vào lịch.", {
+        "type": "REPLAN_PREVIEW", "title": options[0]["title"], "trip_id": trip["trip_id"],
+        "proposal_id": proposal_id, "option_id": options[0]["option_id"], "day_number": day_number,
+        "changes": [{"before": describe(old), "after": describe(new)} for old, new in changes],
+    }
+
+
 def chat_with_concierge(
     user_id: str,
     message: str,
@@ -271,6 +366,11 @@ def chat_with_concierge(
     quick_replies: list[str] = []
     reply_text = ""
     intent = "GENERAL_TRAVEL"
+    follow_up = None
+    if active_trip and re.fullmatch(r"ngay\s+\d+[.!]?", n):
+        recent = tstore.list_assistant_messages(user_id, session_id, limit=3)
+        if len(recent) >= 3 and recent[-2]["role"] == "assistant" and "Bạn muốn điều chỉnh ngày nào?" in recent[-2]["content"]:
+            follow_up = _norm(recent[-3]["content"]) + " " + n
 
     # 1. Security guardrail
     if _is_prompt_injection(message):
@@ -282,6 +382,15 @@ def chat_with_concierge(
         quick_replies = [f"Gợi ý điểm ăn ngon ở {dest['name']}", f"Thời tiết {dest['name']} tuần này", "Tạo lịch trình mới"]
 
     # 2. Medical emergency handoff
+    elif active_trip and (
+        follow_up or any(k in n for k in ("doi dia diem", "doi diem", "doi lich", "dieu chinh lich", "di tre", "rut gon"))
+        or ("mua" in n and re.search(r"\bngay\s+\d+\b", n) and any(k in n for k in ("doi", "dieu chinh", "troi mua")))
+    ):
+        intent = "SMART_REPLAN"
+        reply_text, card = _chat_replan_preview(user_id, active_trip, follow_up or n)
+        if card:
+            rich_cards.append(card)
+
     elif _is_medical_emergency(message):
         intent = "EMERGENCY_SOS"
         ref_lat = current_lat if current_lat is not None else float(dest["center_lat"])
@@ -291,7 +400,7 @@ def chat_with_concierge(
                 user_id=user_id, destination_id=dest["destination_id"], category="UTILITY",
                 lat=ref_lat, lng=ref_lng, radius_km=15.0, sort="distance", limit=6
             )
-            if "medical" in (p.get("interests") or []) or p["place_id"].startswith("UT-MED")
+            if p.get("subcategory") == "MEDICAL"
         ]
         if len(hospitals) < 2:
             hospitals.extend(ext.fetch_overpass_pois(ref_lat, ref_lng, kind="HOSPITAL", destination_id=dest["destination_id"], radius_m=8000, limit=3))
@@ -429,6 +538,7 @@ def chat_with_concierge(
             quick_replies = ["Trời mưa, đổi sang điểm trong nhà", "Lịch trình ngày 2 có gì?", "Tổng chi tiêu hiện tại"]
 
     # 5. Live weather for ANY destination
+    # Weather
     elif any(k in n for k in ("thoi tiet", "nhiet do", "co mua", "du bao", "lanh khong", "nang khong")):
         intent = "WEATHER"
         weather = ext.fetch_destination_weather(float(dest["center_lat"]), float(dest["center_lng"]), dest["name"], days=4)
@@ -442,29 +552,6 @@ def chat_with_concierge(
         reply_text = "\n".join(lines)
         rich_cards.append({"type": "WEATHER_CARD", "weather": weather})
         quick_replies = [f"Quán cà phê trong nhà ở {dest['name']}", f"Lập lịch trình {dest['name']}"]
-
-    # 6. Smart Replan trigger from chat
-    elif active_trip and any(k in n for k in ("dang mua", "troi mua", "doi diem", "di tre", "doi lich", "met qua", "nha thuoc gan", "atm gan")):
-        intent = "SMART_REPLAN"
-        sc = (
-            "WEATHER_RAIN" if "mua" in n
-            else "RUNNING_LATE" if any(k in n for k in ("tre", "met", "doi lich"))
-            else "NEARBY_ESSENTIAL" if any(k in n for k in ("nha thuoc", "atm"))
-            else "SWAP_PLACE"
-        )
-        reply_text = (
-            f"Mình có thể đề xuất ngay các phương án điều chỉnh phù hợp cho chuyến **{active_trip['title']}** "
-            "(kiểm tra giờ mở cửa và giữ nguyên các điểm đã đến). Bạn chạm nút bên dưới để xem trước và chọn nhé."
-        )
-        rich_cards.append({
-            "type": "REPLAN_ACTION",
-            "title": "Xem phương án điều chỉnh lịch trình",
-            "subtitle": "Xem trước thay đổi & giờ kết thúc trước khi áp dụng",
-            "trip_id": active_trip["trip_id"],
-            "scenario": sc,
-            "user_note": message,
-        })
-        quick_replies = [f"Quán cà phê trong nhà ở {dest['name']}", "Lịch trình hôm nay có gì?"]
 
     # 7. General Multi-Destination Discovery & Concierge (Gemini + Grounded Catalog / Live OSM)
     else:

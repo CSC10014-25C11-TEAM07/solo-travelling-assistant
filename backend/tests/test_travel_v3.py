@@ -14,6 +14,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
@@ -52,6 +53,98 @@ class TravelV3CommercialTests(unittest.TestCase):
             os.environ.pop("STA_OFFLINE_EXTERNAL", None)
         else:
             os.environ["STA_OFFLINE_EXTERNAL"] = self._old_offline
+
+    def test_edit_reflows_exact_minutes_and_moves_days_atomically(self):
+        response = self.client.post("/api/v3/trips", headers=self.headers, json={
+            "start_date": "2027-01-10", "end_date": "2027-01-11",
+        })
+        self.assertEqual(response.status_code, 201, response.text)
+        trip_id = response.json()["trip"]["trip_id"]
+        base = f"/api/v3/trips/{trip_id}"
+        added = []
+        route_matrix = (
+            [[0.0, 3.0], [3.0, 0.0]], [[0, 11], [11, 0]], [[False, True], [True, False]],
+        )
+        original_matrix = planner.ext.fetch_route_matrix
+
+        def fixed_matrix(points, mode="LOCAL_ONLY"):
+            return route_matrix if len(points) == 2 else original_matrix(points, mode)
+
+        with patch.object(planner.ext, "fetch_route_matrix", side_effect=fixed_matrix):
+            for day, title, time, lat in [(1, "Điểm A", "09:45", 11.94), (1, "Điểm B", "11:40", 11.98), (2, "Điểm C", "10:00", 11.94)]:
+                res = self.client.post(f"{base}/days/{day}/items", headers=self.headers, json={
+                    "title": title, "start_time": time, "lat": lat, "lng": 108.44, "duration_minutes": 30,
+                })
+                self.assertEqual(res.status_code, 201, res.text)
+                added.append(res.json()["added_item_id"])
+            first, second, third = added
+            for duration, arrival in [(120, "11:56"), (130, "12:06")]:
+                res = self.client.patch(f"{base}/items/{first}", headers=self.headers, json={"duration_minutes": duration})
+                self.assertEqual(res.status_code, 200, res.text)
+                self.assertEqual(res.json()["trip"]["days"][0]["items"][1]["start_time"], arrival)
+            res = self.client.patch(f"{base}/items/{third}", headers=self.headers, json={"time_locked": True})
+            before = res.json()["trip"]
+            failed = self.client.patch(f"{base}/items/{second}", headers=self.headers, json={
+                "start_time": "09:45", "day_number": 2,
+            })
+            self.assertEqual(failed.status_code, 409, failed.text)
+            unchanged = self.client.get(base, headers=self.headers).json()["trip"]
+            self.assertEqual(unchanged["version"], before["version"])
+            self.assertEqual([[i["item_id"] for i in d["items"]] for d in unchanged["days"]], [[first, second], [third]])
+
+            moved = self.client.patch(f"{base}/items/{second}", headers=self.headers, json={"day_number": 2})
+            self.assertEqual(moved.status_code, 200, moved.text)
+            result = moved.json()["trip"]
+            self.assertEqual(result["version"], before["version"] + 1)
+            self.assertEqual([i["item_id"] for i in result["days"][1]["items"]], [third, second])
+            skipped = self.client.patch(f"{base}/items/{second}", headers=self.headers, json={"status":"SKIPPED"})
+            self.assertEqual(skipped.status_code, 200, skipped.text)
+            route = self.client.get(f"{base}/days/2/map", headers=self.headers)
+            self.assertEqual(route.status_code, 200, route.text)
+            self.assertNotIn(second, {m["item_id"] for m in route.json()["markers"]})
+
+    def test_chat_preview_rejects_stale_proposal_and_preserves_day(self):
+        res = self.client.post("/api/v3/trips", headers=self.headers, json={
+            "start_date": "2027-01-10", "end_date": "2027-01-11",
+        })
+        self.assertEqual(res.status_code, 201, res.text)
+        trip = res.json()["trip"]
+        base = f"/api/v3/trips/{trip['trip_id']}"
+        places = tstore.query_places(user_id=trip["user_id"], destination_id="dalat", category="SIGHTSEEING", limit=5)
+        first, replacement = places[0], places[1]
+        added = self.client.post(f"{base}/days/2/items", headers=self.headers, json={
+            "place_id": first["place_id"], "start_time": "10:30",
+        })
+        self.assertEqual(added.status_code, 201, added.text)
+        item_id = added.json()["added_item_id"]
+
+        def chat(message):
+            result = self.client.post("/api/v3/assistant/chat", headers=self.headers, json={
+                "message": message, "trip_id": trip["trip_id"],
+            })
+            self.assertEqual(result.status_code, 200, result.text)
+            return result.json()["message"]
+
+        prompt = f"Đổi điểm thứ 1 sang {replacement['name']}"
+        self.assertIn("ngày nào", chat(prompt)["content"])
+        preview = chat("Ngày 2")["rich_cards"][0]
+        self.assertEqual(preview["type"], "REPLAN_PREVIEW")
+        self.assertEqual(preview["day_number"], 2)
+        self.assertIn(first["name"], preview["changes"][0]["before"])
+        self.assertIn(replacement["name"], preview["changes"][0]["after"])
+        self.client.patch(f"{base}/items/{item_id}", headers=self.headers, json={"notes": "Vừa cập nhật"})
+        url = f"{base}/replan/{preview['proposal_id']}/apply"
+        response = self.client.post(url, headers=self.headers, json={"decision": "ACCEPT", "option_id": preview["option_id"]})
+        self.assertEqual(response.status_code, 409, response.text)
+        fresh = chat(f"{prompt} ngày 2")["rich_cards"][0]
+        url = f"{base}/replan/{fresh['proposal_id']}/apply"
+        response = self.client.post(url, headers=self.headers, json={"decision": "ACCEPT", "option_id": fresh["option_id"]})
+        self.assertEqual(response.status_code, 200, response.text)
+        days = response.json()["trip"]["days"]
+        self.assertEqual(days[0]["items"], [])
+        self.assertEqual(days[1]["items"][0]["place_id"], replacement["place_id"])
+        duplicate = self.client.post(url, headers=self.headers, json={"decision": "ACCEPT", "option_id": fresh["option_id"]})
+        self.assertEqual(duplicate.status_code, 409, duplicate.text)
 
     def test_destinations_and_curated_dalat_explore(self):
         res = self.client.get("/api/v3/destinations", headers=self.headers)

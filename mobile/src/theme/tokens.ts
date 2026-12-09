@@ -496,6 +496,14 @@ export function getCategoryMeta(theme: AppPalette): Record<string, CategoryMetaI
       color: '#334155',
       bg: '#F1F5F9',
     },
+    RENTAL: {
+      label: 'Dịch vụ thuê xe',
+      short: 'Thuê xe',
+      icon: 'car',
+      emoji: '🚗',
+      color: '#0369A1',
+      bg: '#F0F9FF',
+    },
     MEDICAL: {
       label: 'Y tế / Bệnh viện',
       short: 'Y tế',

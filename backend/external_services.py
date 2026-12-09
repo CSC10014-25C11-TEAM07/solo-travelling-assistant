@@ -21,7 +21,7 @@ import upgrade_store as ustore
 _WEATHER_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _DEST_WEATHER_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _ROUTE_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
-_MATRIX_CACHE: dict[str, tuple[float, tuple[list[list[float]], list[list[int]]]]] = {}
+_MATRIX_CACHE: dict[str, tuple[float, tuple[list[list[float]], list[list[int]], list[list[bool]]]]] = {}
 _GEO_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
 _OVERPASS_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
 
@@ -337,10 +337,19 @@ def fetch_osrm_duration_matrix(
     points: list[tuple[float, float]],
     transport_mode: str = "LOCAL_ONLY",
 ) -> tuple[list[list[float]], list[list[int]]]:
-    """Return (distance_km_matrix, duration_minutes_matrix) for up to 25 coordinates via OSRM Table API."""
+    distances, durations, _ = fetch_route_matrix(points, transport_mode)
+    return distances, durations
+
+
+def fetch_route_matrix(
+    points: list[tuple[float, float]],
+    transport_mode: str = "LOCAL_ONLY",
+) -> tuple[list[list[float]], list[list[int]], list[list[bool]]]:
+    """Return distance, duration and whether each leg was routed by OSRM."""
     n = len(points)
+    routed = [[False] * n for _ in range(n)]
     if n <= 1:
-        return [[0.0] * n for _ in range(n)], [[0] * n for _ in range(n)]
+        return [[0.0] * n for _ in range(n)], [[0] * n for _ in range(n)], routed
 
     key = f"{transport_mode}:" + "|".join(f"{lat:.4f},{lng:.4f}" for lat, lng in points)
     cached = _MATRIX_CACHE.get(key)
@@ -348,7 +357,7 @@ def fetch_osrm_duration_matrix(
         return cached[1]
 
     if _external_network_disabled() or n > 25:
-        res = _fallback_duration_matrix(points, transport_mode)
+        res = (*_fallback_duration_matrix(points, transport_mode), routed)
         _MATRIX_CACHE[key] = (time.monotonic(), res)
         return res
 
@@ -378,15 +387,16 @@ def fetch_osrm_duration_matrix(
                             dist_mat[i][j] = fb_d[0][1]
                             dur_mat[i][j] = fb_t[0][1]
                         else:
+                            routed[i][j] = True
                             dist_mat[i][j] = round(float(d_m) / 1000.0, 1)
                             dur_mat[i][j] = max(3, int(round((float(t_s) / 60.0) * factor)))
-                res = (dist_mat, dur_mat)
+                res = (dist_mat, dur_mat, routed)
                 _MATRIX_CACHE[key] = (time.monotonic(), res)
                 return res
     except Exception:
         pass
 
-    res = _fallback_duration_matrix(points, transport_mode)
+    res = (*_fallback_duration_matrix(points, transport_mode), routed)
     _MATRIX_CACHE[key] = (time.monotonic(), res)
     return res
 
@@ -549,6 +559,9 @@ def search_places_global(
 
 
 _OVERPASS_FILTERS: dict[str, tuple[str, str]] = {
+    "EV_CHARGING": ('["amenity"="charging_station"]', "UTILITY"),
+    "REPAIR": ('["shop"~"^(car_repair|motorcycle_repair)$"]', "UTILITY"),
+    "REST_STOP": ('["highway"~"^(rest_area|services)$"]', "EN_ROUTE_REST"),
     "STAY": ('["tourism"~"hotel|hostel|guest_house|resort|motel"]', "STAY"),
     "FOOD": ('["amenity"~"restaurant|fast_food|food_court"]', "FOOD"),
     "CAFE": ('["amenity"="cafe"]', "CAFE"),

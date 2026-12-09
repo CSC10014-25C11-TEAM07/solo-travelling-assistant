@@ -9,19 +9,21 @@ import { radius } from '@/theme/highland';
 export type LiveJourneyMapProps = LeafletMapInput & {
   height?: number;
   onSelectMarker?: (id: string, name: string) => void;
+  onSelectPoint?: (point: { lat: number; lng: number }) => void;
   onInteractChange?: (interacting: boolean) => void;
 };
 
 export function LiveJourneyMap({
   height = 340,
   onSelectMarker,
+  onSelectPoint,
   onInteractChange,
   darkMode,
   ...mapInput
 }: LiveJourneyMapProps) {
   const { theme, isDark } = useAppTheme();
   const effectiveDark = darkMode ?? isDark;
-  const serialized = JSON.stringify({ ...mapInput, darkMode: effectiveDark });
+  const serialized = JSON.stringify({ ...mapInput, pickingPoint: Boolean(onSelectPoint), darkMode: effectiveDark });
   const html = useMemo(() => buildLeafletHtml(JSON.parse(serialized)), [serialized]);
 
   return (
@@ -55,6 +57,8 @@ export function LiveJourneyMap({
             const payload = JSON.parse(event.nativeEvent.data);
             if (payload?.type === 'SELECT_MARKER' && onSelectMarker) {
               onSelectMarker(payload.id, payload.name);
+            } else if (payload?.type === 'SELECT_POINT' && Number.isFinite(payload.lat) && Number.isFinite(payload.lng)) {
+              onSelectPoint?.({ lat: payload.lat, lng: payload.lng });
             } else if (payload?.type === 'MAP_INTERACT' && onInteractChange) {
               onInteractChange(Boolean(payload.active));
             }

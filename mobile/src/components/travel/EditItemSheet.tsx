@@ -6,6 +6,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  Switch,
   TextInput,
   View,
 } from 'react-native';
@@ -60,11 +61,13 @@ export function EditItemSheet({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
+  const [timeLocked, setTimeLocked] = useState(false);
   const [syncKey, setSyncKey] = useState('');
   const nextSyncKey = visible && item ? `${item.item_id}:${currentDayNumber}:${item.start_time}:${item.status}` : '';
-  if (nextSyncKey && nextSyncKey !== syncKey) {
+  if (nextSyncKey !== syncKey) {
     setSyncKey(nextSyncKey);
-    if (item) {
+    if (nextSyncKey && item) {
+      setTimeLocked(item.time_locked ?? false);
       setTitle(item.title);
       setStartTime(item.start_time);
       setDuration(item.duration_minutes || 60);
@@ -95,6 +98,10 @@ export function EditItemSheet({
 
   async function handleSave() {
     if (!item) return;
+    if (!Number.isInteger(duration) || duration < 1 || duration > 360) {
+      setError('Nhập thời lượng từ 1 đến 360 phút.');
+      return;
+    }
     setBusy(true);
     setError('');
     try {
@@ -107,6 +114,7 @@ export function EditItemSheet({
         booking_code: bookingCode.trim(),
         notes: notes.trim(),
         status,
+        time_locked: timeLocked,
       });
       onUpdated(updated);
       onClose();
@@ -188,6 +196,9 @@ export function EditItemSheet({
                 return (
                   <Pressable
                     key={st.id}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: active }}
+                    aria-checked={active}
                     onPress={() => setStatus(st.id)}
                     style={[
                       styles.statusBtn,
@@ -259,9 +270,17 @@ export function EditItemSheet({
               </View>
             </View>
 
+            <View style={styles.twoCol}>
+              <Text style={[styles.label, { color: theme.ink, flex: 1 }]}>Giữ cố định giờ này</Text>
+              <Switch accessibilityLabel="Giữ cố định giờ này" value={timeLocked} onValueChange={setTimeLocked} />
+            </View>
+
             {/* Duration */}
             <View style={styles.fieldGroup}>
-              <Text style={[styles.label, { color: theme.ink }]}>Thời lượng ({duration} phút)</Text>
+              <Text style={[styles.label, { color: theme.ink }]}>Thời lượng (phút)</Text>
+              <TextInput accessibilityLabel="Thời lượng tính theo phút" keyboardType="number-pad" maxLength={3}
+                value={duration > 0 ? String(duration) : ''} onChangeText={text => setDuration(Number(text.replace(/\D/g, '')))}
+                style={[styles.input, { backgroundColor: theme.surface, borderColor: theme.border, color: theme.ink }]} />
               <View style={styles.chipRow}>
                 {DURATION_CHIPS.map(m => {
                   const active = duration === m;
