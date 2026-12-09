@@ -169,9 +169,9 @@ export default function TripWorkspaceScreen() {
     if (!activeTrip || !currentDay) return;
     setBusyAction(true);
     try {
-      const updated = await optimizeDayRouteV3(activeTrip.trip_id, currentDay.day_number);
-      setActiveTrip(updated);
-      showToast(`Đã tối ưu thứ tự di chuyển cho Ngày ${currentDay.day_number}.`);
+      const result = await optimizeDayRouteV3(activeTrip.trip_id, currentDay.day_number);
+      setActiveTrip(result.trip);
+      showToast(result.optimization_note ?? `Đã tối ưu thứ tự di chuyển cho Ngày ${currentDay.day_number}.`);
     } catch (e) {
       showToast(e instanceof Error ? e.message : 'Chưa thể tối ưu tuyến.');
     } finally {

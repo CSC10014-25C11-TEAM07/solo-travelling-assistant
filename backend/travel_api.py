@@ -1176,13 +1176,19 @@ def optimize_route_for_day(
     if day is None:
         raise APIError(404, "DAY_NOT_FOUND", "Không tìm thấy ngày cần tối ưu.")
 
-    optimized = planner.optimize_day_route(
-        day["items"], stay=trip.get("stay"), transport_mode=trip["transport_mode"]
-    )
-    updated = tstore.replace_day_items(trip_id, user_id, day_number, optimized, expected_version=trip["version"])
-    assert updated is not None
+    note = None
+    try:
+        optimized = planner.optimize_day_route(
+            day["items"], stay=trip.get("stay"), transport_mode=trip["transport_mode"]
+        )
+    except planner.ScheduleConflict as exc:
+        updated = trip
+        note = f"Đã giữ thứ tự hiện tại. {exc}"
+    else:
+        updated = tstore.replace_day_items(trip_id, user_id, day_number, optimized, expected_version=trip["version"])
+        assert updated is not None
     enriched = planner.enrich_trip(updated, include_weather=True)
-    return {"trip": _resolve_trip_photos(enriched, origin_url)}
+    return {"trip": _resolve_trip_photos(enriched, origin_url), "optimization_note": note}
 
 
 @router.get("/trips/{trip_id}/items/{item_id}/alternatives")
