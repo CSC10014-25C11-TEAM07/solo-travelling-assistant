@@ -27,7 +27,19 @@ export async function quickGuestLogin(): Promise<{
 export type TransportMode = 'FLIGHT' | 'CAR' | 'BUS' | 'TRAIN' | 'MOTORBIKE' | 'LOCAL_ONLY';
 export type TravelGroup = 'SOLO' | 'COUPLE' | 'FRIENDS' | 'FAMILY';
 export type TripPace = 'RELAXED' | 'BALANCED' | 'PACKED';
-export type PlaceCategory = 'STAY' | 'FOOD' | 'CAFE' | 'SIGHTSEEING' | 'EXPERIENCE' | 'UTILITY';
+export type PlaceCategory =
+  | 'STAY'
+  | 'FOOD'
+  | 'CAFE'
+  | 'SIGHTSEEING'
+  | 'EXPERIENCE'
+  | 'UTILITY'
+  | 'EN_ROUTE_REST'
+  | 'REST_STOP'
+  | 'EV_CHARGING'
+  | 'FUEL'
+  | 'REPAIR'
+  | 'MEDICAL';
 export type ExpenseCategoryV3 = 'STAY' | 'TRANSPORT' | 'FOOD' | 'ACTIVITIES' | 'SHOPPING' | 'OTHER';
 export type BookingTypeV3 = 'STAY' | 'FLIGHT' | 'BUS' | 'TRAIN' | 'CAR_RENTAL' | 'TICKET' | 'OTHER';
 export type ReplanScenarioV3 =
@@ -62,6 +74,8 @@ export type PlaceV3 = {
   destination_id: string;
   name: string;
   category: PlaceCategory;
+  subcategory?: string;
+  distance_source?: "ROAD" | "STRAIGHT_LINE";
   area: string;
   address: string;
   lat: number;
@@ -119,6 +133,7 @@ export type DestinationWeather = {
 export type TransitLeg = {
   distance_km: number;
   duration_minutes: number;
+  source?: "OSRM_LIVE" | "ESTIMATED";
   mode: string;
   google_maps_url: string;
 };
@@ -143,6 +158,7 @@ export type TripItemV3 = {
   image_url: string;
   environment: string;
   opening_hours?: { open?: string; close?: string };
+  time_locked?: boolean;
   transit_from_prev?: TransitLeg | null;
 };
 
@@ -294,6 +310,7 @@ export type DayRouteMapV3 = {
     duration_minutes: number;
   };
   google_maps_dir_url: string;
+  google_maps_segments?: string[];
 };
 
 export type ReplanOptionV3 = {
@@ -345,6 +362,27 @@ export type AssistantRichCardV3 =
   | { type: 'PLACE_LIST'; title: string; places: PlaceV3[] }
   | { type: 'WEATHER_CARD'; weather: DestinationWeather }
   | { type: 'TRIP_WIZARD_CTA'; title: string; subtitle: string; destination_id?: string }
+  | {
+      type: 'REPLAN_PREVIEW';
+      title: string;
+      summary?: string;
+      tradeoff?: string;
+      ai_engine?: string | null;
+      trip_id: string;
+      proposal_id: string;
+      option_id: string;
+      day_number: number;
+      changes: { before: string; after: string }[];
+      options?: {
+        option_id: string;
+        badge?: string;
+        title: string;
+        summary?: string;
+        tradeoff?: string;
+        changes: { before: string; after: string }[];
+      }[];
+      decision?: 'ACCEPT' | 'REJECT' | null;
+    }
   | { type: 'REPLAN_ACTION'; title: string; subtitle: string; trip_id: string; scenario: ReplanScenarioV3; user_note?: string }
   | { type: 'EXPENSE_LOGGED'; title: string; total_spent_vnd: number; budget_vnd?: number | null }
   | {
@@ -403,9 +441,9 @@ export async function explorePlacesV3(params: {
 } = {}): Promise<{ total: number; source_mode: string; places: PlaceV3[] }> {
   const qs = new URLSearchParams();
   Object.entries(params).forEach(([k, v]) => {
-    if (v !== undefined && v !== null && v !== '' && v !== false) {
-      qs.set(k, String(v));
-    }
+    if (v === undefined || v === null || v === '') return;
+    if (v === false && k !== 'include_en_route') return;
+    qs.set(k, String(v));
   });
   const suffix = qs.toString() ? `?${qs.toString()}` : '';
   return request(`/api/v3/explore/places${suffix}`);
@@ -419,10 +457,11 @@ export async function fetchNearbyEssentialsV3(
   lat: number,
   lng: number,
   kind: EssentialKindV3,
-  destinationId = 'dalat'
+  destinationId = 'dalat',
+  roadDistance = false
 ): Promise<{ kind: string; places: PlaceV3[] }> {
   return request(
-    `/api/v3/explore/nearby-essentials?lat=${lat}&lng=${lng}&kind=${kind}&destination_id=${encodeURIComponent(destinationId)}`
+    `/api/v3/explore/nearby-essentials?lat=${lat}&lng=${lng}&kind=${kind}&destination_id=${encodeURIComponent(destinationId)}&road_distance=${roadDistance}&curated_only=${!roadDistance}`
   );
 }
 
@@ -440,14 +479,47 @@ export async function fetchWeatherV3(params: {
   return request(`/api/v3/weather?${qs.toString()}`);
 }
 
-export async function geocodeV3(q: string, lat?: number, lng?: number) {
+export async function geocodeV3(
+  q: string,
+  lat?: number,
+  lng?: number,
+  options?: { city?: string; bounded?: boolean }
+) {
   const qs = new URLSearchParams({ q });
   if (lat !== undefined && lng !== undefined) {
     qs.set('lat', String(lat));
     qs.set('lng', String(lng));
   }
+  if (options?.city) {
+    qs.set('city', options.city);
+  }
+  if (options?.bounded) {
+    qs.set('bounded', 'true');
+  }
   return request(`/api/v3/geocode?${qs.toString()}`) as Promise<{
-    results: { place_id: string; name: string; address: string; lat: number; lng: number; google_maps_url: string }[];
+    results: {
+      place_id: string;
+      name: string;
+      address: string;
+      city?: string;
+      lat: number;
+      lng: number;
+      google_maps_url: string;
+    }[];
+  }>;
+}
+
+export async function reverseGeocodeV3(lat: number, lng: number) {
+  const qs = new URLSearchParams({ lat: String(lat), lng: String(lng) });
+  return request(`/api/v3/reverse-geocode?${qs.toString()}`) as Promise<{
+    result: {
+      name: string;
+      address: string;
+      city?: string;
+      lat: number;
+      lng: number;
+      source?: string;
+    };
   }>;
 }
 
@@ -480,11 +552,16 @@ export async function fetchTripsV3(): Promise<TripSummaryV3[]> {
   return res.trips;
 }
 
+export type TripParty = { adults: number; children: number };
+export type TripOrigin = { name: string; lat: number; lng: number; address?: string };
+export type TripStayHours = { check_in?: string; check_out?: string };
+
 export type TripBudgetEstimateV3 = {
   destination_id: string;
   destination_name: string;
   days_count: number;
   nights: number;
+  quantities?: TripParty & { people: number; rooms: number; transport_units: number };
   recommended_budget_vnd: number;
   range_min_vnd: number;
   range_max_vnd: number;
@@ -498,6 +575,7 @@ export type TripBudgetEstimateV3 = {
   recommended_stay: TripStay | null;
   explanation: string;
   source: string;
+  ai_engine?: string | null;
 };
 
 export async function estimateTripBudgetV3(input: {
@@ -509,14 +587,20 @@ export async function estimateTripBudgetV3(input: {
   end_date: string;
   transport_mode: TransportMode;
   travel_group: TravelGroup;
+  party?: TripParty;
   pace: TripPace;
   interests: string[];
   stay_place_id?: string | null;
   custom_stay?: { name: string; address: string; lat?: number; lng?: number; price_per_night_vnd: number } | null;
   must_include_place_ids?: string[];
-  origin?: { name: string; lat: number; lng: number } | null;
+  origin?: TripOrigin | null;
 }): Promise<TripBudgetEstimateV3> {
-  const res = await request('/api/v3/trips/estimate-budget', { method: 'POST', body: JSON.stringify(input) });
+  const res = await request(
+    '/api/v3/trips/estimate-budget',
+    { method: 'POST', body: JSON.stringify(input) },
+    true,
+    20000
+  );
   return res.estimate;
 }
 
@@ -532,6 +616,7 @@ export async function generateTripV3(input: {
   departure_time?: string;
   transport_mode: TransportMode;
   travel_group: TravelGroup;
+  party?: TripParty;
   pace: TripPace;
   interests: string[];
   budget_vnd?: number | null;
@@ -539,12 +624,14 @@ export async function generateTripV3(input: {
   stay_place_id?: string | null;
   custom_stay?: { name: string; address: string; lat?: number; lng?: number; price_per_night_vnd: number } | null;
   must_include_place_ids?: string[];
-  origin?: { name: string; lat: number; lng: number } | null;
+  origin?: TripOrigin | null;
+  must_visit_days?: Record<string, number>;
+  stay_hours?: TripStayHours;
   include_road_trip_leg?: boolean;
   origin_departure_time?: string;
   prefer_ev_charging?: boolean;
 }): Promise<TripDetailV3> {
-  const res = await request('/api/v3/trips/generate', { method: 'POST', body: JSON.stringify(input) }, true, 45000);
+  const res = await request('/api/v3/trips/generate', { method: 'POST', body: JSON.stringify(input) }, true, 60000);
   return res.trip;
 }
 
@@ -560,7 +647,10 @@ export async function createManualTripV3(input: {
   departure_time?: string;
   transport_mode: TransportMode;
   travel_group: TravelGroup;
+  party?: TripParty;
   budget_vnd?: number | null;
+  origin?: TripOrigin | null;
+  stay_hours?: TripStayHours;
   stay_place_id?: string | null;
   custom_stay?: { name: string; address: string; lat?: number; lng?: number; price_per_night_vnd: number } | null;
 }): Promise<TripDetailV3> {
@@ -634,6 +724,7 @@ export async function patchTripItemV3(
     notes: string;
     status: 'PLANNED' | 'VISITED' | 'SKIPPED';
     swap_place_id: string;
+    time_locked: boolean;
   }>
 ): Promise<TripDetailV3> {
   const res = await request(`/api/v3/trips/${encodeURIComponent(tripId)}/items/${encodeURIComponent(itemId)}`, {
@@ -658,11 +749,14 @@ export async function reorderDayV3(tripId: string, dayNumber: number, itemIds: s
   return res.trip;
 }
 
-export async function optimizeDayRouteV3(tripId: string, dayNumber: number): Promise<TripDetailV3> {
-  const res = await request(`/api/v3/trips/${encodeURIComponent(tripId)}/days/${dayNumber}/optimize-route`, {
-    method: 'POST',
-  });
-  return res.trip;
+export async function optimizeDayRouteV3(
+  tripId: string,
+  dayNumber: number
+): Promise<{ trip: TripDetailV3; optimization_note?: string | null }> {
+  return request(
+    "/api/v3/trips/" + encodeURIComponent(tripId) + "/days/" + dayNumber + "/optimize-route",
+    { method: 'POST' }
+  );
 }
 
 export async function fetchItemAlternativesV3(tripId: string, itemId: string): Promise<PlaceV3[]> {
@@ -693,7 +787,7 @@ export async function proposeReplanV3(
     `/api/v3/trips/${encodeURIComponent(tripId)}/replan/propose`,
     { method: 'POST', body: JSON.stringify(payload) },
     true,
-    20000
+    35000
   );
 }
 
@@ -705,7 +799,9 @@ export async function applyReplanV3(
 ): Promise<{ decision: string; trip: TripDetailV3 }> {
   return request(
     `/api/v3/trips/${encodeURIComponent(tripId)}/replan/${encodeURIComponent(proposalId)}/apply`,
-    { method: 'POST', body: JSON.stringify({ decision, option_id: optionId ?? null }) }
+    { method: 'POST', body: JSON.stringify({ decision, option_id: optionId ?? null }) },
+    true,
+    25000
   );
 }
 
@@ -805,7 +901,7 @@ export async function sendAssistantChatV3(payload: {
   current_lat?: number | null;
   current_lng?: number | null;
 }): Promise<{ message: AssistantMessageV3; intent: string }> {
-  return request('/api/v3/assistant/chat', { method: 'POST', body: JSON.stringify(payload) }, true, 30000);
+  return request('/api/v3/assistant/chat', { method: 'POST', body: JSON.stringify(payload) }, true, 40000);
 }
 
 export async function clearAssistantHistoryV3(): Promise<void> {
@@ -821,7 +917,7 @@ export async function importSocialReviewV3(
     '/api/v3/assistant/import-social',
     { method: 'POST', body: JSON.stringify({ raw_text: rawText, platform, destination_id: destinationId }) },
     true,
-    25000
+    35000
   );
 }
 

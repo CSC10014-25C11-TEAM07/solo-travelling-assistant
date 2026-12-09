@@ -64,9 +64,20 @@ class CustomStayPayload(BaseModel):
     price_per_night_vnd: int = Field(default=550_000, ge=0, le=50_000_000)
 
 
+class PartyPayload(BaseModel):
+    adults: int = Field(ge=1, le=30)
+    children: int = Field(default=0, ge=0, le=20)
+
+
+class StayHoursPayload(BaseModel):
+    check_in: str | None = Field(default=None, pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
+    check_out: str | None = Field(default=None, pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
+
+
 class OriginPayload(BaseModel):
     model_config = ConfigDict(extra="ignore")
     name: str = Field(min_length=2, max_length=120)
+    address: str = Field(default="", max_length=240)
     lat: float = Field(ge=-90, le=90)
     lng: float = Field(ge=-180, le=180)
 
@@ -84,6 +95,7 @@ class GenerateTripInput(BaseModel):
     departure_time: str = Field(default="16:00", pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
     transport_mode: Literal["FLIGHT", "CAR", "BUS", "TRAIN", "MOTORBIKE", "LOCAL_ONLY"] = "LOCAL_ONLY"
     travel_group: Literal["SOLO", "COUPLE", "FRIENDS", "FAMILY"] = "SOLO"
+    party: PartyPayload | None = None
     pace: Literal["RELAXED", "BALANCED", "PACKED"] = "BALANCED"
     interests: list[str] = Field(default_factory=lambda: ["nature", "food", "coffee"])
     budget_vnd: int | None = Field(default=None, ge=200_000, le=500_000_000)
@@ -91,6 +103,8 @@ class GenerateTripInput(BaseModel):
     stay_place_id: str | None = None
     custom_stay: CustomStayPayload | None = None
     must_include_place_ids: list[str] = Field(default_factory=list, max_length=15)
+    must_visit_days: dict[str, int] = Field(default_factory=dict, max_length=15)
+    stay_hours: StayHoursPayload | None = None
     origin: OriginPayload | None = None
     include_road_trip_leg: bool = False
     origin_departure_time: str = Field(default="06:00", pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
@@ -120,6 +134,7 @@ class EstimateBudgetInput(BaseModel):
     end_date: date
     transport_mode: Literal["FLIGHT", "CAR", "BUS", "TRAIN", "MOTORBIKE", "LOCAL_ONLY"] = "LOCAL_ONLY"
     travel_group: Literal["SOLO", "COUPLE", "FRIENDS", "FAMILY"] = "SOLO"
+    party: PartyPayload | None = None
     pace: Literal["RELAXED", "BALANCED", "PACKED"] = "BALANCED"
     interests: list[str] = Field(default_factory=lambda: ["nature", "food", "coffee"])
     stay_place_id: str | None = None
@@ -153,9 +168,13 @@ class CreateManualTripInput(BaseModel):
     departure_time: str = Field(default="16:00", pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
     transport_mode: Literal["FLIGHT", "CAR", "BUS", "TRAIN", "MOTORBIKE", "LOCAL_ONLY"] = "LOCAL_ONLY"
     travel_group: Literal["SOLO", "COUPLE", "FRIENDS", "FAMILY"] = "SOLO"
+    party: PartyPayload | None = None
     budget_vnd: int | None = Field(default=None, ge=0, le=500_000_000)
     stay_place_id: str | None = None
     custom_stay: CustomStayPayload | None = None
+
+    origin: OriginPayload | None = None
+    stay_hours: StayHoursPayload | None = None
 
     @field_validator("start_date", "end_date", mode="before")
     @classmethod
@@ -192,7 +211,7 @@ class AddTripItemInput(BaseModel):
     lat: float | None = Field(default=None, ge=-90, le=90)
     lng: float | None = Field(default=None, ge=-180, le=180)
     start_time: str | None = Field(default=None, pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
-    duration_minutes: int | None = Field(default=None, ge=15, le=360)
+    duration_minutes: int | None = Field(default=None, ge=1, le=360)
     estimated_cost_vnd: int | None = Field(default=None, ge=0, le=100_000_000)
     booking_code: str = Field(default="", max_length=80)
     notes: str = Field(default="", max_length=600)
@@ -203,12 +222,13 @@ class PatchTripItemInput(BaseModel):
     day_number: int | None = Field(default=None, ge=1, le=14)
     title: str | None = Field(default=None, min_length=1, max_length=160)
     start_time: str | None = Field(default=None, pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
-    duration_minutes: int | None = Field(default=None, ge=15, le=360)
+    duration_minutes: int | None = Field(default=None, ge=1, le=360)
     estimated_cost_vnd: int | None = Field(default=None, ge=0, le=100_000_000)
     booking_code: str | None = Field(default=None, max_length=80)
     notes: str | None = Field(default=None, max_length=600)
     status: Literal["PLANNED", "VISITED", "SKIPPED"] | None = None
     swap_place_id: str | None = None
+    time_locked: bool | None = None
 
 
 class ReorderDayInput(BaseModel):
@@ -364,7 +384,7 @@ def list_destinations(request: Request, user_id: Annotated[str, Depends(current_
         img = item.get("hero_image_url") or ""
         if img.startswith("/"):
             item["hero_image_url"] = f"{origin}{img}"
-        curated_places = tstore.load_curated_places(item["destination_id"], include_en_route=False)
+        curated_places = tstore.load_curated_places(item["destination_id"], include_en_route=True)
         item["places_count"] = len(curated_places)
         destinations.append(item)
     return {"destinations": destinations}
@@ -426,7 +446,7 @@ def explore_places(
     lng: float | None = Query(default=None),
     radius_km: float | None = Query(default=None, gt=0),
     include_live_osm: bool = Query(default=True),
-    include_en_route: bool = Query(default=False),
+    include_en_route: bool = Query(default=True),
     limit: int = Query(default=500, ge=1, le=1000),
     user_id: Annotated[str, Depends(current_user)] = "",
 ):
@@ -543,6 +563,8 @@ def nearby_essentials(
     lng: float = Query(ge=-180, le=180),
     kind: Literal["HOSPITAL", "PHARMACY", "ATM", "FUEL", "EV_CHARGING", "REPAIR", "REST_STOP", "PARKING"] = "PHARMACY",
     destination_id: str = Query(default="dalat"),
+    road_distance: bool = False,
+    curated_only: bool = False,
     user_id: Annotated[str, Depends(current_user)] = "",
 ):
     origin = _request_origin(request)
@@ -561,12 +583,11 @@ def nearby_essentials(
             include_en_route=True,
             limit=40,
         ):
-            pid = p["place_id"]
-            tags = {str(x).lower() for x in (p.get("interests") or [])}
-            is_med = "medical" in tags or pid.startswith("UT-MED")
-            is_ev = "ev_charging" in tags or pid.startswith("UT-EV")
-            is_fix = "rescue" in tags or pid.startswith("UT-FIX")
-            is_fuel = "fuel" in tags or pid.startswith("UT-FUEL")
+            category = p.get("subcategory")
+            is_med = category == "MEDICAL"
+            is_ev = category == "EV_CHARGING"
+            is_fix = category == "REPAIR"
+            is_fuel = category == "FUEL"
             if (
                 (kind == "HOSPITAL" and is_med)
                 or (kind == "EV_CHARGING" and is_ev)
@@ -575,11 +596,22 @@ def nearby_essentials(
                 or (kind == "REST_STOP" and p["category"] == "EN_ROUTE_REST")
             ):
                 results.append(_resolve_place_photos(p, origin))
-    if len(results) < 5 and kind in ("HOSPITAL", "PHARMACY", "ATM", "FUEL", "PARKING"):
+    if len(results) < 5 and not curated_only:
         live = ext.fetch_overpass_pois(lat, lng, kind=kind, destination_id=destination_id, radius_m=5000, limit=8)
         seen = {x["name"].lower() for x in results}
-        results.extend([p for p in live if p["name"].lower() not in seen])
-    results.sort(key=lambda x: x.get("distance_km", 999.0))
+        results.extend([dict(p) for p in live if p["name"].lower() not in seen])
+    for p in results:
+        p["distance_km"] = round(tstore.haversine_km(lat, lng, float(p["lat"]), float(p["lng"])), 2)
+        p["distance_source"] = "STRAIGHT_LINE"
+    results.sort(key=lambda x: x["distance_km"])
+    if road_distance and results:
+        shortlist = results[:20]
+        points = [(lat, lng), *((float(p["lat"]), float(p["lng"])) for p in shortlist)]
+        distances, _, routed = ext.fetch_route_matrix(points)
+        for idx, place in enumerate(shortlist, start=1):
+            place["distance_source"] = "ROAD" if routed[0][idx] else "STRAIGHT_LINE"
+            place["distance_km"] = distances[0][idx] if routed[0][idx] else round(tstore.haversine_km(lat, lng, *points[idx]), 2)
+        results = sorted(shortlist, key=lambda p: (p["distance_source"] != "ROAD", p["distance_km"]))
     return {"kind": kind, "places": results[:10]}
 
 
@@ -605,12 +637,28 @@ def get_weather_v3(
 @router.get("/geocode")
 def geocode_v3(
     q: str = Query(min_length=2, max_length=160),
-    lat: float | None = Query(default=None),
-    lng: float | None = Query(default=None),
+    lat: float | None = Query(default=None, ge=-90, le=90),
+    lng: float | None = Query(default=None, ge=-180, le=180),
+    city: str | None = Query(default=None, max_length=100),
+    bounded: bool = Query(default=False),
     user_id: Annotated[str, Depends(current_user)] = "",
 ):
     _ = user_id
-    return {"results": ext.search_places_global(q, lat=lat, lng=lng, country_codes="vn", limit=8)}
+    return {
+        "results": ext.search_places_global(
+            q, lat=lat, lng=lng, city=city, bounded=bounded, country_codes="vn", limit=8
+        )
+    }
+
+
+@router.get("/reverse-geocode")
+def reverse_geocode_v3(
+    lat: float = Query(ge=-90, le=90),
+    lng: float = Query(ge=-180, le=180),
+    user_id: Annotated[str, Depends(current_user)] = "",
+):
+    _ = user_id
+    return {"result": ext.reverse_geocode(lat, lng)}
 
 
 # ==================== SAVED PLACES (WISHLIST) ====================
@@ -679,6 +727,7 @@ def estimate_trip_budget_v3(
         end_date=payload.end_date,
         transport_mode=payload.transport_mode,
         travel_group=payload.travel_group,
+        party=payload.party.model_dump() if payload.party else None,
         pace=payload.pace,
         interests=payload.interests,
         stay_place_id=payload.stay_place_id,
@@ -711,6 +760,7 @@ def generate_trip_v3(
         departure_time=payload.departure_time,
         transport_mode=payload.transport_mode,
         travel_group=payload.travel_group,
+        party=payload.party.model_dump() if payload.party else None,
         pace=payload.pace,
         interests=payload.interests,
         budget_vnd=payload.budget_vnd,
@@ -719,6 +769,8 @@ def generate_trip_v3(
         custom_stay=payload.custom_stay.model_dump() if payload.custom_stay else None,
         must_include_place_ids=payload.must_include_place_ids,
         origin=payload.origin.model_dump() if payload.origin else None,
+        must_visit_days=payload.must_visit_days,
+        stay_hours=payload.stay_hours.model_dump() if payload.stay_hours else None,
         include_road_trip_leg=payload.include_road_trip_leg,
         origin_departure_time=payload.origin_departure_time,
         prefer_ev_charging=payload.prefer_ev_charging,
@@ -763,6 +815,9 @@ def create_manual_trip(
             nights=nights,
         )
 
+    if stay and payload.stay_hours:
+        stay.update(payload.stay_hours.model_dump(exclude_none=True))
+
     days = [
         {
             "day_number": i,
@@ -791,6 +846,8 @@ def create_manual_trip(
             end_date=payload.end_date,
             transport_mode=payload.transport_mode,
             travel_group=payload.travel_group,
+            party=payload.party.model_dump() if payload.party else None,
+            origin=payload.origin.model_dump() if payload.origin else None,
             stay_place_id=payload.stay_place_id,
             custom_stay=payload.custom_stay.model_dump() if payload.custom_stay else None,
         )
@@ -811,10 +868,11 @@ def create_manual_trip(
             "departure_time": payload.departure_time,
             "transport_mode": payload.transport_mode,
             "travel_group": payload.travel_group,
+            "party": planner.normalize_party(payload.travel_group, payload.party.model_dump() if payload.party else None),
             "pace": "BALANCED",
             "budget_vnd": effective_budget,
             "interests": [],
-            "origin": None,
+            "origin": payload.origin.model_dump() if payload.origin else None,
             "stay": stay,
             "status": "PLANNING",
             "ai_summary": "Lịch trình tự tạo — thêm điểm dừng bất kỳ từ Khám phá, Bản đồ hoặc mục Đã lưu.",
@@ -910,7 +968,7 @@ def add_item_to_day(
     if payload.start_time:
         start_m = planner.to_min(payload.start_time)
     elif existing_items:
-        last_end = max(planner.to_min(it["end_time"]) for it in existing_items if it["status"] != "SKIPPED")
+        last_end = max((planner.to_min(it["end_time"]) for it in existing_items if it["status"] != "SKIPPED"), default=planner.to_min("08:45"))
         start_m = min(planner.to_min("21:00"), planner.round_to_5(last_end + 15))
     else:
         start_m = planner.to_min("09:00")
@@ -939,7 +997,7 @@ def add_item_to_day(
             "lat": payload.lat,
             "lng": payload.lng,
             "start_time": planner.to_clock(start_m),
-            "end_time": planner.to_clock(min(planner.to_min("23:30"), start_m + dur)),
+            "end_time": planner.to_clock(min(planner.to_min("23:59"), start_m + dur)),
             "duration_minutes": dur,
             "estimated_cost_vnd": payload.estimated_cost_vnd or 0,
             "booking_code": payload.booking_code,
@@ -952,8 +1010,14 @@ def add_item_to_day(
 
     existing_items.append(new_item)
     existing_items.sort(key=lambda x: (planner.to_min(x["start_time"]), x["title"]))
-    reflowed = planner.reflow_day_items(existing_items, stay=trip.get("stay"), transport_mode=trip["transport_mode"])
-    updated = tstore.replace_day_items(trip_id, user_id, day_number, reflowed)
+    reflowed = planner.reflow_day_items(
+        existing_items,
+        stay=trip.get("stay"),
+        transport_mode=trip["transport_mode"],
+        from_index=existing_items.index(new_item),
+        keep_start_id=new_item["item_id"] if payload.start_time else None,
+    )
+    updated = tstore.replace_day_items(trip_id, user_id, day_number, reflowed, expected_version=trip["version"])
     assert updated is not None
     enriched = planner.enrich_trip(updated, include_weather=True)
     return {"trip": _resolve_trip_photos(enriched, origin_url), "added_item_id": new_item["item_id"]}
@@ -997,6 +1061,8 @@ def patch_trip_item(
         dur = payload.duration_minutes or item["duration_minutes"]
         swapped = planner._place_to_item(rep, start_m=sm, duration_min=dur)
         swapped["item_id"] = item["item_id"]
+        swapped["time_locked"] = item.get("time_locked", False)
+        swapped["status"] = item["status"]
         src_items[target_idx] = swapped
         item = swapped
     else:
@@ -1008,37 +1074,59 @@ def patch_trip_item(
             item["booking_code"] = payload.booking_code
         if payload.estimated_cost_vnd is not None:
             item["estimated_cost_vnd"] = payload.estimated_cost_vnd
-        if payload.status is not None:
-            item["status"] = payload.status
         if payload.start_time is not None or payload.duration_minutes is not None:
             sm = planner.to_min(payload.start_time or item["start_time"])
             dur = int(payload.duration_minutes or item["duration_minutes"])
             item["start_time"] = planner.to_clock(sm)
-            item["end_time"] = planner.to_clock(min(planner.to_min("23:30"), sm + dur))
+            item["end_time"] = planner.to_clock(min(planner.to_min("23:59"), sm + dur))
             item["duration_minutes"] = dur
 
-    # Move item to a different day if requested
+    if payload.time_locked is not None:
+        item["time_locked"] = payload.time_locked
+    if payload.status is not None:
+        item["status"] = payload.status
+    original = src_day["items"][target_idx]
+    start_changed = item["start_time"] != original["start_time"]
+    duration_changed = item["duration_minutes"] != original["duration_minutes"]
+    route_changed = (item["status"] == "SKIPPED") != (original["status"] == "SKIPPED")
+    changes: dict[int, list[dict[str, Any]]] = {}
+
+    # Move both days as a single versioned write.
     if payload.day_number is not None and payload.day_number != src_day["day_number"]:
         dst_day = next((d for d in trip["days"] if d["day_number"] == payload.day_number), None)
         if dst_day is None:
             raise APIError(404, "DAY_NOT_FOUND", "Ngày đích không tồn tại trong chuyến đi.")
         moved = src_items.pop(target_idx)
-        tstore.replace_day_items(
-            trip_id, user_id, src_day["day_number"],
-            planner.reflow_day_items(src_items, stay=trip.get("stay"), transport_mode=trip["transport_mode"]),
+        changes[src_day["day_number"]] = planner.reflow_day_items(
+            src_items,
+            stay=trip.get("stay"),
+            transport_mode=trip["transport_mode"],
+            from_index=target_idx,
         )
         dst_items = copy.deepcopy(dst_day["items"])
         dst_items.append(moved)
-        dst_items.sort(key=lambda x: (planner.to_min(x["start_time"]), x["title"]))
-        updated = tstore.replace_day_items(
-            trip_id, user_id, dst_day["day_number"],
-            planner.reflow_day_items(dst_items, stay=trip.get("stay"), transport_mode=trip["transport_mode"]),
+        dst_items.sort(key=lambda x: planner.to_min(x["start_time"]))
+        changes[dst_day["day_number"]] = planner.reflow_day_items(
+            dst_items,
+            stay=trip.get("stay"),
+            transport_mode=trip["transport_mode"],
+            from_index=dst_items.index(moved),
+            keep_start_id=item_id if start_changed else None,
         )
     else:
-        # Keep chronological order if start_time explicitly changed
-        if payload.start_time is not None:
-            src_items.sort(key=lambda x: (planner.to_min(x["start_time"]), x["sort_order"]))
-        updated = tstore.replace_day_items(trip_id, user_id, src_day["day_number"], src_items)
+        if start_changed:
+            src_items.sort(key=lambda x: planner.to_min(x["start_time"]))
+        if start_changed or duration_changed or route_changed or payload.swap_place_id:
+            src_items = planner.reflow_day_items(
+                src_items,
+                stay=trip.get("stay"),
+                transport_mode=trip["transport_mode"],
+                from_index=min(target_idx, src_items.index(item)),
+                keep_start_id=item_id if start_changed else None,
+            )
+        changes[src_day["day_number"]] = src_items
+
+    updated = tstore.replace_trip_days(trip_id, user_id, changes, expected_version=trip["version"])
 
     assert updated is not None
     enriched = planner.enrich_trip(updated, include_weather=True)
@@ -1059,8 +1147,14 @@ def delete_trip_item(
     for d in trip["days"]:
         if any(it["item_id"] == item_id for it in d["items"]):
             remaining = [copy.deepcopy(it) for it in d["items"] if it["item_id"] != item_id]
-            reflowed = planner.reflow_day_items(remaining, stay=trip.get("stay"), transport_mode=trip["transport_mode"])
-            updated = tstore.replace_day_items(trip_id, user_id, d["day_number"], reflowed)
+            deleted_index = next(i for i, it in enumerate(d["items"]) if it["item_id"] == item_id)
+            reflowed = planner.reflow_day_items(
+                remaining,
+                stay=trip.get("stay"),
+                transport_mode=trip["transport_mode"],
+                from_index=deleted_index,
+            )
+            updated = tstore.replace_day_items(trip_id, user_id, d["day_number"], reflowed, expected_version=trip["version"])
             assert updated is not None
             enriched = planner.enrich_trip(updated, include_weather=True)
             return {"trip": _resolve_trip_photos(enriched, origin_url)}
@@ -1084,7 +1178,7 @@ def reorder_day(
         raise APIError(404, "DAY_NOT_FOUND", "Không tìm thấy ngày cần sắp xếp.")
 
     by_id = {it["item_id"]: copy.deepcopy(it) for it in day["items"]}
-    ordered = [by_id[iid] for iid in payload.item_ids if iid in by_id]
+    ordered = [by_id[iid] for iid in dict.fromkeys(payload.item_ids) if iid in by_id]
     seen = {it["item_id"] for it in ordered}
     for it in day["items"]:
         if it["item_id"] not in seen:
@@ -1094,7 +1188,7 @@ def reorder_day(
     reflowed = planner.reflow_day_items(
         ordered, stay=trip.get("stay"), transport_mode=trip["transport_mode"], day_start_m=first_start
     )
-    updated = tstore.replace_day_items(trip_id, user_id, day_number, reflowed)
+    updated = tstore.replace_day_items(trip_id, user_id, day_number, reflowed, expected_version=trip["version"])
     assert updated is not None
     enriched = planner.enrich_trip(updated, include_weather=True)
     return {"trip": _resolve_trip_photos(enriched, origin_url)}
@@ -1115,13 +1209,35 @@ def optimize_route_for_day(
     if day is None:
         raise APIError(404, "DAY_NOT_FOUND", "Không tìm thấy ngày cần tối ưu.")
 
-    optimized = planner.optimize_day_route(
-        day["items"], stay=trip.get("stay"), transport_mode=trip["transport_mode"]
+    note = None
+    movable_count = sum(
+        1
+        for it in day["items"]
+        if it.get("status") == "PLANNED"
+        and not it.get("time_locked")
+        and it["item_type"] not in ("STAY", "TRANSPORT", "NOTE")
+        and it.get("lat") is not None
     )
-    updated = tstore.replace_day_items(trip_id, user_id, day_number, optimized)
-    assert updated is not None
+    if movable_count <= 1:
+        note = "Ngày này có ít hơn 2 điểm linh hoạt (hoặc các điểm đã khóa giờ cố định) nên giữ nguyên thứ tự hiện tại."
+        updated = trip
+    else:
+        try:
+            optimized = planner.optimize_day_route(
+                day["items"], stay=trip.get("stay"), transport_mode=trip["transport_mode"]
+            )
+        except planner.ScheduleConflict as exc:
+            updated = tstore.load_trip(trip_id, user_id) or trip
+            note = f"Đã giữ thứ tự hiện tại. {exc}"
+        else:
+            before_ids = [it["item_id"] for it in day["items"]]
+            after_ids = [it["item_id"] for it in optimized]
+            if before_ids == after_ids:
+                note = "Thứ tự hiện tại đã là tuyến hợp lý nhất theo khoảng cách và giờ mở cửa."
+            updated = tstore.replace_day_items(trip_id, user_id, day_number, optimized, expected_version=trip["version"])
+            assert updated is not None
     enriched = planner.enrich_trip(updated, include_weather=True)
-    return {"trip": _resolve_trip_photos(enriched, origin_url)}
+    return {"trip": _resolve_trip_photos(enriched, origin_url), "optimization_note": note}
 
 
 @router.get("/trips/{trip_id}/items/{item_id}/alternatives")
@@ -1210,7 +1326,7 @@ def get_day_route_map(
         if it["status"] == "SKIPPED" or it.get("lat") is None or it.get("lng") is None:
             continue
         markers.append({
-            "id": it.get("place_id") or it["item_id"],
+            "id": it["item_id"],
             "item_id": it["item_id"],
             "order": order_num,
             "name": it["title"],
@@ -1225,7 +1341,12 @@ def get_day_route_map(
 
     waypoints = [(m["lat"], m["lng"]) for m in markers]
     route = ext.fetch_osrm_route_v3(waypoints, transport_mode=mode, alternatives=False)
-    gmaps_url = ext.build_maps_directions_url(markers, transport_mode=mode)
+    # Mobile browsers support three intermediate waypoints. Adjacent links share the boundary stop.
+    segments = (
+        [ext.build_maps_directions_url(markers[i:i + 5], transport_mode=mode) for i in range(0, len(markers) - 1, 4)]
+        if len(markers) > 1 else [ext.build_maps_directions_url(markers, transport_mode=mode)] if markers else []
+    )
+    gmaps_url = segments[0] if segments else ""
 
     return {
         "trip_id": trip_id,
@@ -1236,6 +1357,7 @@ def get_day_route_map(
         "markers": markers,
         "route": route,
         "google_maps_dir_url": gmaps_url,
+        "google_maps_segments": segments,
     }
 
 
@@ -1306,20 +1428,21 @@ def apply_replan_v3(
         raise APIError(409, "ALREADY_DECIDED", "Đề xuất này đã được xử lý trước đó.")
 
     if payload.decision == "REJECT":
-        tstore.mark_replan_decided(proposal_id, "REJECT", None)
-        trip = tstore.load_trip(trip_id, user_id)
+        trip = tstore.replace_trip_days(trip_id, user_id, {}, proposal_id=proposal_id)
         assert trip is not None
         return {"decision": "REJECT", "trip": _resolve_trip_photos(planner.enrich_trip(trip), origin_url)}
 
     opts = prop["payload"].get("options") or []
-    chosen = next((o for o in opts if o["option_id"] == payload.option_id), opts[0] if opts else None)
+    chosen = next((o for o in opts if o["option_id"] == payload.option_id), opts[0] if opts and payload.option_id is None else None)
     if not chosen:
         raise APIError(422, "OPTION_NOT_FOUND", "Không tìm thấy phương án được chọn.")
 
-    updated = tstore.replace_day_items(trip_id, user_id, prop["day_number"], chosen["proposed_items"])
+    updated = tstore.replace_trip_days(
+        trip_id, user_id, {prop["day_number"]: chosen["proposed_items"]},
+        proposal_id=proposal_id, option_id=chosen["option_id"],
+    )
     if updated is None:
         raise APIError(404, "TRIP_NOT_FOUND", "Không tìm thấy chuyến đi.")
-    tstore.mark_replan_decided(proposal_id, "ACCEPT", chosen["option_id"])
     enriched = planner.enrich_trip(updated, include_weather=True)
     return {"decision": "ACCEPT", "trip": _resolve_trip_photos(enriched, origin_url)}
 

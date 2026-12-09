@@ -28,7 +28,7 @@ export function PlaceCardV3({
   const { theme } = useAppTheme();
   const { savedPlaceIds, toggleSavePlace } = useTravel();
   const catMap = getCategoryMeta(theme);
-  const cat = catMap[place.category] ?? catMap.SIGHTSEEING;
+  const cat = catMap[place.subcategory || place.category] ?? catMap[place.category] ?? catMap.SIGHTSEEING;
   const resolvedImage = resolveAssetUrl(place.image_url);
   const isSaved = savedPlaceIds.has(place.place_id) || Boolean(place.is_saved);
   const priceLabel = formatPriceRangeV3(

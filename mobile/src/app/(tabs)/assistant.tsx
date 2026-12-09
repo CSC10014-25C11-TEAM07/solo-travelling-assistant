@@ -22,6 +22,7 @@ import { ActionButton, WeatherConditionIcon } from '@/components/ui/travel-primi
 import { SocialImportModal } from '@/components/v2/SocialImportModal';
 import { useTravel } from '@/features/travel/context';
 import {
+  applyReplanV3,
   clearAssistantHistoryV3,
   fetchAssistantHistoryV3,
   formatCurrencyVnd,
@@ -51,6 +52,9 @@ export default function AssistantConciergeScreen() {
     note?: string;
   } | null>(null);
   const [toast, setToast] = useState('');
+  const [deciding, setDeciding] = useState<string | null>(null);
+  const [decisions, setDecisions] = useState<Record<string, string>>({});
+  const [selectedPreviewOpts, setSelectedPreviewOpts] = useState<Record<string, string>>({});
 
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const backdropRef = useRef<ComponentRef<typeof View>>(null);
@@ -92,7 +96,7 @@ export default function AssistantConciergeScreen() {
         trip_id: activeTrip?.trip_id ?? null,
       });
       setMessages(prev => [...prev, res.message]);
-      if (res.intent === 'LOG_EXPENSE' && activeTrip) {
+      if ((res.intent === 'EXPENSE_LOG' || res.intent === 'LOG_EXPENSE') && activeTrip) {
         void refreshTrips(activeTrip.trip_id);
       }
       setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100);
@@ -128,6 +132,31 @@ export default function AssistantConciergeScreen() {
     `Lên kế hoạch du lịch ${activeDestination.name} 3 ngày`,
     activeTrip ? 'Tóm tắt lịch trình chuyến đi hiện tại của tôi' : `Quán cà phê view đẹp ở ${activeDestination.name}`,
   ];
+
+  async function decidePreview(
+    card: Extract<AssistantRichCardV3, { type: 'REPLAN_PREVIEW' }>,
+    decision: 'ACCEPT' | 'REJECT',
+    optionIdOverride?: string,
+  ) {
+    if (deciding || decisions[card.proposal_id]) return;
+    setDeciding(card.proposal_id);
+    try {
+      const chosenOptionId = optionIdOverride || selectedPreviewOpts[card.proposal_id] || card.option_id;
+      const result = await applyReplanV3(card.trip_id, card.proposal_id, decision, chosenOptionId);
+      if (decision === 'ACCEPT') {
+        if (activeTrip?.trip_id === result.trip.trip_id) setActiveTrip(result.trip);
+        void refreshTrips(activeTrip?.trip_id);
+        showToast(`Đã cập nhật lịch trình Ngày ${card.day_number}.`);
+      } else {
+        showToast('Đã giữ nguyên lịch trình hiện tại.');
+      }
+      setDecisions(prev => ({ ...prev, [card.proposal_id]: decision === 'ACCEPT' ? 'Đã cập nhật lịch' : 'Đã giữ nguyên lịch' }));
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : 'Chưa lưu được phương án.');
+    } finally {
+      setDeciding(null);
+    }
+  }
 
   function renderRichCard(card: AssistantRichCardV3, idx: number) {
     if (card.type === 'PLACE_LIST') {
@@ -179,6 +208,85 @@ export default function AssistantConciergeScreen() {
             icon="sparkle"
             onPress={() => setWizardOpen(true)}
           />
+        </View>
+      );
+    }
+
+    if (card.type === 'REPLAN_PREVIEW') {
+      const status =
+        decisions[card.proposal_id] ||
+        (card.decision === 'ACCEPT'
+          ? 'Đã cập nhật lịch'
+          : card.decision === 'REJECT'
+            ? 'Đã giữ nguyên lịch'
+            : '');
+      const opts = card.options && card.options.length > 0
+        ? card.options
+        : [{
+            option_id: card.option_id,
+            title: card.title,
+            summary: card.summary,
+            tradeoff: card.tradeoff,
+            changes: card.changes,
+          }];
+      const chosenId = selectedPreviewOpts[card.proposal_id] || opts[0].option_id;
+      const activeOpt = opts.find(o => o.option_id === chosenId) || opts[0];
+      return (
+        <View key={idx} style={[styles.richBox, { backgroundColor: theme.accentSoft, borderColor: theme.accentBorder }]}>
+          <Text style={[styles.richTitle, { color: theme.accent }]}>
+            Ngày {card.day_number} · {activeOpt.title}
+          </Text>
+          {opts.length > 1 && !status && (
+            <View style={styles.quickRow}>
+              {opts.map((opt, optIdx) => {
+                const active = opt.option_id === activeOpt.option_id;
+                return (
+                  <Pressable
+                    key={opt.option_id}
+                    onPress={() => setSelectedPreviewOpts(prev => ({ ...prev, [card.proposal_id]: opt.option_id }))}
+                    style={[
+                      styles.quickChip,
+                      {
+                        backgroundColor: active ? theme.primary : theme.surface,
+                        borderColor: active ? theme.primary : theme.border,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.quickText, { color: active ? theme.onPrimary : theme.ink }]}>
+                      Phương án {optIdx + 1}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
+          {!!activeOpt.summary && (
+            <Text style={[styles.richSub, { color: theme.inkSecondary }]}>{activeOpt.summary}</Text>
+          )}
+          {activeOpt.changes.map((change, i) => (
+            <View key={i}>
+              <Text style={[styles.richSub, { color: theme.muted }]}>Trước · {change.before}</Text>
+              <Text style={[styles.richSub, { color: theme.ink }]}>Sau · {change.after}</Text>
+            </View>
+          ))}
+          {!!activeOpt.tradeoff && (
+            <Text style={[styles.richSub, { color: theme.muted }]}>{activeOpt.tradeoff}</Text>
+          )}
+          {status ? <Text style={{ color: theme.success }}>{status}</Text> : (
+            <>
+              <ActionButton
+                label={deciding === card.proposal_id ? 'Đang lưu...' : 'Áp dụng phương án này'}
+                disabled={deciding !== null}
+                onPress={() => void decidePreview(card, 'ACCEPT', activeOpt.option_id)}
+              />
+              <ActionButton
+                label="Giữ nguyên lịch"
+                variant="secondary"
+                disabled={deciding !== null}
+                onPress={() => void decidePreview(card, 'REJECT', activeOpt.option_id)}
+              />
+            </>
+          )}
         </View>
       );
     }
@@ -360,8 +468,12 @@ export default function AssistantConciergeScreen() {
                       {msg.quick_replies.map(q => (
                         <Pressable
                           key={q}
+                          disabled={sending}
                           onPress={() => void handleSend(q)}
-                          style={[styles.quickChip, { backgroundColor: theme.surface, borderColor: theme.primaryBorder }]}
+                          style={[
+                            styles.quickChip,
+                            { backgroundColor: theme.surface, borderColor: theme.primaryBorder, opacity: sending ? 0.55 : 1 },
+                          ]}
                         >
                           <Text style={[styles.quickText, { color: theme.primary }]}>{q}</Text>
                         </Pressable>

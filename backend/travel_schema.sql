@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS trips (
     budget_vnd INTEGER,
     interests_json TEXT NOT NULL DEFAULT '["nature","food","coffee"]',
     origin_json TEXT,
+    party_json TEXT,
     stay_json TEXT,
     status TEXT NOT NULL DEFAULT 'ACTIVE'
         CHECK (status IN ('PLANNING', 'ACTIVE', 'COMPLETED', 'ARCHIVED')),
@@ -94,7 +95,7 @@ CREATE TABLE IF NOT EXISTS trip_items (
     lng REAL,
     start_time TEXT NOT NULL,
     end_time TEXT NOT NULL,
-    duration_minutes INTEGER NOT NULL DEFAULT 60 CHECK (duration_minutes >= 5),
+    duration_minutes INTEGER NOT NULL DEFAULT 60 CHECK (duration_minutes >= 1),
     estimated_cost_vnd INTEGER NOT NULL DEFAULT 0 CHECK (estimated_cost_vnd >= 0),
     booking_code TEXT NOT NULL DEFAULT '',
     notes TEXT NOT NULL DEFAULT '',
@@ -102,6 +103,8 @@ CREATE TABLE IF NOT EXISTS trip_items (
         CHECK (status IN ('PLANNED', 'VISITED', 'SKIPPED')),
     image_url TEXT NOT NULL DEFAULT '',
     environment TEXT NOT NULL DEFAULT 'MIXED',
+    time_locked INTEGER NOT NULL DEFAULT 0,
+    leg_json TEXT,
     opening_hours_json TEXT NOT NULL DEFAULT '{}',
     created_at TEXT NOT NULL
 );

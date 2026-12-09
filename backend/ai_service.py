@@ -537,7 +537,7 @@ def retrieve_knowledge_and_places(
         cat = pl.get("category", "")
         area = pl.get("area", "")
         interests = [_norm(x) for x in pl.get("interests", [])]
-        is_med_place = "medical" in interests or pid.startswith("UT-MED")
+        is_med_place = not {"motorbike_rental", "car_rental"}.intersection(interests) and ("medical" in interests or pid.startswith("UT-MED"))
         is_ev_place = "ev_charging" in interests or pid.startswith("UT-EV")
         is_fix_place = "rescue" in interests or pid.startswith("UT-FIX") or "sua xe" in _norm(pl.get("name", ""))
         is_fuel_place = "fuel" in interests or pid.startswith("UT-FUEL") or "xang" in _norm(pl.get("name", ""))

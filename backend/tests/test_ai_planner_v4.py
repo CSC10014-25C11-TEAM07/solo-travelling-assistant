@@ -500,6 +500,345 @@ class TestHybridAIPlannerAndAdapt(unittest.TestCase):
         ev_day1_ids = [it.get("place_id") or "" for it in ev_gen["days"][0]["items"]]
         self.assertTrue(any(pid.startswith("UT-EV") for pid in ev_day1_ids), "EV mode should include a VinFast EV station")
 
+    def test_review_fixes_duration_sos_budget_llm_and_geocode(self):
+        from fastapi.testclient import TestClient
+
+        start = date.today() + timedelta(days=15)
+        with TestClient(self.app) as client:
+            login = client.post("/api/v1/auth/login", json={"username": "ai_v4_tester", "password": "password123"})
+            self.assertEqual(login.status_code, 200)
+            headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+            # 1) Dynamic budget responds to party (adults/children/rooms), origin distance, and EVERY interest
+            base_body = {
+                "destination_id": "dalat",
+                "start_date": start.isoformat(),
+                "end_date": (start + timedelta(days=2)).isoformat(),
+                "transport_mode": "FLIGHT",
+                "travel_group": "SOLO",
+                "pace": "BALANCED",
+                "interests": ["nature"],
+                "origin": {"name": "TP. Hồ Chí Minh", "lat": 10.7769, "lng": 106.7009},
+            }
+            est_solo = client.post("/api/v3/trips/estimate-budget", headers=headers, json=base_body).json()["estimate"]
+            est_hanoi = client.post(
+                "/api/v3/trips/estimate-budget",
+                headers=headers,
+                json={**base_body, "origin": {"name": "Hà Nội", "lat": 21.0285, "lng": 105.8542}},
+            ).json()["estimate"]
+            self.assertGreater(est_hanoi["breakdown"]["transport_vnd"], est_solo["breakdown"]["transport_vnd"])
+
+            est_rich_interests = client.post(
+                "/api/v3/trips/estimate-budget",
+                headers=headers,
+                json={**base_body, "interests": ["nature", "food", "cafe", "nightlife", "cloud_hunting"]},
+            ).json()["estimate"]
+            self.assertGreater(est_rich_interests["breakdown"]["food_vnd"], est_solo["breakdown"]["food_vnd"])
+            self.assertGreater(est_rich_interests["breakdown"]["activities_vnd"], est_solo["breakdown"]["activities_vnd"])
+
+            est_family_3 = client.post(
+                "/api/v3/trips/estimate-budget",
+                headers=headers,
+                json={**base_body, "travel_group": "FAMILY", "party": {"adults": 2, "children": 1}},
+            ).json()["estimate"]
+            self.assertEqual(est_family_3["quantities"]["rooms"], 1)
+            self.assertGreater(est_family_3["recommended_budget_vnd"], est_solo["recommended_budget_vnd"])
+
+            # LLM budget calibration respects guardrails and never overwrites user custom stay
+            mock_llm_budget = (
+                {
+                    "stay_vnd": 99_000_000,  # Must be ignored because custom_stay is locked!
+                    "transport_vnd": est_solo["breakdown"]["transport_vnd"] + 250_000,
+                    "food_vnd": est_solo["breakdown"]["food_vnd"] + 150_000,
+                    "activities_vnd": est_solo["breakdown"]["activities_vnd"] + 100_000,
+                    "buffer_vnd": 500_000,
+                    "explanation_vi": "AI hiệu chỉnh theo tuyến TP.HCM – Đà Lạt và sở thích đã chọn.",
+                },
+                {"provider": "openai", "model": "gpt-6.2-sol"},
+            )
+            with patch.object(self.ai_planner, "estimate_budget_with_ai", return_value=mock_llm_budget):
+                est_llm = client.post(
+                    "/api/v3/trips/estimate-budget",
+                    headers=headers,
+                    json={
+                        **base_body,
+                        "custom_stay": {"name": "Homestay Riêng", "price_per_night_vnd": 900_000},
+                    },
+                ).json()["estimate"]
+            self.assertEqual(est_llm["source"], "AI_LLM_CALIBRATED")
+            self.assertEqual(est_llm["breakdown"]["stay_vnd"], 1_800_000)
+
+            # 2) Create trip & verify 1-4 minute duration succeeds (SQLite CHECK >= 1)
+            created = client.post(
+                "/api/v3/trips/generate",
+                headers=headers,
+                json={
+                    "destination_id": "dalat",
+                    "start_date": start.isoformat(),
+                    "end_date": (start + timedelta(days=1)).isoformat(),
+                    "transport_mode": "LOCAL_ONLY",
+                    "travel_group": "SOLO",
+                    "pace": "BALANCED",
+                },
+            )
+            self.assertEqual(created.status_code, 201)
+            trip = created.json()["trip"]
+            tid = trip["trip_id"]
+            first_item = trip["days"][0]["items"][0]
+
+            patch_short = client.patch(
+                f"/api/v3/trips/{tid}/items/{first_item['item_id']}",
+                headers=headers,
+                json={"duration_minutes": 3},
+            )
+            self.assertEqual(patch_short.status_code, 200)
+            patched_item = next(
+                it for it in patch_short.json()["trip"]["days"][0]["items"] if it["item_id"] == first_item["item_id"]
+            )
+            self.assertEqual(patched_item["duration_minutes"], 3)
+
+            # 3) Medical emergency takes priority over SMART_REPLAN even with active trip & "đổi lịch" phrasing
+            sos_res = client.post(
+                "/api/v3/assistant/chat",
+                headers=headers,
+                json={
+                    "message": "Mình bị tai nạn cần đổi lịch đi bệnh viện cấp cứu gấp",
+                    "trip_id": tid,
+                    "destination_id": "dalat",
+                },
+            )
+            self.assertEqual(sos_res.status_code, 200)
+            self.assertEqual(sos_res.json()["intent"], "EMERGENCY_SOS")
+
+            # 4) Reverse geocode endpoint works offline with coordinate fallback
+            rev = client.get("/api/v3/reverse-geocode?lat=10.7769&lng=106.7009", headers=headers)
+            self.assertEqual(rev.status_code, 200)
+            self.assertIn("10.7769", rev.json()["result"]["name"])
+
+            # 5) Clicking rain quick-reply ("Trời mưa, đổi sang điểm trong nhà") invokes LLM ADAPT directly
+            #    and returns LLM-authored headline/options in REPLAN_PREVIEW + persists decision on reload
+            editable = next(
+                it for it in trip["days"][0]["items"]
+                if it["status"] == "PLANNED" and it["item_type"] not in ("STAY", "TRANSPORT", "NOTE")
+            )
+            ed_start = self.planner.to_min(editable["start_time"])
+            indoor_pool = [
+                p for p in self.tstore.query_places(
+                    user_id=self.user_id,
+                    destination_id="dalat",
+                    environment="INDOOR",
+                    lat=editable.get("lat"),
+                    lng=editable.get("lng"),
+                    radius_km=12.0,
+                    sort="distance",
+                    limit=40,
+                )
+                if p["category"] in ("CAFE", "SIGHTSEEING", "FOOD")
+                and p["place_id"] not in {it.get("place_id") for d in trip["days"] for it in d["items"]}
+                and self.planner.is_open_for_window(p, ed_start, ed_start + 45)
+            ]
+            self.assertGreaterEqual(len(indoor_pool), 1)
+            indoor_rep = indoor_pool[0]
+            mock_rain_proposal = (
+                {
+                    "headline": "Tránh mưa thông minh tại Đà Lạt — Không gian ấm cúng gần tuyến",
+                    "advice": "Mình chọn quán trong nhà gần vị trí hiện tại để bạn không bị ướt mưa.",
+                    "options": [
+                        {
+                            "badge": "AI · TRONG NHÀ",
+                            "title": f"Chuyển sang {indoor_rep['name']}",
+                            "summary": f"Thay «{editable['title']}» bằng {indoor_rep['name']} có mái che.",
+                            "tradeoff": "Giữ nguyên nhịp ngày, không phải đi vòng xa.",
+                            "actions": [
+                                {
+                                    "op": "REPLACE",
+                                    "target_item_id": editable["item_id"],
+                                    "replacement_place_id": indoor_rep["place_id"],
+                                    "delay_minutes": 0,
+                                    "duration_min": 60,
+                                    "reason_vi": "Không gian ấm cúng tránh mưa.",
+                                }
+                            ],
+                        }
+                    ],
+                },
+                {"provider": "openai", "model": "gpt-6.2-sol", "latency_ms": 220},
+            )
+            with patch.object(self.ai_planner, "propose_replan_with_ai", return_value=mock_rain_proposal) as mock_adapt:
+                rain_chat = client.post(
+                    "/api/v3/assistant/chat",
+                    headers=headers,
+                    json={
+                        "message": "Trời mưa, đổi sang điểm trong nhà",
+                        "trip_id": tid,
+                        "destination_id": "dalat",
+                    },
+                )
+            self.assertEqual(rain_chat.status_code, 200)
+            self.assertEqual(mock_adapt.call_count, 1)
+            rain_body = rain_chat.json()
+            self.assertEqual(rain_body["intent"], "SMART_REPLAN")
+            self.assertIn("Tránh mưa thông minh tại Đà Lạt", rain_body["message"]["content"])
+            preview_cards = [c for c in rain_body["message"]["rich_cards"] if c["type"] == "REPLAN_PREVIEW"]
+            self.assertEqual(len(preview_cards), 1)
+            card = preview_cards[0]
+            self.assertEqual(card["ai_engine"], "openai:gpt-6.2-sol")
+            self.assertGreaterEqual(len(card["options"]), 1)
+
+            apply_res = client.post(
+                f"/api/v3/trips/{tid}/replan/{card['proposal_id']}/apply",
+                headers=headers,
+                json={"decision": "ACCEPT", "option_id": card["option_id"]},
+            )
+            self.assertEqual(apply_res.status_code, 200)
+            hist_res = client.get("/api/v3/assistant/history", headers=headers)
+            self.assertEqual(hist_res.status_code, 200)
+            hydrated = [
+                c for m in hist_res.json()["messages"] for c in m.get("rich_cards", [])
+                if c.get("proposal_id") == card["proposal_id"]
+            ]
+            self.assertEqual(len(hydrated), 1)
+            self.assertEqual(hydrated[0].get("decision"), "ACCEPT")
+
+            # 6) LLM-First Concierge: budget question, day-2 food question, and weather+outfit question
+            #    MUST NOT be hijacked by hardcoded expense/TRIP_QA/WEATHER branches when LLM is available!
+            self.assertIsNone(self.travel_ai._parse_expense("Đi Đà Lạt 3 ngày tốn khoảng 3 triệu có đủ không?"))
+            self.assertIsNone(self.travel_ai._parse_expense("Quán ăn nào rẻ dưới 200k?"))
+            self.assertIsNotNone(self.travel_ai._parse_expense("Vừa ăn lẩu gà hết 280k"))
+
+            captured_prompts: list[dict] = []
+
+            def _fake_concierge(*, system_instruction, prompt, schema, timeout=16.0):
+                payload = json.loads(prompt)
+                captured_prompts.append(payload)
+                msg = payload["user_message"]
+                if "3 triệu" in msg:
+                    return {
+                        "action": "ANSWER",
+                        "reply": "Với 3 triệu cho 3N2Đ Đà Lạt tự túc là đủ nếu chọn homestay tầm 500k/đêm.",
+                        "quick_replies": ["Tạo lịch trình Đà Lạt 3 ngày"],
+                        "suggested_place_ids": [],
+                        "suggest_trip_wizard": True,
+                        "include_weather_card": False,
+                        "replan": {"day_number": 0, "scenario": "FREEFORM_AI", "delay_minutes": 0, "target_item_hint": "", "replacement_place_name": "", "user_note": ""},
+                        "expense": {"amount_vnd": 0, "category": "OTHER", "title": ""},
+                    }
+                if "mặc gì" in msg:
+                    return {
+                        "action": "SHOW_WEATHER",
+                        "reply": "Cuối tuần Đà Lạt se lạnh tối ~15°C, bạn nên mang áo khoác gió và giày chống trượt.",
+                        "quick_replies": ["Quán lẩu ngon buổi tối"],
+                        "suggested_place_ids": [],
+                        "suggest_trip_wizard": False,
+                        "include_weather_card": True,
+                        "replan": {"day_number": 0, "scenario": "FREEFORM_AI", "delay_minutes": 0, "target_item_hint": "", "replacement_place_name": "", "user_note": ""},
+                        "expense": {"amount_vnd": 0, "category": "OTHER", "title": ""},
+                    }
+                return {
+                    "action": "ANSWER",
+                    "reply": "Mình đã xem Ngày 2 của bạn và gợi ý thêm quán ăn nóng hổi gần điểm cuối.",
+                    "quick_replies": ["Tổng chi tiêu hiện tại"],
+                    "suggested_place_ids": [],
+                    "suggest_trip_wizard": False,
+                    "include_weather_card": False,
+                    "replan": {"day_number": 0, "scenario": "FREEFORM_AI", "delay_minutes": 0, "target_item_hint": "", "replacement_place_name": "", "user_note": ""},
+                    "expense": {"amount_vnd": 0, "category": "OTHER", "title": ""},
+                }
+
+            with patch.object(self.travel_ai, "_call_gemini_json", side_effect=_fake_concierge):
+                budget_q = client.post(
+                    "/api/v3/assistant/chat",
+                    headers=headers,
+                    json={"message": "Đi Đà Lạt 3 ngày tốn khoảng 3 triệu có đủ không?", "trip_id": tid},
+                )
+                self.assertEqual(budget_q.status_code, 200)
+                self.assertNotEqual(budget_q.json()["intent"], "EXPENSE_LOG")
+                self.assertIn("homestay tầm 500k", budget_q.json()["message"]["content"])
+
+                day2_q = client.post(
+                    "/api/v3/assistant/chat",
+                    headers=headers,
+                    json={"message": "Ngày 2 lịch trình của mình nên ăn gì ngon gần điểm cuối?", "trip_id": tid},
+                )
+                self.assertEqual(day2_q.status_code, 200)
+                self.assertIn("đã xem Ngày 2", day2_q.json()["message"]["content"])
+
+                outfit_q = client.post(
+                    "/api/v3/assistant/chat",
+                    headers=headers,
+                    json={"message": "Đà Lạt cuối tuần có lạnh không, nên mặc gì cho đẹp?", "trip_id": tid},
+                )
+                self.assertEqual(outfit_q.status_code, 200)
+                self.assertIn("áo khoác gió", outfit_q.json()["message"]["content"])
+                self.assertTrue(any(c["type"] == "WEATHER_CARD" for c in outfit_q.json()["message"]["rich_cards"]))
+
+            # Confirm the LLM received the full active trip days & live weather context!
+            self.assertEqual(len(captured_prompts), 3)
+            self.assertIsNotNone(captured_prompts[1]["active_trip"])
+            self.assertGreaterEqual(len(captured_prompts[1]["active_trip"]["days"]), 2)
+            self.assertIsNotNone(captured_prompts[2]["live_weather"])
+
+            # 7) Exact screenshot regression: "tôi muốn thay đổi địa điểm số 2 ngày 1 bằng một địa điểm tham quan"
+            #    MUST parse "số 2" immediately, pass required_categories=["EXPERIENCE","SIGHTSEEING"], send ONLY
+            #    sightseeing/experience candidates to LLM, and produce a clean 1-row before/after swap diff!
+            captured_adapt: list[dict] = []
+
+            def _capture_adapt(**kwargs):
+                captured_adapt.append(kwargs)
+                # Return a valid SIGHTSEEING candidate from kwargs["candidates"]
+                cands = kwargs["candidates"]
+                rep = next(p for p in cands if p["category"] in ("SIGHTSEEING", "EXPERIENCE"))
+                return (
+                    {
+                        "headline": f"Đổi sang điểm tham quan {rep['name']}",
+                        "advice": "Đã chọn điểm tham quan đang mở cửa gần tuyến di chuyển của bạn.",
+                        "options": [
+                            {
+                                "badge": "THAM QUAN · GẦN NHẤT",
+                                "title": f"Đổi sang {rep['name']}",
+                                "summary": f"Chuyển sang tham quan {rep['name']} phù hợp khung giờ.",
+                                "tradeoff": "Giữ nguyên nhịp lịch trình trong ngày.",
+                                "actions": [
+                                    {
+                                        "op": "REPLACE",
+                                        "target_item_id": kwargs["target_item_id"],
+                                        "replacement_place_id": rep["place_id"],
+                                        "delay_minutes": 0,
+                                        "duration_min": 60,
+                                        "reason_vi": "Điểm tham quan gần tuyến đi.",
+                                    }
+                                ],
+                            }
+                        ],
+                    },
+                    {"provider": "openai", "model": "gpt-6.2-sol", "latency_ms": 180},
+                )
+
+            with patch.object(self.ai_planner, "propose_replan_with_ai", side_effect=_capture_adapt):
+                swap_res = client.post(
+                    "/api/v3/assistant/chat",
+                    headers=headers,
+                    json={
+                        "message": "tôi muốn thay đổi địa điểm số 2 ngày 1 bằng một địa điểm tham quan",
+                        "trip_id": tid,
+                        "destination_id": "dalat",
+                    },
+                )
+            self.assertEqual(swap_res.status_code, 200)
+            self.assertEqual(len(captured_adapt), 1)
+            self.assertIn("tham quan", captured_adapt[0]["user_note"].lower())
+            self.assertEqual(set(captured_adapt[0]["required_categories"]), {"SIGHTSEEING", "EXPERIENCE"})
+            self.assertTrue(
+                all(p["category"] in ("SIGHTSEEING", "EXPERIENCE") for p in captured_adapt[0]["candidates"]),
+                "Candidates for sightseeing swap MUST exclude FOOD/CAFE venues!",
+            )
+            swap_cards = [c for c in swap_res.json()["message"]["rich_cards"] if c["type"] == "REPLAN_PREVIEW"]
+            self.assertEqual(len(swap_cards), 1)
+            # Clean 1-row swap diff (neither before nor after is "—" on the replaced item)
+            first_diff = swap_cards[0]["changes"][0]
+            self.assertNotEqual(first_diff["before"], "—")
+            self.assertNotEqual(first_diff["after"], "—")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -15940,9 +15940,6 @@
     "price_min_vnd": 100000,
     "price_max_vnd": 180000,
     "interests": [
-      "rescue",
-      "nature",
-      "medical",
       "motorbike_rental"
     ],
     "best_time_of_day": [

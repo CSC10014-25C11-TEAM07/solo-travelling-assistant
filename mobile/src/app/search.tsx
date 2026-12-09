@@ -32,12 +32,29 @@ import {
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { fonts, getCategoryMeta, radius, spacing, type AppIconName } from '@/theme/highland';
 
-const SEARCH_CATEGORIES: { id: 'ALL' | 'STAY' | 'FOOD' | 'CAFE' | 'SIGHTSEEING'; label: string; icon: AppIconName }[] = [
+type SearchCategoryId =
+  | 'ALL'
+  | 'STAY'
+  | 'FOOD'
+  | 'CAFE'
+  | 'SIGHTSEEING'
+  | 'REST_STOP'
+  | 'EV_CHARGING'
+  | 'FUEL'
+  | 'REPAIR'
+  | 'MEDICAL';
+
+const SEARCH_CATEGORIES: { id: SearchCategoryId; label: string; icon: AppIconName }[] = [
   { id: 'ALL', label: 'Tất cả', icon: 'compass' },
   { id: 'STAY', label: 'Lưu trú', icon: 'home' },
   { id: 'FOOD', label: 'Ẩm thực', icon: 'food' },
   { id: 'CAFE', label: 'Cà phê', icon: 'coffee' },
   { id: 'SIGHTSEEING', label: 'Tham quan', icon: 'camera' },
+  { id: 'REST_STOP', label: 'Trạm dừng', icon: 'signpost' },
+  { id: 'EV_CHARGING', label: 'Trạm sạc EV', icon: 'bolt' },
+  { id: 'FUEL', label: 'Cây xăng', icon: 'fuel' },
+  { id: 'REPAIR', label: 'Sửa xe', icon: 'wrench' },
+  { id: 'MEDICAL', label: 'Y tế', icon: 'shield' },
 ];
 
 const GENERIC_STARTER_KEYWORDS = ['Khách sạn', 'Quán ăn ngon', 'Cà phê view đẹp', 'Tham quan'];
@@ -55,16 +72,12 @@ export default function SearchEngineScreen() {
   const { theme } = useAppTheme();
   const { activeDestination } = useTravel();
 
-  const initialCat =
-    params.category === 'STAY' ||
-    params.category === 'FOOD' ||
-    params.category === 'CAFE' ||
-    params.category === 'SIGHTSEEING'
-      ? params.category
-      : 'ALL';
+  const initialCat: SearchCategoryId = SEARCH_CATEGORIES.some(c => c.id === params.category)
+    ? (params.category as SearchCategoryId)
+    : 'ALL';
 
   const [query, setQuery] = useState(params.q || '');
-  const [category, setCategory] = useState<'ALL' | 'STAY' | 'FOOD' | 'CAFE' | 'SIGHTSEEING'>(initialCat);
+  const [category, setCategory] = useState<SearchCategoryId>(initialCat);
   const [history, setHistory] = useState<SearchHistoryItem[]>([]);
 
   // Contextual place suggestions strictly for the currently selected destination
@@ -113,7 +126,13 @@ export default function SearchEngineScreen() {
     })
       .then(res => {
         if (cancelled) return;
-        setSuggestedPlaces(res.places.filter(p => p.category !== 'UTILITY'));
+        const keepUtilities =
+          category === 'EV_CHARGING' ||
+          category === 'FUEL' ||
+          category === 'REPAIR' ||
+          category === 'MEDICAL' ||
+          category === 'REST_STOP';
+        setSuggestedPlaces(keepUtilities ? res.places : res.places.filter(p => p.category !== 'UTILITY'));
         setLoadedSuggestKey(reqKey);
       })
       .catch(() => {
@@ -262,7 +281,7 @@ export default function SearchEngineScreen() {
 
   function renderPlaceGridCard(place: PlaceV3) {
     const imgUri = resolveAssetUrl(place.image_url);
-    const cat = catMetaMap[place.category] ?? catMetaMap.SIGHTSEEING;
+    const cat = catMetaMap[place.subcategory || place.category] ?? catMetaMap[place.category] ?? catMetaMap.SIGHTSEEING;
     const priceLabel = formatPriceRangeV3(
       place.price_min_vnd,
       place.price_max_vnd,

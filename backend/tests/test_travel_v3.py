@@ -14,6 +14,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
@@ -52,6 +53,98 @@ class TravelV3CommercialTests(unittest.TestCase):
             os.environ.pop("STA_OFFLINE_EXTERNAL", None)
         else:
             os.environ["STA_OFFLINE_EXTERNAL"] = self._old_offline
+
+    def test_edit_reflows_exact_minutes_and_moves_days_atomically(self):
+        response = self.client.post("/api/v3/trips", headers=self.headers, json={
+            "start_date": "2027-01-10", "end_date": "2027-01-11",
+        })
+        self.assertEqual(response.status_code, 201, response.text)
+        trip_id = response.json()["trip"]["trip_id"]
+        base = f"/api/v3/trips/{trip_id}"
+        added = []
+        route_matrix = (
+            [[0.0, 3.0], [3.0, 0.0]], [[0, 11], [11, 0]], [[False, True], [True, False]],
+        )
+        original_matrix = planner.ext.fetch_route_matrix
+
+        def fixed_matrix(points, mode="LOCAL_ONLY"):
+            return route_matrix if len(points) == 2 else original_matrix(points, mode)
+
+        with patch.object(planner.ext, "fetch_route_matrix", side_effect=fixed_matrix):
+            for day, title, time, lat in [(1, "Điểm A", "09:45", 11.94), (1, "Điểm B", "11:40", 11.98), (2, "Điểm C", "10:00", 11.94)]:
+                res = self.client.post(f"{base}/days/{day}/items", headers=self.headers, json={
+                    "title": title, "start_time": time, "lat": lat, "lng": 108.44, "duration_minutes": 30,
+                })
+                self.assertEqual(res.status_code, 201, res.text)
+                added.append(res.json()["added_item_id"])
+            first, second, third = added
+            for duration, arrival in [(120, "11:56"), (130, "12:06")]:
+                res = self.client.patch(f"{base}/items/{first}", headers=self.headers, json={"duration_minutes": duration})
+                self.assertEqual(res.status_code, 200, res.text)
+                self.assertEqual(res.json()["trip"]["days"][0]["items"][1]["start_time"], arrival)
+            res = self.client.patch(f"{base}/items/{third}", headers=self.headers, json={"time_locked": True})
+            before = res.json()["trip"]
+            failed = self.client.patch(f"{base}/items/{second}", headers=self.headers, json={
+                "start_time": "09:45", "day_number": 2,
+            })
+            self.assertEqual(failed.status_code, 409, failed.text)
+            unchanged = self.client.get(base, headers=self.headers).json()["trip"]
+            self.assertEqual(unchanged["version"], before["version"])
+            self.assertEqual([[i["item_id"] for i in d["items"]] for d in unchanged["days"]], [[first, second], [third]])
+
+            moved = self.client.patch(f"{base}/items/{second}", headers=self.headers, json={"day_number": 2})
+            self.assertEqual(moved.status_code, 200, moved.text)
+            result = moved.json()["trip"]
+            self.assertEqual(result["version"], before["version"] + 1)
+            self.assertEqual([i["item_id"] for i in result["days"][1]["items"]], [third, second])
+            skipped = self.client.patch(f"{base}/items/{second}", headers=self.headers, json={"status":"SKIPPED"})
+            self.assertEqual(skipped.status_code, 200, skipped.text)
+            route = self.client.get(f"{base}/days/2/map", headers=self.headers)
+            self.assertEqual(route.status_code, 200, route.text)
+            self.assertNotIn(second, {m["item_id"] for m in route.json()["markers"]})
+
+    def test_chat_preview_rejects_stale_proposal_and_preserves_day(self):
+        res = self.client.post("/api/v3/trips", headers=self.headers, json={
+            "start_date": "2027-01-10", "end_date": "2027-01-11",
+        })
+        self.assertEqual(res.status_code, 201, res.text)
+        trip = res.json()["trip"]
+        base = f"/api/v3/trips/{trip['trip_id']}"
+        places = tstore.query_places(user_id=trip["user_id"], destination_id="dalat", category="SIGHTSEEING", limit=5)
+        first, replacement = places[0], places[1]
+        added = self.client.post(f"{base}/days/2/items", headers=self.headers, json={
+            "place_id": first["place_id"], "start_time": "10:30",
+        })
+        self.assertEqual(added.status_code, 201, added.text)
+        item_id = added.json()["added_item_id"]
+
+        def chat(message):
+            result = self.client.post("/api/v3/assistant/chat", headers=self.headers, json={
+                "message": message, "trip_id": trip["trip_id"],
+            })
+            self.assertEqual(result.status_code, 200, result.text)
+            return result.json()["message"]
+
+        prompt = f"Đổi điểm thứ 1 sang {replacement['name']}"
+        self.assertIn("ngày nào", chat(prompt)["content"])
+        preview = chat("Ngày 2")["rich_cards"][0]
+        self.assertEqual(preview["type"], "REPLAN_PREVIEW")
+        self.assertEqual(preview["day_number"], 2)
+        self.assertIn(first["name"], preview["changes"][0]["before"])
+        self.assertIn(replacement["name"], preview["changes"][0]["after"])
+        self.client.patch(f"{base}/items/{item_id}", headers=self.headers, json={"notes": "Vừa cập nhật"})
+        url = f"{base}/replan/{preview['proposal_id']}/apply"
+        response = self.client.post(url, headers=self.headers, json={"decision": "ACCEPT", "option_id": preview["option_id"]})
+        self.assertEqual(response.status_code, 409, response.text)
+        fresh = chat(f"{prompt} ngày 2")["rich_cards"][0]
+        url = f"{base}/replan/{fresh['proposal_id']}/apply"
+        response = self.client.post(url, headers=self.headers, json={"decision": "ACCEPT", "option_id": fresh["option_id"]})
+        self.assertEqual(response.status_code, 200, response.text)
+        days = response.json()["trip"]["days"]
+        self.assertEqual(days[0]["items"], [])
+        self.assertEqual(days[1]["items"][0]["place_id"], replacement["place_id"])
+        duplicate = self.client.post(url, headers=self.headers, json={"decision": "ACCEPT", "option_id": fresh["option_id"]})
+        self.assertEqual(duplicate.status_code, 409, duplicate.text)
 
     def test_destinations_and_curated_dalat_explore(self):
         res = self.client.get("/api/v3/destinations", headers=self.headers)
@@ -215,6 +308,12 @@ class TravelV3CommercialTests(unittest.TestCase):
         opt = self.client.post(f"/api/v3/trips/{tid}/days/2/optimize-route", headers=self.headers)
         self.assertEqual(opt.status_code, 200)
         self.assertEqual(opt.json()["trip"]["days"][1]["items"][0]["item_id"], first_id)
+
+        with patch.object(planner, "optimize_day_route", side_effect=planner.ScheduleConflict("Điểm đã đóng cửa.")):
+            no_change = self.client.post(f"/api/v3/trips/{tid}/days/2/optimize-route", headers=self.headers)
+        self.assertEqual(no_change.status_code, 200, no_change.text)
+        self.assertIn("Đã giữ thứ tự hiện tại", no_change.json()["optimization_note"])
+        self.assertEqual(no_change.json()["trip"]["version"], opt.json()["trip"]["version"])
 
         # 4. Smart Replan (RUNNING_LATE) preserves VISITED item atomically
         prop = self.client.post(
@@ -547,7 +646,45 @@ class TravelV3CommercialTests(unittest.TestCase):
             )
 
     def test_09_corridor_en_route_explore_essentials_and_ai(self):
-        # 1. EN_ROUTE explore category exposes curated TP.HCM <-> Da Lat corridor stops cleanly
+        # 1. Default Explore 'ALL' exposes full 700 curated places (in-city Da Lat + TP.HCM <-> Da Lat corridor)
+        all_res = self.client.get(
+            "/api/v3/explore/places?destination_id=dalat&limit=1000",
+            headers=self.headers,
+        )
+        self.assertEqual(all_res.status_code, 200)
+        all_body = all_res.json()
+        self.assertGreaterEqual(all_body["total"], 700)
+        self.assertTrue(all(p["area"] != "HCMC" for p in all_body["places"]))
+        self.assertTrue(any(p["area"] == "EN_ROUTE" for p in all_body["places"]))
+
+        # 2. Explicit include_en_route=false restricts strictly to in-city Da Lat
+        city_res = self.client.get(
+            "/api/v3/explore/places?destination_id=dalat&include_en_route=false&limit=1000",
+            headers=self.headers,
+        )
+        self.assertEqual(city_res.status_code, 200)
+        self.assertTrue(all(p["area"] != "EN_ROUTE" for p in city_res.json()["places"]))
+        self.assertLess(city_res.json()["total"], all_body["total"])
+
+        # 3. Granular service category tags filter cleanly without mixing subtypes
+        for tag, expected_min, prefix in (
+            ("EV_CHARGING", 30, "UT-EV-"),
+            ("FUEL", 25, "UT-FUEL-"),
+            ("REPAIR", 20, "UT-FIX-"),
+            ("REST_STOP", 25, "EN-"),
+            ("MEDICAL", 5, "UT-MED-"),
+        ):
+            tag_res = self.client.get(
+                f"/api/v3/explore/places?destination_id=dalat&category={tag}&limit=200",
+                headers=self.headers,
+            )
+            self.assertEqual(tag_res.status_code, 200, msg=f"tag={tag}")
+            tb = tag_res.json()
+            self.assertGreaterEqual(tb["total"], expected_min, msg=f"tag={tag} got {tb['total']}")
+            self.assertTrue(all(p.get("subcategory") == tag for p in tb["places"]), msg=f"tag={tag}")
+            self.assertTrue(any(p["place_id"].startswith(prefix) for p in tb["places"]), msg=f"tag={tag}")
+
+        # 4. Backward-compatible EN_ROUTE explore filter still works
         en_res = self.client.get(
             "/api/v3/explore/places?destination_id=dalat&category=EN_ROUTE&limit=500",
             headers=self.headers,
@@ -561,14 +698,6 @@ class TravelV3CommercialTests(unittest.TestCase):
         self.assertTrue(any(p["place_id"].startswith("EN-FD-") for p in en_body["places"]))
         self.assertTrue(any(p["place_id"].startswith("EN-CF-") for p in en_body["places"]))
         self.assertTrue(any(p["place_id"].startswith("EN-SG-") for p in en_body["places"]))
-
-        # 2. Default in-city Dalat query still excludes EN_ROUTE corridor stops
-        city_res = self.client.get(
-            "/api/v3/explore/places?destination_id=dalat&limit=1000",
-            headers=self.headers,
-        )
-        self.assertEqual(city_res.status_code, 200)
-        self.assertTrue(all(p["area"] != "EN_ROUTE" for p in city_res.json()["places"]))
 
         # 3. Keyword search for VinFast / Pongour auto-includes corridor stops
         ev_search = self.client.get(

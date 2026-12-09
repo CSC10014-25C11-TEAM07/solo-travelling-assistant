@@ -48,7 +48,8 @@ class QuickAdaptInput(BaseModel):
 
 
 def _is_medical_place(place: dict[str, Any]) -> bool:
-    return place.get("place_id", "").startswith("UT-MED") or "medical" in (place.get("interests") or [])
+    tags = set(place.get("interests") or [])
+    return not ({"motorbike_rental", "car_rental"} & tags) and (place.get("place_id", "").startswith("UT-MED") or "medical" in tags)
 
 
 def _filter_corridor_ahead(

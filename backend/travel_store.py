@@ -44,6 +44,62 @@ def initialize_travel_db() -> None:
     schema = (ROOT / "travel_schema.sql").read_text(encoding="utf-8-sig")
     with store.connect() as db, db:
         db.executescript(schema)
+        db.execute("BEGIN IMMEDIATE")
+        for table, column, declaration in (
+            ("trip_items", "time_locked", "INTEGER NOT NULL DEFAULT 0"),
+            ("trip_items", "leg_json", "TEXT"),
+            ("trips", "party_json", "TEXT"),
+        ):
+            if column not in {row["name"] for row in db.execute(f"PRAGMA table_info({table})")}:
+                db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {declaration}")
+        # Relax legacy CHECK (duration_minutes >= 5) on existing SQLite DBs so 1-4 minute edits succeed.
+        ddl_row = db.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'trip_items'"
+        ).fetchone()
+        if ddl_row and ddl_row["sql"] and "duration_minutes >= 5" in ddl_row["sql"]:
+            db.execute("PRAGMA foreign_keys = OFF")
+            db.execute(
+                """
+                CREATE TABLE trip_items_migrated (
+                    item_id TEXT PRIMARY KEY NOT NULL,
+                    day_id TEXT NOT NULL REFERENCES trip_days(day_id) ON DELETE CASCADE,
+                    sort_order INTEGER NOT NULL DEFAULT 0,
+                    item_type TEXT NOT NULL DEFAULT 'SIGHTSEEING'
+                        CHECK (item_type IN ('SIGHTSEEING', 'FOOD', 'CAFE', 'STAY', 'TRANSPORT', 'ACTIVITY', 'NOTE')),
+                    place_id TEXT,
+                    title TEXT NOT NULL,
+                    address TEXT NOT NULL DEFAULT '',
+                    lat REAL,
+                    lng REAL,
+                    start_time TEXT NOT NULL,
+                    end_time TEXT NOT NULL,
+                    duration_minutes INTEGER NOT NULL DEFAULT 60 CHECK (duration_minutes >= 1),
+                    estimated_cost_vnd INTEGER NOT NULL DEFAULT 0 CHECK (estimated_cost_vnd >= 0),
+                    booking_code TEXT NOT NULL DEFAULT '',
+                    notes TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'PLANNED'
+                        CHECK (status IN ('PLANNED', 'VISITED', 'SKIPPED')),
+                    image_url TEXT NOT NULL DEFAULT '',
+                    environment TEXT NOT NULL DEFAULT 'MIXED',
+                    time_locked INTEGER NOT NULL DEFAULT 0,
+                    leg_json TEXT,
+                    opening_hours_json TEXT NOT NULL DEFAULT '{}',
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            cols = (
+                "item_id, day_id, sort_order, item_type, place_id, title, address, lat, lng, "
+                "start_time, end_time, duration_minutes, estimated_cost_vnd, booking_code, notes, "
+                "status, image_url, environment, time_locked, leg_json, opening_hours_json, created_at"
+            )
+            db.execute(f"INSERT INTO trip_items_migrated ({cols}) SELECT {cols} FROM trip_items")
+            db.execute("DROP TABLE trip_items")
+            db.execute("ALTER TABLE trip_items_migrated RENAME TO trip_items")
+            db.execute(
+                "CREATE INDEX IF NOT EXISTS idx_trip_items_day_order ON trip_items (day_id, sort_order, start_time)"
+            )
+            db.execute("PRAGMA foreign_keys = ON")
 
 
 def haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
@@ -168,8 +224,30 @@ def _compute_price_level(category: str, pmin: int, pmax: int) -> int:
     return 4
 
 
+def _derive_place_subcategory(raw: dict[str, Any], norm_cat: str) -> str:
+    """Derive a clean, granular user-facing service/category tag without breaking core category invariants."""
+    if norm_cat == "EN_ROUTE_REST":
+        return "REST_STOP"
+    if norm_cat == "UTILITY":
+        pid = str(raw.get("place_id") or "")
+        tags = {str(x).lower() for x in (raw.get("interests") or [])}
+        if "motorbike_rental" in tags or "car_rental" in tags:
+            return "RENTAL"
+        if "medical" in tags or pid.startswith("UT-MED"):
+            return "MEDICAL"
+        if "ev_charging" in tags or pid.startswith("UT-EV"):
+            return "EV_CHARGING"
+        if "fuel" in tags or pid.startswith("UT-FUEL"):
+            return "FUEL"
+        if "rescue" in tags or pid.startswith("UT-FIX"):
+            return "REPAIR"
+        return "UTILITY"
+    return norm_cat
+
+
 def _normalize_place(raw: dict[str, Any], default_destination_id: str = "dalat") -> dict[str, Any]:
     cat = _normalize_category(raw.get("category", "SIGHTSEEING"))
+    subcat = _derive_place_subcategory(raw, cat)
     pmin = int(raw.get("price_min_vnd") or 0)
     pmax = int(raw.get("price_max_vnd") or pmin)
     area = str(raw.get("area") or "CENTER")
@@ -193,6 +271,7 @@ def _normalize_place(raw: dict[str, Any], default_destination_id: str = "dalat")
         "destination_id": dest_id,
         "name": str(raw["name"]),
         "category": cat,
+        "subcategory": subcat,
         "legacy_category": str(raw.get("category") or cat),
         "area": area,
         "address": str(raw.get("address") or ""),
@@ -229,10 +308,17 @@ def _normalize_place(raw: dict[str, Any], default_destination_id: str = "dalat")
     }
 
 
-def load_curated_places(destination_id: str | None = None, *, include_en_route: bool = False) -> list[dict[str, Any]]:
+def load_curated_places(
+    destination_id: str | None = None,
+    *,
+    include_en_route: bool = False,
+    include_hcmc: bool = False,
+) -> list[dict[str, Any]]:
     """Load curated places for one or all destinations.
 
     - `dalat`: backed by verified `dalat_rich_catalog.json` + SQLite overrides.
+    - `include_en_route=True`: includes TP.HCM <-> Da Lat corridor (`EN_ROUTE`) stops
+      while excluding the HCMC start anchor (`area == 'HCMC'`) unless `include_hcmc=True`.
     - Any future `backend/data/destinations/<slug>/places.json` is automatically discovered!
     """
     out: list[dict[str, Any]] = []
@@ -241,7 +327,9 @@ def load_curated_places(destination_id: str | None = None, *, include_en_route: 
     if not target or target == "dalat":
         for item in legacy_store.load_rich_catalog():
             area = str(item.get("area") or "")
-            if not include_en_route and area in ("EN_ROUTE", "HCMC"):
+            if area == "HCMC" and not include_hcmc:
+                continue
+            if area == "EN_ROUTE" and not include_en_route:
                 continue
             out.append(_normalize_place(item, default_destination_id="dalat"))
 
@@ -264,7 +352,10 @@ def load_curated_places(destination_id: str | None = None, *, include_en_route: 
 
 
 def catalog_by_id(user_id: str | None = None, *, include_en_route: bool = True) -> dict[str, dict[str, Any]]:
-    mapping = {p["place_id"]: p for p in load_curated_places(None, include_en_route=include_en_route)}
+    mapping = {
+        p["place_id"]: p
+        for p in load_curated_places(None, include_en_route=include_en_route, include_hcmc=include_en_route)
+    }
     if user_id:
         for custom in legacy_store.list_custom_places(user_id):
             dest_id = _infer_destination_from_coords(float(custom["lat"]), float(custom["lng"]))
@@ -303,6 +394,9 @@ def _strip_vi_accents(text: str) -> str:
     return "".join(ch for ch in s if unicodedata.category(ch) != "Mn")
 
 
+_SUBCATEGORY_FILTERS = {"EV_CHARGING", "FUEL", "REPAIR", "MEDICAL", "REST_STOP", "RENTAL"}
+
+
 def query_places(
     *,
     user_id: str | None = None,
@@ -323,12 +417,17 @@ def query_places(
 ) -> list[dict[str, Any]]:
     raw_cat = (category or "").strip().upper()
     en_route_only = raw_cat == "EN_ROUTE"
+    subcat_filter = (
+        "REST_STOP"
+        if raw_cat == "EN_ROUTE_REST"
+        else (raw_cat if raw_cat in _SUBCATEGORY_FILTERS else None)
+    )
     query_text = (q or "").strip().lower()
     query_norm = _strip_vi_accents(query_text)
     effective_include_en_route = (
         include_en_route
         or en_route_only
-        or raw_cat == "EN_ROUTE_REST"
+        or subcat_filter is not None
         or (bool(query_norm) and any(h in query_norm for h in _CORRIDOR_QUERY_HINTS))
     )
     items = load_curated_places(destination_id, include_en_route=effective_include_en_route)
@@ -339,7 +438,11 @@ def query_places(
                 continue
             items.insert(0, _normalize_place(custom, default_destination_id=dest_id))
 
-    norm_cat = None if (not raw_cat or en_route_only) else _normalize_category(raw_cat)
+    norm_cat = (
+        None
+        if (not raw_cat or en_route_only or subcat_filter is not None)
+        else _normalize_category(raw_cat)
+    )
     dest_obj = get_destination(destination_id) if destination_id else None
     ref_lat = lat if lat is not None else (float(dest_obj["center_lat"]) if dest_obj else None)
     ref_lng = lng if lng is not None else (float(dest_obj["center_lng"]) if dest_obj else None)
@@ -347,6 +450,8 @@ def query_places(
     results: list[dict[str, Any]] = []
     for item in items:
         if en_route_only and item.get("area") != "EN_ROUTE":
+            continue
+        if subcat_filter and item.get("subcategory") != subcat_filter:
             continue
         if norm_cat and item["category"] != norm_cat:
             continue
@@ -631,6 +736,7 @@ def _row_to_trip_summary(row) -> dict[str, Any]:
         "departure_time": row["departure_time"],
         "transport_mode": row["transport_mode"],
         "travel_group": row["travel_group"],
+        "party": json.loads(row["party_json"]) if row["party_json"] else None,
         "pace": row["pace"],
         "budget_vnd": row["budget_vnd"],
         "interests": json.loads(row["interests_json"] or "[]"),
@@ -673,6 +779,17 @@ def list_trips(user_id: str) -> list[dict[str, Any]]:
     return out
 
 
+def visited_place_ids(user_id: str) -> set[str]:
+    with store.connect() as db:
+        return {row["place_id"] for row in db.execute(
+            """SELECT DISTINCT i.place_id FROM trip_items AS i
+               JOIN trip_days AS d ON i.day_id = d.day_id
+               JOIN trips AS t ON d.trip_id = t.trip_id
+               WHERE t.user_id = ? AND i.status = 'VISITED' AND i.place_id IS NOT NULL""",
+            (user_id,),
+        )}
+
+
 def load_trip(trip_id: str, user_id: str) -> dict[str, Any] | None:
     with store.connect() as db:
         row = db.execute(
@@ -712,6 +829,8 @@ def load_trip(trip_id: str, user_id: str) -> dict[str, Any] | None:
                     "booking_code": ir["booking_code"],
                     "notes": ir["notes"],
                     "status": ir["status"],
+                    "time_locked": bool(ir["time_locked"]),
+                    "leg_from_prev": json.loads(ir["leg_json"]) if ir["leg_json"] else None,
                     "image_url": ir["image_url"],
                     "environment": ir["environment"],
                     "opening_hours": json.loads(ir["opening_hours_json"] or "{}"),
@@ -772,8 +891,8 @@ def create_trip(
                 trip_id, user_id, destination_id, destination_name, destination_lat, destination_lng,
                 title, cover_image_url, start_date, end_date, arrival_time, departure_time,
                 transport_mode, travel_group, pace, budget_vnd, interests_json,
-                origin_json, stay_json, status, is_active, ai_summary, version, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+                origin_json, stay_json, party_json, status, is_active, ai_summary, version, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
             """,
             (
                 trip_id,
@@ -795,6 +914,7 @@ def create_trip(
                 json.dumps(trip_meta.get("interests") or [], ensure_ascii=False),
                 json.dumps(trip_meta["origin"], ensure_ascii=False) if trip_meta.get("origin") else None,
                 json.dumps(trip_meta["stay"], ensure_ascii=False) if trip_meta.get("stay") else None,
+                json.dumps(trip_meta["party"]) if trip_meta.get("party") else None,
                 trip_meta.get("status") or "ACTIVE",
                 1 if set_active else 0,
                 trip_meta.get("ai_summary") or "",
@@ -820,38 +940,7 @@ def create_trip(
                     day.get("notes") or "",
                 ),
             )
-            for sort_i, item in enumerate(day.get("items") or []):
-                db.execute(
-                    """
-                    INSERT INTO trip_items (
-                        item_id, day_id, sort_order, item_type, place_id, title, address,
-                        lat, lng, start_time, end_time, duration_minutes, estimated_cost_vnd,
-                        booking_code, notes, status, image_url, environment, opening_hours_json, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        item.get("item_id") or str(uuid4()),
-                        day_id,
-                        sort_i,
-                        item.get("item_type") or "SIGHTSEEING",
-                        item.get("place_id"),
-                        item["title"],
-                        item.get("address") or "",
-                        item.get("lat"),
-                        item.get("lng"),
-                        item["start_time"],
-                        item["end_time"],
-                        int(item.get("duration_minutes") or 60),
-                        int(item.get("estimated_cost_vnd") or 0),
-                        item.get("booking_code") or "",
-                        item.get("notes") or "",
-                        item.get("status") or "PLANNED",
-                        item.get("image_url") or "",
-                        item.get("environment") or "MIXED",
-                        json.dumps(item.get("opening_hours") or {}, ensure_ascii=False),
-                        now,
-                    ),
-                )
+            _insert_day_items(db, day_id, day.get("items") or [], now)
 
         for b in bookings or []:
             db.execute(
@@ -947,58 +1036,104 @@ def delete_trip(trip_id: str, user_id: str) -> bool:
     return cur.rowcount > 0
 
 
-def replace_day_items(trip_id: str, user_id: str, day_number: int, items: list[dict[str, Any]]) -> dict[str, Any] | None:
+class TripWriteConflict(Exception):
+    """The itinerary or proposal changed before the write."""
+
+
+def _insert_day_items(db, day_id: str, items: list[dict[str, Any]], now: str) -> None:
+    for idx, item in enumerate(items):
+        db.execute(
+            """
+            INSERT INTO trip_items (
+                item_id, day_id, sort_order, item_type, place_id, title, address,
+                lat, lng, start_time, end_time, duration_minutes, estimated_cost_vnd,
+                booking_code, notes, status, image_url, environment, opening_hours_json, time_locked, leg_json, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                item.get("item_id") or str(uuid4()),
+                day_id,
+                idx,
+                item.get("item_type") or "SIGHTSEEING",
+                item.get("place_id"),
+                item["title"],
+                item.get("address") or "",
+                item.get("lat"),
+                item.get("lng"),
+                item["start_time"],
+                item["end_time"],
+                int(item.get("duration_minutes") or 60),
+                int(item.get("estimated_cost_vnd") or 0),
+                item.get("booking_code") or "",
+                item.get("notes") or "",
+                item.get("status") or "PLANNED",
+                item.get("image_url") or "",
+                item.get("environment") or "MIXED",
+                json.dumps(item.get("opening_hours") or {}, ensure_ascii=False),
+                int(bool(item.get("time_locked"))),
+                json.dumps(item["leg_from_prev"]) if item.get("leg_from_prev") else None,
+                item.get("created_at") or now,
+            ),
+        )
+
+
+def replace_trip_days(
+    trip_id: str,
+    user_id: str,
+    days: dict[int, list[dict[str, Any]]],
+    *,
+    expected_version: int | None = None,
+    proposal_id: str | None = None,
+    option_id: str | None = None,
+) -> dict[str, Any] | None:
     now = store.utc_now()
     with store.connect() as db, db:
         db.execute("BEGIN IMMEDIATE")
-        row = db.execute("SELECT trip_id FROM trips WHERE trip_id = ? AND user_id = ?", (trip_id, user_id)).fetchone()
-        if row is None:
-            return None
-        day_row = db.execute(
-            "SELECT day_id FROM trip_days WHERE trip_id = ? AND day_number = ?",
-            (trip_id, day_number),
+        trip = db.execute(
+            "SELECT version FROM trips WHERE trip_id = ? AND user_id = ?", (trip_id, user_id),
         ).fetchone()
-        if day_row is None:
+        if trip is None:
             return None
-        day_id = day_row["day_id"]
-        db.execute("DELETE FROM trip_items WHERE day_id = ?", (day_id,))
-        for idx, item in enumerate(items):
+        if proposal_id:
+            proposal = db.execute(
+                "SELECT decision, base_version FROM replan_proposals_v3 "
+                "WHERE proposal_id = ? AND trip_id = ? AND user_id = ?",
+                (proposal_id, trip_id, user_id),
+            ).fetchone()
+            if proposal is None or proposal["decision"] is not None:
+                raise TripWriteConflict("Đề xuất này đã được xử lý. Hãy tải lại lịch.")
+            if option_id:
+                expected_version = proposal["base_version"]
+        if expected_version is not None and trip["version"] != expected_version:
+            raise TripWriteConflict("Lịch đã thay đổi. Hãy tải lại lịch và thử lại.")
+        day_ids = {
+            row["day_number"]: row["day_id"]
+            for row in db.execute("SELECT day_number, day_id FROM trip_days WHERE trip_id = ?", (trip_id,))
+        }
+        if any(number not in day_ids for number in days):
+            return None
+        # Delete both sets before reinserting so an item can retain its ID when moving days.
+        db.executemany("DELETE FROM trip_items WHERE day_id = ?", [(day_ids[n],) for n in days])
+        for number, items in days.items():
+            _insert_day_items(db, day_ids[number], items, now)
+        if days:
             db.execute(
-                """
-                INSERT INTO trip_items (
-                    item_id, day_id, sort_order, item_type, place_id, title, address,
-                    lat, lng, start_time, end_time, duration_minutes, estimated_cost_vnd,
-                    booking_code, notes, status, image_url, environment, opening_hours_json, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    item.get("item_id") or str(uuid4()),
-                    day_id,
-                    idx,
-                    item.get("item_type") or "SIGHTSEEING",
-                    item.get("place_id"),
-                    item["title"],
-                    item.get("address") or "",
-                    item.get("lat"),
-                    item.get("lng"),
-                    item["start_time"],
-                    item["end_time"],
-                    int(item.get("duration_minutes") or 60),
-                    int(item.get("estimated_cost_vnd") or 0),
-                    item.get("booking_code") or "",
-                    item.get("notes") or "",
-                    item.get("status") or "PLANNED",
-                    item.get("image_url") or "",
-                    item.get("environment") or "MIXED",
-                    json.dumps(item.get("opening_hours") or {}, ensure_ascii=False),
-                    item.get("created_at") or now,
-                ),
+                "UPDATE trips SET version = version + 1, updated_at = ? WHERE trip_id = ?",
+                (now, trip_id),
             )
-        db.execute(
-            "UPDATE trips SET version = version + 1, updated_at = ? WHERE trip_id = ?",
-            (now, trip_id),
-        )
+        if proposal_id:
+            db.execute(
+                "UPDATE replan_proposals_v3 SET decision = ?, selected_option_id = ?, decided_at = ? "
+                "WHERE proposal_id = ?",
+                ("ACCEPT" if option_id else "REJECT", option_id, now, proposal_id),
+            )
     return load_trip(trip_id, user_id)
+
+
+def replace_day_items(
+    trip_id: str, user_id: str, day_number: int, items: list[dict[str, Any]], *, expected_version: int | None = None,
+) -> dict[str, Any] | None:
+    return replace_trip_days(trip_id, user_id, {day_number: items}, expected_version=expected_version)
 
 
 # ==================== BOOKINGS, EXPENSES & CHECKLIST ====================
@@ -1216,40 +1351,48 @@ def get_replan_proposal(proposal_id: str, user_id: str) -> dict[str, Any] | None
     }
 
 
-def mark_replan_decided(proposal_id: str, decision: str, selected_option_id: str | None) -> None:
-    with store.connect() as db, db:
-        db.execute(
-            """
-            UPDATE replan_proposals_v3
-            SET decision = ?, selected_option_id = ?, decided_at = ?
-            WHERE proposal_id = ?
-            """,
-            (decision, selected_option_id, store.utc_now(), proposal_id),
-        )
-
-
 def list_assistant_messages(user_id: str, session_id: str = "default", limit: int = 50) -> list[dict[str, Any]]:
     with store.connect() as db:
         rows = db.execute(
             """
             SELECT * FROM assistant_messages_v3
             WHERE user_id = ? AND session_id = ?
-            ORDER BY created_at DESC LIMIT ?
+            ORDER BY created_at DESC, rowid DESC LIMIT ?
             """,
             (user_id, session_id, limit),
         ).fetchall()
-    rows = list(reversed(rows))
-    return [
-        {
-            "message_id": r["message_id"],
-            "role": r["role"],
-            "content": r["content"],
-            "rich_cards": json.loads(r["rich_cards_json"] or "[]"),
-            "quick_replies": json.loads(r["quick_replies_json"] or "[]"),
-            "created_at": r["created_at"],
-        }
-        for r in rows
-    ]
+        rows = list(reversed(rows))
+        messages = [
+            {
+                "message_id": r["message_id"],
+                "role": r["role"],
+                "content": r["content"],
+                "rich_cards": json.loads(r["rich_cards_json"] or "[]"),
+                "quick_replies": json.loads(r["quick_replies_json"] or "[]"),
+                "created_at": r["created_at"],
+            }
+            for r in rows
+        ]
+        proposal_ids = [
+            str(card["proposal_id"])
+            for msg in messages
+            for card in msg["rich_cards"]
+            if isinstance(card, dict) and card.get("type") == "REPLAN_PREVIEW" and card.get("proposal_id")
+        ]
+        if proposal_ids:
+            placeholders = ",".join("?" for _ in proposal_ids)
+            prop_rows = db.execute(
+                f"SELECT proposal_id, decision FROM replan_proposals_v3 WHERE user_id = ? AND proposal_id IN ({placeholders})",
+                (user_id, *proposal_ids),
+            ).fetchall()
+            decisions = {r["proposal_id"]: r["decision"] for r in prop_rows}
+            for msg in messages:
+                for card in msg["rich_cards"]:
+                    if isinstance(card, dict) and card.get("type") == "REPLAN_PREVIEW":
+                        pid = str(card.get("proposal_id") or "")
+                        if pid in decisions and decisions[pid] is not None:
+                            card["decision"] = decisions[pid]
+    return messages
 
 
 def save_assistant_message(

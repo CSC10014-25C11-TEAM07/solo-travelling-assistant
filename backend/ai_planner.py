@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import math
+import time
 from typing import Any
 
 import llm_client
@@ -523,17 +524,21 @@ ADAPT_DEVELOPER_PROMPT = """Bạn là chuyên gia điều chỉnh lịch trình 
 Nhiệm vụ: từ lịch trình hiện tại của một ngày, tình huống phát sinh (trời mưa, trễ giờ, đổi điểm, rút gọn ngày, hoặc yêu cầu tự do bằng tiếng Việt) và danh sách địa điểm thay thế đang mở cửa gần đó (`candidates`), hãy đề xuất **2 đến 3 phương án cụ thể** để người dùng xem trước trước khi áp dụng.
 
 NGUYÊN TẮC BẮT BUỘC:
-1. TUYỆT ĐỐI KHÔNG động vào bất kỳ điểm nào có `"status": "VISITED"` hoặc `"item_type"` là `"STAY"` / `"TRANSPORT"`.
-2. Mọi `replacement_place_id` (khi `op` là `"REPLACE"` hoặc `"INSERT_AFTER"`) BẮT BUỘC phải tồn tại chính xác trong `candidates`. Không tự bịa địa điểm.
+1. TUYỆT ĐỐI KHÔNG động vào bất kỳ điểm nào có `"editable": false`, `"time_locked": true`, `"status": "VISITED"` hoặc `"item_type"` là `"STAY"` / `"TRANSPORT"`.
+2. Mọi `replacement_place_id` (khi `op` là `"REPLACE"` hoặc `"INSERT_AFTER"`) BẮT BUỘC phải tồn tại chính xác trong `candidates` và đang mở cửa trong khung giờ `start_time..end_time` của điểm đích. Không tự bịa địa điểm.
 3. Không dùng `replacement_place_id` trùng với điểm đã có trong ngày.
-4. Nếu tình huống là `WEATHER_RAIN` hoặc yêu cầu nói về trời mưa/lạnh: ưu tiên thay điểm ngoài trời (`OUTDOOR` / `MIXED`) bằng điểm `INDOOR` gần nhất trong `candidates`.
-5. Nếu tình huống là `FREEFORM_AI`: phân tích kỹ `user_note` (VD: đổi sang quán cafe ấm cúng, ăn lẩu sớm hơn, bỏ bớt điểm xa, dời giờ muộn hơn...) và đưa ra 2-3 phương án có đánh đổi rõ ràng (VD: phương án 1 giữ đủ trải nghiệm gần nhất; phương án 2 nhẹ lịch/tiết kiệm thời gian hơn).
-6. Nếu tình huống là `RUNNING_LATE`: đề xuất phương án dời giờ (`SHIFT_DELAY`) và phương án rút gọn (`SKIP`) 1 điểm ít ưu tiên để giữ giờ kết thúc đẹp.
-7. Mỗi phương án phải có:
-   - `badge`: nhãn ngắn in hoa tiếng Việt (VD: "ĐỀ XUẤT HÀNG ĐẦU", "TRONG NHÀ · GẦN NHẤT", "NHẸ LỊCH · ĐÚNG GIỜ").
-   - `title`, `summary`, `tradeoff`: tiếng Việt tự nhiên, thực tế, nêu rõ lợi ích và đánh đổi.
-   - `actions`: danh sách thao tác thực thi chính xác trên `target_item_id` (chỉ chọn từ các điểm `PLANNED` không phải `STAY`/`TRANSPORT`).
-8. Xuất JSON tuân thủ tuyệt đối schema."""
+4. TUÂN THỦ TUYỆT ĐỐI DANH MỤC ĐỊA ĐIỂM NGƯỜI DÙNG YÊU CẦU:
+   - Phân biệt rõ danh mục `cat`: `SIGHTSEEING` / `EXPERIENCE` = địa điểm tham quan, đi chơi, check-in, ngắm cảnh, bảo tàng, thác, hồ, vườn hoa; `CAFE` = quán cà phê, tiệm trà; `FOOD` = quán ăn, nhà hàng, ăn sáng/trưa/tối, đặc sản.
+   - Nếu `required_categories` khác rỗng (VD `["SIGHTSEEING", "EXPERIENCE"]`) HOẶC `user_note` nêu rõ loại hình muốn đổi sang (VD: *"đổi bằng một địa điểm tham quan"*, *"đổi sang quán cà phê"*, *"đổi sang quán ăn"*): BẮT BUỘC mọi `replacement_place_id` phải có `cat` thuộc đúng loại hình đó — TUYỆT ĐỐI KHÔNG gợi ý quán ăn (`FOOD`) hay cà phê (`CAFE`) khi người dùng muốn đi **tham quan**, kể cả khi điểm cũ bị thay vốn là quán ăn!
+   - Nếu `target_item_id` khác rỗng: BẮT BUỘC thao tác trên đúng `target_item_id` đó.
+5. Nếu tình huống là `WEATHER_RAIN` hoặc `required_environment == "INDOOR"` hoặc yêu cầu nói về trời mưa/lạnh: ưu tiên thay bằng điểm `env == "INDOOR"` gần nhất (vẫn tuân thủ `required_categories` nếu có).
+6. Nếu tình huống là `FREEFORM_AI`: phân tích kỹ `user_note` và đưa ra 2-3 phương án đúng yêu cầu, có đánh đổi rõ ràng.
+7. Nếu tình huống là `RUNNING_LATE`: đề xuất phương án dời giờ (`SHIFT_DELAY`) và phương án rút gọn (`SKIP`) 1 điểm ít ưu tiên để giữ giờ kết thúc đẹp.
+8. Mỗi phương án phải có:
+   - `badge`: nhãn ngắn in hoa tiếng Việt (VD: "ĐỀ XUẤT HÀNG ĐẦU", "THAM QUAN · GẦN NHẤT", "TRONG NHÀ · GẦN NHẤT", "NHẸ LỊCH · ĐÚNG GIỜ").
+   - `title`, `summary`, `tradeoff`: tiếng Việt tự nhiên, thân thiện như trợ lý du lịch chuyên nghiệp — TUYỆT ĐỐI KHÔNG viết từ kỹ thuật như "trong danh sách", "candidates", "JSON", "place_id", "schema" hay than phiền thiếu dữ liệu.
+   - `actions`: danh sách thao tác thực thi chính xác trên `target_item_id` (chỉ chọn từ các điểm `editable: true`).
+9. Xuất JSON tuân thủ tuyệt đối schema."""
 
 
 ADAPT_JSON_SCHEMA: dict[str, Any] = {
@@ -594,6 +599,8 @@ def propose_replan_with_ai(
     user_note: str,
     day_items: list[dict[str, Any]],
     candidates: list[dict[str, Any]],
+    required_categories: list[str] | None = None,
+    required_environment: str = "",
 ) -> tuple[dict[str, Any] | None, dict[str, Any]]:
     """Invoke `gpt-6.2-sol` (or Gemini fallback) to craft intelligent ADAPT schedule adjustments."""
     compact_items = [
@@ -606,7 +613,14 @@ def propose_replan_with_ai(
             "duration_min": int(it.get("duration_minutes") or 60),
             "status": it.get("status", "PLANNED"),
             "env": it.get("environment") or "MIXED",
-            "editable": it.get("status") == "PLANNED" and it["item_type"] not in ("STAY", "TRANSPORT"),
+            "time_locked": bool(it.get("time_locked")),
+            "open": str((it.get("opening_hours") or {}).get("open") or "07:00"),
+            "close": str((it.get("opening_hours") or {}).get("close") or "21:30"),
+            "editable": (
+                it.get("status") == "PLANNED"
+                and not it.get("time_locked")
+                and it["item_type"] not in ("STAY", "TRANSPORT")
+            ),
         }
         for it in day_items
     ]
@@ -632,6 +646,8 @@ def propose_replan_with_ai(
         "scenario": scenario,
         "delay_minutes": delay_minutes,
         "target_item_id": target_item_id or "",
+        "required_categories": list(required_categories or []),
+        "required_environment": required_environment or "",
         "user_note": (user_note or "").strip()[:300],
         "current_day_items": compact_items,
         "candidates": compact_cands,
@@ -648,6 +664,83 @@ def propose_replan_with_ai(
         user_prompt=user_prompt,
         schema=ADAPT_JSON_SCHEMA,
         reasoning_effort="low",
-        timeout=20.0,
+        timeout=18.0,
         max_output_tokens=2048,
     )
+
+
+# ==================== AI-CALIBRATED DYNAMIC TRIP BUDGET ESTIMATOR ====================
+
+_BUDGET_AI_CACHE: dict[str, tuple[float, dict[str, Any], dict[str, Any]]] = {}
+_BUDGET_AI_TTL_SECONDS = 600.0
+
+BUDGET_CALIBRATION_DEVELOPER_PROMPT = """Bạn là chuyên gia dự toán chi phí du lịch nội địa Việt Nam thực tế của ứng dụng Solo Travelling.
+
+NHIỆM VỤ:
+- Dựa trên toàn bộ tham số chuyến đi (điểm xuất phát, khoảng cách đường bộ/bay, điểm đến, ngày đi & số đêm cuối tuần, số người lớn & trẻ em, số phòng, phương tiện di chuyển, nơi lưu trú, nhịp độ, từng sở thích đã chọn, các địa điểm ưu tiên ghé thăm) và khung giá chuẩn (`baseline_vnd`) kèm giá thực tế từ danh mục địa phương (`catalog_medians_vnd`), hãy hiệu chỉnh dự toán 5 khoản chi (VND) sao cho sát thực tế thị trường Việt Nam nhất.
+
+QUY TẮC BẮT BUỘC:
+1. Nếu `nights == 0`, `stay_vnd` BẮT BUỘC bằng `0`.
+2. Nếu `has_user_stay == true`, GIỮ NGUYÊN TUYỆT ĐỐI `stay_vnd = baseline_vnd.stay_vnd` (không tự ý đổi giá phòng người dùng đã chọn).
+3. Tính đúng theo cấu trúc đoàn:
+   - Người lớn tính 100%, trẻ em tính ~50–60% ăn uống/vé tham quan và ~75% vé máy bay/xe khách/tàu hỏa; trẻ nhỏ đi cùng gia đình dùng chung xe nội thành.
+   - Phương tiện đường dài (`FLIGHT`, `BUS`, `TRAIN`, `CAR`, `MOTORBIKE`) phải phản ánh rõ khoảng cách từ `origin` tới `destination` (vé khứ hồi, xăng + phí cao tốc QL20/Dầu Giây, trung chuyển sân bay/bến xe, di chuyển nội thành).
+   - Mọi sở thích đã chọn (`food`, `cafe`, `checkin`, `culture`, `relax`, `nightlife`, `cloud_hunting`, `nature`, `adventure`) đều phản ánh vào ăn uống/vé/trải nghiệm tương xứng.
+   - Cuối tuần (Thứ 6/Thứ 7) tại điểm du lịch nổi tiếng như Đà Lạt có thể tăng nhẹ giá lưu trú AI gợi ý (~10-15%).
+4. Mọi số tiền làm tròn bội số 50.000 VND.
+5. `explanation_vi`: viết 1-2 câu tiếng Việt súc tích, minh bạch nêu rõ các yếu tố chính (số người lớn/trẻ em, phương tiện từ điểm xuất phát, lưu trú, sở thích) đã tác động tới mức dự toán.
+"""
+
+BUDGET_CALIBRATION_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "stay_vnd": {"type": "integer"},
+        "transport_vnd": {"type": "integer"},
+        "food_vnd": {"type": "integer"},
+        "activities_vnd": {"type": "integer"},
+        "buffer_vnd": {"type": "integer"},
+        "explanation_vi": {"type": "string"},
+    },
+    "required": [
+        "stay_vnd",
+        "transport_vnd",
+        "food_vnd",
+        "activities_vnd",
+        "buffer_vnd",
+        "explanation_vi",
+    ],
+}
+
+
+def estimate_budget_with_ai(
+    *,
+    context: dict[str, Any],
+    cache_only: bool = False,
+) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    """Optionally calibrate the grounded budget breakdown with the configured LLM (cached 10m)."""
+    cache_key = json.dumps(context, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    now = time.monotonic()
+    cached = _BUDGET_AI_CACHE.get(cache_key)
+    if cached and (now - cached[0]) < _BUDGET_AI_TTL_SECONDS:
+        return dict(cached[1]), dict(cached[2])
+    if cache_only:
+        return None, {"provider": "fallback", "model": "cache_miss", "latency_ms": 0}
+
+    user_prompt = (
+        "Hãy hiệu chỉnh dự toán chi phí sát thực tế Việt Nam từ dữ liệu JSON sau:\n"
+        + cache_key
+    )
+    parsed, meta = llm_client.call_structured_json(
+        schema_name="solo_travelling_budget_estimate",
+        developer_prompt=BUDGET_CALIBRATION_DEVELOPER_PROMPT,
+        user_prompt=user_prompt,
+        schema=BUDGET_CALIBRATION_SCHEMA,
+        reasoning_effort="low",
+        timeout=6.5,
+        max_output_tokens=600,
+    )
+    if parsed and isinstance(parsed, dict):
+        if len(_BUDGET_AI_CACHE) >= 256:
+            _BUDGET_AI_CACHE.clear()
+        _BUDGET_AI_CACHE[cache_key] = (now, dict(parsed), dict(meta))
+    return parsed, meta

@@ -4,6 +4,23 @@ Reverse-chronological log of product features, UI/UX improvements, backend APIs,
 
 ---
 
+## [2026-12-09] — Phản hồi kiểm thử lịch trình, bản đồ và chat
+
+- Tính lại giờ khi sửa lịch, giữ giờ đã ghim và xác nhận phương án ngay trong chat.
+- Chọn điểm xuất phát theo địa chỉ, GPS hoặc bản đồ. Bổ sung giờ lưu trú, chọn ngày ghé và dự toán cả nhóm.
+- Hiển thị chi tiết bản đồ theo thao tác người dùng, sửa phân loại thuê xe và hỗ trợ tìm tiện ích theo quãng đường.
+
+## [2026-12-09] — Unified 700-Place Explore & Granular Service Tags (EV Charging, Fuel, Repair, Rest Stops, Medical)
+
+### Changed
+- **Unified Full-Catalog Explore & Destination Counts** (`backend/travel_store.py`, `backend/travel_api.py`, `backend/planner_engine.py`, `backend/tests/test_travel_v3.py`):
+  - Included all `EN_ROUTE` corridor stops alongside in-city Đà Lạt places by default in `GET /api/v3/explore/places` (`include_en_route=True`) and `GET /api/v3/destinations` (`places_count = 700`, excluding only the HCMC origin anchor), while keeping in-city trip itinerary generation (`load_curated_places(..., include_en_route=False)`) and `PreferredLocationPickerModal` strictly scoped to Đà Lạt city stays/attractions.
+  - Derived a granular `subcategory` field on every normalized place (`STAY`, `FOOD`, `CAFE`, `SIGHTSEEING`, `REST_STOP`, `EV_CHARGING`, `FUEL`, `REPAIR`, `MEDICAL`) and added dedicated subcategory filtering in `query_places`, fixing medical/rescue tag separation (`UT-MED-*` never overlaps `REPAIR`).
+- **Granular Service Tags Across Explore, Search, Cards, Detail & Map Pins** (`mobile/src/theme/tokens.ts`, `mobile/src/services/travel-api.ts`, `mobile/src/app/(tabs)/explore.tsx`, `mobile/src/app/search.tsx`, `mobile/src/components/travel/PlaceCardV3.tsx`, `mobile/src/app/place/[id].tsx`, `mobile/src/components/map/leaflet-html.ts`, `mobile/src/components/travel/PreferredLocationPickerModal.tsx`):
+  - Replaced the generic combined `Dọc tuyến` / `Tiện ích` bucket with clear, WCAG AA color-coded tags: **Trạm dừng chân**, **Trạm sạc EV**, **Cây xăng**, **Sửa xe**, and **Y tế** across Explore filter pills, Search categories, Place cards, Place detail headers, and Leaflet map pins.
+
+---
+
 ## [2026-12-09] — Road-Trip En-Route Rest Stops (TP.HCM ⇄ Đà Lạt), Hybrid AI Planner (`gpt-6.2-sol`), AI ADAPT & Concierge Upgrade (`feat/road-trip-stops-and-gpt62-ai`)
 
 > Detailed breakdown: [2026-12-09-pr49-review-fixes.md](./2026-12-09-pr49-review-fixes.md#5-hybrid-ai-planner-gpt-62-sol-ai-adapt--concierge-upgrade)

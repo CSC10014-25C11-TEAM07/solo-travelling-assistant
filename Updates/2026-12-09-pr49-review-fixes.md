@@ -87,3 +87,11 @@
   - Connected `FREEFORM_AI`, `WEATHER_RAIN`, `SWAP_PLACE`, `RUNNING_LATE`, and `LIGHTEN_DAY` replanning plus the AI Travel Concierge to `gpt-6.2-sol` (preserving `VISITED` immutability and deterministic SOS/essential lookups).
 - **Tooling & Verification (`backend/enrich_catalog_with_ai.py`, `backend/eval_planner_quality.py`, `backend/tests/test_ai_planner_v4.py`):**
   - Added catalog metadata enrichment CLI, 4-scenario quality benchmark (`eval_planner_quality.py`), and 6 new unit/integration tests in `test_ai_planner_v4.py`.
+
+## Phản hồi kiểm thử ngày 09/12
+
+- Lịch tính lại thời gian đến khi sửa và dùng đúng số phút theo tuyến đường nếu có. Khi thiếu kết quả định tuyến, ứng dụng hiển thị thời lượng ước tính. Điểm bỏ qua vẫn có trong lịch để người dùng xem lại.
+- Ghim giờ điểm dừng và giờ nhận, trả phòng do người dùng nhập. Khi cần sửa nhiều ngày, máy chủ kiểm tra toàn bộ rồi lưu cùng lúc. Chat hiển thị lịch trước và sau, yêu cầu một lần xác nhận và yêu cầu tạo lại đề xuất nếu lịch đã thay đổi.
+- Điểm xuất phát có thể chọn từ danh sách thành phố, GPS, kết quả tìm địa chỉ hoặc bản đồ. Các lịch tự lái có thể thêm điểm nghỉ có dữ liệu dọc tuyến. Các ngày có qua đêm mặc định về nơi lưu trú. Chỉ đường dài được chia chặng để mở trên Google Maps.
+- Chọn ngày cho điểm ưu tiên, ghé lại điểm đã đến và xem dự toán theo số người, phòng và phương tiện. Bản đồ hiển thị thẻ sau khi bấm marker và nhóm tiện ích thiết yếu theo vị trí đã chọn.
+- Khi thứ tự tối ưu không vừa giờ mở cửa hoặc giờ cố định, ứng dụng giữ lịch hiện tại và hiển thị lý do.

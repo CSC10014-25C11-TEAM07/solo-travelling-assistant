@@ -29,6 +29,8 @@ export type LeafletMapInput = {
   focusRider?: boolean;
   darkMode?: boolean;
   selectedId?: string | null;
+  pickingPoint?: boolean;
+  showMarkerPopups?: boolean;
 };
 
 export function buildLeafletHtml(input: LeafletMapInput): string {
@@ -138,6 +140,12 @@ export function buildLeafletHtml(input: LeafletMapInput): string {
       FOOD: '<svg viewBox="0 0 24 24"><path d="M3 12h18"/><path d="M5 12a7 7 0 0 0 14 0"/><path d="M8 20h8"/></svg>',
       SIGHTSEEING: '<svg viewBox="0 0 24 24"><path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10Z"/><circle cx="12" cy="11" r="2.2"/></svg>',
       ACTIVITY: '<svg viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
+      REST_STOP: '<svg viewBox="0 0 24 24"><path d="M4 17l6-10 4 6 2-3 4 7H4z"/></svg>',
+      EN_ROUTE_REST: '<svg viewBox="0 0 24 24"><path d="M4 17l6-10 4 6 2-3 4 7H4z"/></svg>',
+      EV_CHARGING: '<svg viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>',
+      FUEL: '<svg viewBox="0 0 24 24"><path d="M4 20V5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v15"/><path d="M15 10h2a2 2 0 0 1 2 2v5a1.5 1.5 0 0 0 3 0V9l-3-3"/><path d="M7 7h5v4H7z"/></svg>',
+      REPAIR: '<svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.3 2.3-2.5-2.5 1.8-2.8z"/></svg>',
+      MEDICAL: '<svg viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></svg>',
       UTILITY: '<svg viewBox="0 0 24 24"><path d="M12 2v20M2 12h20"/></svg>',
       VISITED: '<svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>',
     };
@@ -149,6 +157,13 @@ export function buildLeafletHtml(input: LeafletMapInput): string {
       SIGHTSEEING: '#006CE4',
       ACTIVITY: '#0284C7',
       TRANSPORT: '#475569',
+      REST_STOP: '#0284C7',
+      EN_ROUTE_REST: '#0284C7',
+      EV_CHARGING: '#059669',
+      FUEL: '#D97706',
+      REPAIR: '#475569',
+      MEDICAL: '#DC2626',
+      RENTAL: '#0369A1',
       UTILITY: '#DC2626',
     };
 
@@ -162,10 +177,16 @@ export function buildLeafletHtml(input: LeafletMapInput): string {
       tap: false
     }).setView([${defaultLat}, ${defaultLng}], 13);
 
-    function notifyInteract(active) {
-      const msg = JSON.stringify({ type: 'MAP_INTERACT', active: !!active });
+    function sendMapMessage(data) {
+      const msg = JSON.stringify(data);
       if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(msg);
       else if (window.parent) window.parent.postMessage(msg, '*');
+    }
+    function notifyInteract(active) {
+      sendMapMessage({ type: 'MAP_INTERACT', active: !!active });
+    }
+    if (DATA.pickingPoint) {
+      map.on('click', e => sendMapMessage({ type: 'SELECT_POINT', lat: e.latlng.lat, lng: e.latlng.lng }));
     }
     const mapEl = document.getElementById('map');
     if (mapEl) {
@@ -213,14 +234,22 @@ export function buildLeafletHtml(input: LeafletMapInput): string {
         iconAnchor: [16, 16],
       });
       const marker = L.marker([m.lat, m.lng], { icon, zIndexOffset: isSelected ? 800 : (m.order ? 400 - m.order : 100) }).addTo(map);
-      marker.bindPopup(
-        '<div class="popup-title">' + m.name + '</div>' +
-        (m.subtitle ? '<div class="popup-sub">' + m.subtitle + '</div>' : '')
-      );
+      if (DATA.showMarkerPopups !== false) {
+        const popup = document.createElement('div');
+        const title = document.createElement('div');
+        title.className = 'popup-title';
+        title.textContent = m.name;
+        popup.appendChild(title);
+        if (m.subtitle) {
+          const subtitle = document.createElement('div');
+          subtitle.className = 'popup-sub';
+          subtitle.textContent = m.subtitle;
+          popup.appendChild(subtitle);
+        }
+        marker.bindPopup(popup);
+      }
       marker.on('click', () => {
-        const msg = JSON.stringify({ type: 'SELECT_MARKER', id: m.id, name: m.name });
-        if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(msg);
-        else if (window.parent) window.parent.postMessage(msg, '*');
+        sendMapMessage({ type: 'SELECT_MARKER', id: m.id, name: m.name });
       });
       bounds.push([m.lat, m.lng]);
     });
@@ -233,8 +262,13 @@ export function buildLeafletHtml(input: LeafletMapInput): string {
         iconSize: [34, 34],
         iconAnchor: [17, 17],
       });
+      const hPopup = document.createElement('div');
+      const hTitle = document.createElement('div');
+      hTitle.className = 'popup-title';
+      hTitle.textContent = hp.name || 'Vị trí đã chọn';
+      hPopup.appendChild(hTitle);
       L.marker([hp.lat, hp.lng], { icon: hIcon, zIndexOffset: 900 }).addTo(map)
-        .bindPopup('<div class="popup-title">Đề xuất mới: ' + hp.name + '</div>').openPopup();
+        .bindPopup(hPopup).openPopup();
       bounds.push([hp.lat, hp.lng]);
     }
 

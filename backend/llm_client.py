@@ -48,6 +48,25 @@ GEMINI_MODEL_CASCADE = (
     "gemini-3.1-flash-lite",
 )
 
+# Remember working OpenAI endpoint per (base_url, model) & short cooldown for dead endpoints/models
+_WORKING_OPENAI_ENDPOINT: dict[tuple[str, str], str] = {}
+_FAILED_TARGET_UNTIL: dict[str, float] = {}
+_COOLDOWN_SECONDS = 180.0
+
+
+def _is_on_cooldown(target_key: str) -> bool:
+    until = _FAILED_TARGET_UNTIL.get(target_key)
+    if until is None:
+        return False
+    if time.monotonic() >= until:
+        _FAILED_TARGET_UNTIL.pop(target_key, None)
+        return False
+    return True
+
+
+def _mark_cooldown(target_key: str, seconds: float = _COOLDOWN_SECONDS) -> None:
+    _FAILED_TARGET_UNTIL[target_key] = time.monotonic() + seconds
+
 
 def _offline_mode_enabled() -> bool:
     return os.environ.get("STA_OFFLINE_EXTERNAL", "").strip().lower() in ("1", "true", "yes")
@@ -330,6 +349,7 @@ def _call_openai_json(
     reasoning_effort: str | None = None,
     timeout: float = 25.0,
     max_output_tokens: int = 4096,
+    deadline: float | None = None,
 ) -> tuple[dict[str, Any] | None, str | None]:
     api_key = _openai_api_key()
     if not api_key:
@@ -338,6 +358,10 @@ def _call_openai_json(
     model = _openai_model()
     base_url = _openai_base_url()
     mode = _openai_api_mode()
+    provider_key = f"openai:{base_url}:{model}"
+    if _is_on_cooldown(provider_key):
+        return None, None
+
     headers = {
         "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json",
@@ -355,9 +379,18 @@ def _call_openai_json(
         attempts = ["chat_completions", "chat_completions_compat"]
     else:
         attempts = ["responses", "chat_completions", "chat_completions_compat"]
+        remembered = _WORKING_OPENAI_ENDPOINT.get((base_url, model))
+        if remembered in attempts:
+            attempts = [remembered, *[ep for ep in attempts if ep != remembered]]
 
-    with httpx.Client(timeout=max(8.0, timeout)) as client:
+    effective_deadline = deadline if deadline is not None else (time.monotonic() + max(6.0, timeout))
+    remaining_init = max(4.0, effective_deadline - time.monotonic())
+    with httpx.Client(timeout=min(max(6.0, timeout), remaining_init)) as client:
         for ep in attempts:
+            remaining = effective_deadline - time.monotonic()
+            if remaining < 2.5:
+                break
+            per_req_timeout = max(3.0, min(timeout, remaining))
             try:
                 if ep == "responses":
                     payload = build_openai_responses_payload(
@@ -369,7 +402,12 @@ def _call_openai_json(
                         reasoning_effort=reasoning_effort,
                         max_output_tokens=max_output_tokens,
                     )
-                    resp = client.post(f"{base_url}/responses", headers=headers, json=payload)
+                    resp = client.post(
+                        f"{base_url}/responses",
+                        headers=headers,
+                        json=payload,
+                        timeout=per_req_timeout,
+                    )
                     if resp.status_code in (404, 405) and mode == "auto":
                         logger.info("OpenAI gateway does not expose /responses (HTTP %s); trying /chat/completions.", resp.status_code)
                         continue
@@ -387,7 +425,12 @@ def _call_openai_json(
                         max_output_tokens=max_output_tokens,
                         compat_json_object=(ep == "chat_completions_compat"),
                     )
-                    resp = client.post(f"{base_url}/chat/completions", headers=headers, json=payload)
+                    resp = client.post(
+                        f"{base_url}/chat/completions",
+                        headers=headers,
+                        json=payload,
+                        timeout=per_req_timeout,
+                    )
                     resp.raise_for_status()
                     body = resp.json()
                     choices = body.get("choices") or []
@@ -397,6 +440,8 @@ def _call_openai_json(
 
                 parsed = parse_json_object(raw_text)
                 if parsed is not None:
+                    if mode == "auto":
+                        _WORKING_OPENAI_ENDPOINT[(base_url, model)] = ep
                     return parsed, model
                 logger.warning("OpenAI %s (%s) returned non-JSON content.", ep, model)
             except httpx.HTTPStatusError as exc:
@@ -411,9 +456,13 @@ def _call_openai_json(
                     f" — {safe_detail}" if safe_detail else "",
                 )
                 if status_code in (401, 403):
+                    _mark_cooldown(provider_key, 120.0)
                     break
                 if status_code in (400, 404, 405, 422):
                     continue
+                break
+            except httpx.TimeoutException:
+                logger.warning("OpenAI %s (%s) timed out after %.1fs", ep, model, per_req_timeout)
                 break
             except Exception as exc:
                 logger.warning("OpenAI %s (%s) error: %s", ep, model, type(exc).__name__)
@@ -429,6 +478,7 @@ def _call_gemini_json(
     user_prompt: str,
     schema: dict[str, Any],
     timeout: float = 18.0,
+    deadline: float | None = None,
 ) -> tuple[dict[str, Any] | None, str | None]:
     api_key = _gemini_api_key()
     if not api_key:
@@ -439,16 +489,20 @@ def _call_gemini_json(
     except Exception:
         return None, None
 
-    try:
-        client = genai.Client(
-            api_key=api_key,
-            http_options=types.HttpOptions(timeout=int(max(6.0, timeout) * 1000)),
-        )
-    except Exception:
-        return None, None
-
+    effective_deadline = deadline if deadline is not None else (time.monotonic() + max(5.0, timeout))
     for model in _gemini_candidate_models():
+        remaining = effective_deadline - time.monotonic()
+        if remaining < 2.5:
+            break
+        model_key = f"gemini:{model}"
+        if _is_on_cooldown(model_key):
+            continue
+        req_timeout = max(3.0, min(timeout, remaining))
         try:
+            client = genai.Client(
+                api_key=api_key,
+                http_options=types.HttpOptions(timeout=int(req_timeout * 1000)),
+            )
             interaction = client.interactions.create(
                 model=model,
                 system_instruction=developer_prompt,
@@ -464,7 +518,11 @@ def _call_gemini_json(
             if parsed is not None:
                 return parsed, model
         except Exception as exc:
-            logger.warning("Gemini call failed on %s: %s", model, type(exc).__name__)
+            err_name = type(exc).__name__
+            err_msg = str(exc).lower()
+            logger.warning("Gemini call failed on %s: %s", model, err_name)
+            if any(k in err_msg for k in ("404", "not found", "403", "api_key", "permission")):
+                _mark_cooldown(model_key, 300.0)
             continue
     return None, None
 
@@ -479,7 +537,7 @@ def call_structured_json(
     timeout: float = 25.0,
     max_output_tokens: int = 4096,
 ) -> tuple[dict[str, Any] | None, dict[str, Any]]:
-    """Invoke the highest-priority configured LLM and return `(parsed_json, metadata)`.
+    """Invoke the highest-priority configured LLM within a strict overall wall-clock budget.
 
     Falls through `openai (gpt-6.2-sol)` -> `gemini` -> `(None, fallback_meta)`.
     """
@@ -487,7 +545,21 @@ def call_structured_json(
     if _offline_mode_enabled():
         return None, {"provider": "fallback", "model": "offline", "latency_ms": 0}
 
-    for provider in _provider_order():
+    total_budget = max(4.5, float(timeout))
+    deadline = t0 + total_budget
+    providers = _provider_order()
+    has_both = bool(_openai_api_key()) and bool(_gemini_api_key())
+
+    for idx, provider in enumerate(providers):
+        remaining = deadline - time.monotonic()
+        if remaining < 2.5:
+            break
+        # Reserve a quick fallback slice for secondary provider when both are configured
+        if has_both and idx == 0 and remaining > 8.0:
+            provider_deadline = min(deadline, time.monotonic() + max(6.0, total_budget * 0.72))
+        else:
+            provider_deadline = deadline
+
         if provider == "openai":
             parsed, model = _call_openai_json(
                 schema_name=schema_name,
@@ -495,8 +567,9 @@ def call_structured_json(
                 user_prompt=user_prompt,
                 schema=schema,
                 reasoning_effort=reasoning_effort,
-                timeout=timeout,
+                timeout=max(3.0, provider_deadline - time.monotonic()),
                 max_output_tokens=max_output_tokens,
+                deadline=provider_deadline,
             )
             if parsed is not None and model:
                 return parsed, {
@@ -509,7 +582,8 @@ def call_structured_json(
                 developer_prompt=developer_prompt,
                 user_prompt=user_prompt,
                 schema=schema,
-                timeout=min(timeout, 18.0),
+                timeout=min(14.0, max(3.0, provider_deadline - time.monotonic())),
+                deadline=provider_deadline,
             )
             if parsed is not None and model:
                 return parsed, {
