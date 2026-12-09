@@ -217,13 +217,15 @@ def select_stay_for_trip(
     if nights <= 0:
         return None
     if custom_stay and custom_stay.get("name"):
+        raw_price = custom_stay.get("price_per_night_vnd")
+        price_val = max(0, int(raw_price)) if raw_price is not None else 550_000
         return {
             "place_id": None,
             "name": str(custom_stay["name"]).strip(),
             "address": str(custom_stay.get("address") or destination["name"]).strip(),
             "lat": float(custom_stay.get("lat") or destination["center_lat"]),
             "lng": float(custom_stay.get("lng") or destination["center_lng"]),
-            "price_per_night_vnd": int(custom_stay.get("price_per_night_vnd") or 550_000),
+            "price_per_night_vnd": price_val,
             "image_url": "",
             "is_custom": True,
         }
@@ -888,13 +890,16 @@ def estimate_trip_budget(
     group_key = (travel_group or "SOLO").upper()
     group_food_mult = {"SOLO": 1.0, "COUPLE": 1.15, "FRIENDS": 1.1, "FAMILY": 1.25}.get(group_key, 1.0)
     interest_set = {str(x).lower() for x in (interests or [])}
-    interest_act_bonus = 35_000 if ({"adventure", "culture", "photo"} & interest_set) else 0
+    interest_act_bonus = (
+        35_000 if ({"adventure", "culture", "photo", "checkin", "cloud_hunting"} & interest_set) else 0
+    )
 
     base_food_vnd = days_count * pace_food * city_factor * group_food_mult
     base_act_vnd = days_count * (pace_act + interest_act_bonus) * city_factor
 
     # Factor in actual pricing of user-selected must-visit places when provided
     pinned_food_sum = 0
+    pinned_food_count = 0
     pinned_act_sum = 0
     pinned_count = 0
     if must_include_place_ids:
@@ -911,11 +916,13 @@ def estimate_trip_budget(
             p_cost = avg_price(place)
             if place.get("category") in ("FOOD", "CAFE"):
                 pinned_food_sum += p_cost
+                pinned_food_count += 1
             elif place.get("category") in ("SIGHTSEEING", "EXPERIENCE", "ACTIVITY"):
                 pinned_act_sum += p_cost
 
     # Blend pinned costs cleanly so choosing pricey restaurants/tickets visibly adjusts the preview
-    food_vnd = _round_50k(max(base_food_vnd, pinned_food_sum + max(0, days_count * 2 - pinned_count) * 95_000))
+    # Only subtract food/cafe pins from remaining daily meal allowance (never sightseeing pins).
+    food_vnd = _round_50k(max(base_food_vnd, pinned_food_sum + max(0, days_count * 2 - pinned_food_count) * 95_000))
     activities_vnd = _round_50k(max(base_act_vnd, pinned_act_sum + days_count * 80_000))
 
     subtotal = stay_vnd + transport_vnd + food_vnd + activities_vnd
@@ -999,6 +1006,7 @@ def generate_realistic_trip(
     center_lng = float(destination.get("center_lng") or destination["lng"])
     interest_set = set(interests or ["nature", "food", "coffee"])
 
+    estimated_stay: dict[str, Any] | None = None
     if ai_suggested_budget or budget_vnd is None:
         # AI acts strictly as a cost estimator — never overwrite user's chosen stay or must-visit places.
         est = estimate_trip_budget(
@@ -1016,6 +1024,7 @@ def generate_realistic_trip(
             origin=origin,
         )
         budget_vnd = est["recommended_budget_vnd"]
+        estimated_stay = est.get("recommended_stay")
 
     profile = tstore.get_traveler_profile(user_id)
     budget_tier = profile.get("budget_tier", "MODERATE")
@@ -1028,16 +1037,21 @@ def generate_realistic_trip(
     )
     transport_est = _estimate_transport_cost(transport_mode, days_count, origin, center_lat, center_lng)
     reserved_non_stay = transport_est + days_count * 260_000
-    stay = select_stay_for_trip(
-        user_id=user_id,
-        destination=destination,
-        stay_place_id=stay_place_id,
-        custom_stay=custom_stay,
-        budget_vnd=budget_vnd,
-        nights=nights,
-        budget_tier=budget_tier,
-        reserved_non_stay_vnd=reserved_non_stay,
-    )
+    has_user_stay = bool(stay_place_id or (custom_stay and custom_stay.get("name")))
+    if not has_user_stay and estimated_stay is not None:
+        # Keep exact 1-to-1 parity with the stay shown in the AI cost preview card
+        stay = copy.deepcopy(estimated_stay)
+    else:
+        stay = select_stay_for_trip(
+            user_id=user_id,
+            destination=destination,
+            stay_place_id=stay_place_id,
+            custom_stay=custom_stay,
+            budget_vnd=budget_vnd,
+            nights=nights,
+            budget_tier=budget_tier,
+            reserved_non_stay_vnd=reserved_non_stay,
+        )
     stay_coords = (float(stay["lat"]), float(stay["lng"])) if stay else (center_lat, center_lng)
 
     # Gather destination candidate POIs (curated first, live Overpass fallback for non-curated cities)

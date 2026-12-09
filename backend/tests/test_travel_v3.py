@@ -455,6 +455,97 @@ class TravelV3CommercialTests(unittest.TestCase):
         }
         self.assertIn(pinned_id, all_place_ids)
 
+        # 7. Auto-selected stay parity: preview recommended_stay MUST match generated stay 1-to-1
+        auto_est_res = self.client.post(
+            "/api/v3/trips/estimate-budget",
+            headers=self.headers,
+            json={
+                "destination_id": "dalat",
+                "start_date": "2026-12-10",
+                "end_date": "2026-12-12",
+                "transport_mode": "FLIGHT",
+                "travel_group": "FAMILY",
+                "pace": "BALANCED",
+                "interests": ["nature", "cafe", "food"],
+            },
+        )
+        self.assertEqual(auto_est_res.status_code, 200)
+        auto_est = auto_est_res.json()["estimate"]
+        auto_gen_res = self.client.post(
+            "/api/v3/trips/generate",
+            headers=self.headers,
+            json={
+                "destination_id": "dalat",
+                "start_date": "2026-12-10",
+                "end_date": "2026-12-12",
+                "transport_mode": "FLIGHT",
+                "travel_group": "FAMILY",
+                "pace": "BALANCED",
+                "interests": ["nature", "cafe", "food"],
+                "ai_suggested_budget": True,
+            },
+        )
+        self.assertEqual(auto_gen_res.status_code, 201)
+        auto_trip = auto_gen_res.json()["trip"]
+        self.assertEqual(auto_trip["stay"]["name"], auto_est["recommended_stay"]["name"])
+        self.assertEqual(
+            auto_trip["stay"]["price_per_night_vnd"],
+            auto_est["recommended_stay"]["price_per_night_vnd"],
+        )
+
+        # 8. Zero-cost custom stay (e.g. staying with family) stays 0 VND (never overwritten to 550k)
+        free_stay_est = self.client.post(
+            "/api/v3/trips/estimate-budget",
+            headers=self.headers,
+            json={
+                "destination_id": "dalat",
+                "start_date": "2026-12-18",
+                "end_date": "2026-12-20",
+                "transport_mode": "BUS",
+                "travel_group": "SOLO",
+                "pace": "BALANCED",
+                "custom_stay": {"name": "Nhà người thân", "price_per_night_vnd": 0},
+            },
+        )
+        self.assertEqual(free_stay_est.status_code, 200)
+        self.assertEqual(free_stay_est.json()["estimate"]["breakdown"]["stay_vnd"], 0)
+        self.assertEqual(free_stay_est.json()["estimate"]["recommended_stay"]["price_per_night_vnd"], 0)
+
+        # 9. Sightseeing pins must NOT reduce food_vnd meal count when paired with a pricey restaurant
+        foods = self.client.get(
+            "/api/v3/explore/places?destination_id=dalat&category=FOOD&sort=price_desc&limit=3",
+            headers=self.headers,
+        ).json()["places"]
+        if foods and len(sights) >= 3:
+            food_only_est = self.client.post(
+                "/api/v3/trips/estimate-budget",
+                headers=self.headers,
+                json={
+                    "destination_id": "dalat",
+                    "start_date": "2026-12-18",
+                    "end_date": "2026-12-19",
+                    "transport_mode": "LOCAL_ONLY",
+                    "pace": "RELAXED",
+                    "must_include_place_ids": [foods[0]["place_id"]],
+                },
+            ).json()["estimate"]
+            food_plus_sights_est = self.client.post(
+                "/api/v3/trips/estimate-budget",
+                headers=self.headers,
+                json={
+                    "destination_id": "dalat",
+                    "start_date": "2026-12-18",
+                    "end_date": "2026-12-19",
+                    "transport_mode": "LOCAL_ONLY",
+                    "pace": "RELAXED",
+                    "must_include_place_ids": [foods[0]["place_id"], sights[0]["place_id"], sights[1]["place_id"], sights[2]["place_id"]],
+                },
+            ).json()["estimate"]
+            self.assertEqual(
+                food_plus_sights_est["breakdown"]["food_vnd"],
+                food_only_est["breakdown"]["food_vnd"],
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

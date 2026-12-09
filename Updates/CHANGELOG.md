@@ -4,7 +4,31 @@ Reverse-chronological log of product features, UI/UX improvements, backend APIs,
 
 ---
 
-## [Unreleased · 2026-12-08] — Dedicated Search Engine, White & Light Blue Theme, Dynamic Explore Backdrop, 1-Click Launcher & Create Trip Overhaul (`vndt4-personal-dev`)
+## [2026-12-09] — PR #49 Review Fixes: Stay & Cost Consistency, 2KB-Safe Search History, True Totals, Race Guard & Launcher Hardening (`fix/pr49-review-fixes`)
+
+> Detailed breakdown: [2026-12-09-pr49-review-fixes.md](./2026-12-09-pr49-review-fixes.md)
+
+### Fixed
+- **Backend AI Estimator & Generator Consistency** (`backend/planner_engine.py`, `backend/tests/test_travel_v3.py`):
+  - Enforced 1-to-1 stay parity between AI cost preview (`estimate_trip_budget`) and trip generation (`generate_realistic_trip`) when auto-selecting accommodation (`ai_suggested_budget=True`), preventing the generated trip from silently swapping to a different hotel than previewed.
+  - Separated `pinned_food_count` from `pinned_count` in `estimate_trip_budget` so pinning sightseeing places never subtracts from the remaining daily meal budget, and aligned `interest_act_bonus` keywords with mobile `INTEREST_OPTIONS` (`checkin`, `cloud_hunting`).
+  - Preserved explicit `0 VND` custom stays (e.g., staying with family/friends) across `select_stay_for_trip`, `TripWizardModal.tsx`, and `PreferredLocationPickerModal.tsx` instead of coercing `0` to `550.000đ` / `650.000đ`.
+- **Search History SecureStore 2KB Safety & Destination Scoping** (`mobile/src/services/search-history-core.ts`, `mobile/src/services/search-history.ts`, `mobile/src/app/search.tsx`, `mobile/tests/search-history.test.mjs`):
+  - Added `serializeHistoryWithinLimit` (`MAX_SECURE_STORE_BYTES = 1800`) stripping unused `imageUrl` and truncating long strings so Android/iOS `SecureStore` writes never overflow the 2048-byte limit and fail silently.
+  - Scoped displayed `Tìm kiếm gần đây` chips to `activeDestination.destination_id` via `filterHistoryByDestination`.
+- **Search Result True Count & Price Range Sync** (`mobile/src/app/search.tsx`):
+  - Stored and displayed API `res.total` (`matchedTotal`) on result headers and `"Xem tất cả <N> kết quả trên Bản đồ"` instead of the `limit: 24` slice length, and switched cards to `formatPriceRangeV3`.
+- **Home Feed Race Condition & Trip Wizard Debounce** (`mobile/src/app/(tabs)/index.tsx`, `mobile/src/components/travel/TripWizardModal.tsx`):
+  - Guarded `loadDestinationFeed` with a monotonic request ID ref so rapid destination switching never overwrites newer data with stale responses, and added a 220ms debounce on `estimateTripBudgetV3`.
+- **1-Click Windows Launcher Hardening** (`start-app.bat`):
+  - Filtered virtual network adapters (`vEthernet`, `WSL`, `Docker`, `Tailscale`, `ZeroTier`, `VirtualBox`, `VMware`, `TAP`, `Loopback`) and picked a single IPv4 address explicitly so multi-IP/virtual NICs never corrupt `EXPO_PUBLIC_API_URL`.
+  - Probed `http://127.0.0.1:8002/health` (`status == 'ok'`) before assuming port `8002` belongs to the FastAPI backend.
+- **Restored Rules & Missing Catalog Expansion History** (`.agent/rules/project-rules.md`, `Updates/CHANGELOG.md`):
+  - Restored Section 5 (`Mandatory Cross-Layer & UI Sync`) dropped during merge `26c6444` and restored the `2026-12-08` 483-place curated Đà Lạt catalog expansion entries below.
+
+---
+
+## [2026-12-09 · PR #49] — Dedicated Search Engine, White & Light Blue Theme, Dynamic Explore Backdrop, 1-Click Launcher & Create Trip Overhaul (`037e227`)
 
 > Detailed breakdown: [2026-12-08-create-trip-overhaul.md](./2026-12-08-create-trip-overhaul.md)
 
@@ -61,6 +85,26 @@ Reverse-chronological log of product features, UI/UX improvements, backend APIs,
   - **Default to AI + Conditional Manual Override:** Defaults automatically to the calculated AI-suggested budget if the user does not override it (including manual blank trip fallback in `POST /api/v3/trips`); manual VND entry (`>= 200.000 đ`) is required only when the user explicitly opts to override the AI estimate.
 - **Step 2 — Accommodation → Preferred Location Selector** (`mobile/src/components/travel/TripWizardModal.tsx`):
   - Replaced the basic 3-chip stay selector with a combined stay/area & must-visit place card connected to `PreferredLocationPickerModal`, plus a clear AI-managed state card when Budget AI Suggestion mode is active.
+
+---
+
+## [2026-12-08 · Batch 2] — Curated Đà Lạt Catalog Expansion (228 → 483 Places) & UI/API Limit Sync (`1a4600b`)
+
+### Added
+- **255 Cleaned Verified Đà Lạt Places + Real Google Maps Photos** (`backend/data/dalat_rich_catalog.json`, `backend/static/places/`):
+  - Expanded total verified catalog from **`228 → 483`** records (**`463` curated in-city Đà Lạt places**, `STAY: 87`, `COFFEE: 116`, `FOOD: 177`, `SIGHTSEEING: 64`, `UTILITY: 34`, `EN_ROUTE_REST: 5`) with 255/255 compressed local 560px progressive JPEG photos.
+
+### Changed
+- **Cross-Layer UI & API Limit Sync**: Raised fetch limits across `explore.tsx` (`1000`), `PreferredLocationPickerModal.tsx` (`150/450`), `PlanBuilderModal.tsx` (`150/1000`), `backend/travel_api.py`, and `backend/places_api.py` (default `500`, max `1000`).
+
+---
+
+## [2026-12-08 · Batch 1] — Curated Catalog Expansion (228 Places), Dynamic Import Toolkit & Deploy Reliability (`d4c9cd7`, `55c96f4`, `508bd91`, `7e4784e`)
+
+### Added & Changed
+- Added dynamic catalog import toolkit (`backend/catalog_import_utils.py`, `backend/scripts/import_places.py`, `backend/tests/test_catalog_import.py`, SQLite `catalog_places_overrides`) and expanded Đà Lạt catalog from `108 → 228` places with compressed local photos.
+- Updated `GET /api/v3/explore/places` to return true pre-slice `total` and added `places_count` to `GET /api/v3/destinations/search`.
+- Fixed stale `/plan` route in `mobile/src/components/glass/travel-ui.tsx` and hardened PythonAnywhere deployment timeouts and stale archive pruning (`backend/scripts/deploy_pythonanywhere.py`).
 
 ---
 

@@ -161,7 +161,7 @@ export function TripWizardModal({
   const estimateKey = `${destination.destination_id}|${startDate}|${endDate}|${transport}|${group}|${pace}|${interestKey}|${stayKey}|${mustIdsKey}`;
   const aiEstimateLoading = visible && step === 2 && loadedEstimateKey !== estimateKey;
 
-  // Always calculate live AI cost preview on Step 2 from ALL independent prior selections (without modifying them)
+  // Always calculate live AI cost preview on Step 2 from ALL independent prior selections (debounced, without modifying them)
   useEffect(() => {
     if (!visible || step !== 2) return;
     let cancelled = false;
@@ -175,44 +175,49 @@ export function TripWizardModal({
             address: staySelection.address || destination.name,
             lat: staySelection.lat,
             lng: staySelection.lng,
-            price_per_night_vnd: Math.max(150_000, staySelection.price_per_night_vnd || 650_000),
+            price_per_night_vnd: Number.isFinite(staySelection.price_per_night_vnd)
+              ? Math.max(0, staySelection.price_per_night_vnd)
+              : 650_000,
           }
         : null;
 
-    estimateTripBudgetV3({
-      destination_id: destination.destination_id,
-      destination_name: destination.name,
-      destination_lat: destination.center_lat || destination.lat,
-      destination_lng: destination.center_lng || destination.lng,
-      start_date: startDate,
-      end_date: endDate,
-      transport_mode: transport,
-      travel_group: group,
-      pace,
-      interests: interestKey ? interestKey.split(',') : ['nature', 'food', 'cafe'],
-      stay_place_id: stayPlaceId,
-      custom_stay: customStayPayload,
-      must_include_place_ids: mustIdsKey ? mustIdsKey.split(',') : [],
-    })
-      .then(est => {
-        if (cancelled) return;
-        setAiEstimate(est);
-        setAiEstimateErr('');
-        setLoadedEstimateKey(reqKey);
+    const timer = setTimeout(() => {
+      estimateTripBudgetV3({
+        destination_id: destination.destination_id,
+        destination_name: destination.name,
+        destination_lat: destination.center_lat || destination.lat,
+        destination_lng: destination.center_lng || destination.lng,
+        start_date: startDate,
+        end_date: endDate,
+        transport_mode: transport,
+        travel_group: group,
+        pace,
+        interests: interestKey ? interestKey.split(',') : ['nature', 'food', 'cafe'],
+        stay_place_id: stayPlaceId,
+        custom_stay: customStayPayload,
+        must_include_place_ids: mustIdsKey ? mustIdsKey.split(',') : [],
       })
-      .catch(e => {
-        if (cancelled) return;
-        setAiEstimate(null);
-        setAiEstimateErr(
-          e instanceof Error
-            ? e.message
-            : 'Chưa thể ước tính chi phí lúc này. Hệ thống sẽ tự tính khi bạn tạo chuyến đi.'
-        );
-        setLoadedEstimateKey(reqKey);
-      });
+        .then(est => {
+          if (cancelled) return;
+          setAiEstimate(est);
+          setAiEstimateErr('');
+          setLoadedEstimateKey(reqKey);
+        })
+        .catch(e => {
+          if (cancelled) return;
+          setAiEstimate(null);
+          setAiEstimateErr(
+            e instanceof Error
+              ? e.message
+              : 'Chưa thể ước tính chi phí lúc này. Hệ thống sẽ tự tính khi bạn tạo chuyến đi.'
+          );
+          setLoadedEstimateKey(reqKey);
+        });
+    }, 220);
 
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
   }, [
     visible,
@@ -310,7 +315,9 @@ export function TripWizardModal({
               address: staySelection.address || destination.name,
               lat: staySelection.lat,
               lng: staySelection.lng,
-              price_per_night_vnd: Math.max(150_000, staySelection.price_per_night_vnd || 650_000),
+              price_per_night_vnd: Number.isFinite(staySelection.price_per_night_vnd)
+                ? Math.max(0, staySelection.price_per_night_vnd)
+                : 650_000,
             }
           : null;
       const mustIds = mustVisitPlaces.map(p => p.place_id);
@@ -377,7 +384,7 @@ export function TripWizardModal({
       ? 'Nhấn để tìm kiếm khách sạn, homestay hoặc khu vực mong muốn'
       : staySelection.mode === 'CATALOG'
         ? `${formatCompactVnd(staySelection.place.price_min_vnd)}/đêm · ★ ${staySelection.place.rating.toFixed(1)} · ${staySelection.place.address || destination.name}`
-        : `${formatCompactVnd(staySelection.price_per_night_vnd)}/đêm · ${staySelection.address || destination.name}`;
+        : `${formatCompactVnd(staySelection.price_per_night_vnd, '0 VND')}/đêm · ${staySelection.address || destination.name}`;
 
   const activeBudgetDisplay =
     budgetMode === 'MANUAL' && parsedManualBudget >= MIN_BUDGET_VND

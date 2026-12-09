@@ -18,6 +18,7 @@ import { resolveAssetUrl } from '@/features/plan/api';
 import { useTravel } from '@/features/travel/context';
 import {
   clearSearchHistory,
+  filterHistoryByDestination,
   loadSearchHistory,
   recordSearchHistory,
   removeSearchHistoryItem,
@@ -25,7 +26,7 @@ import {
 } from '@/services/search-history';
 import {
   explorePlacesV3,
-  formatCompactVnd,
+  formatPriceRangeV3,
   type PlaceV3,
 } from '@/services/travel-api';
 import { useAppTheme } from '@/theme/ThemeProvider';
@@ -72,6 +73,7 @@ export default function SearchEngineScreen() {
 
   // Live contextual search results for the currently selected destination
   const [matchedPlaces, setMatchedPlaces] = useState<PlaceV3[]>([]);
+  const [matchedTotal, setMatchedTotal] = useState(0);
   const [loadedSearchKey, setLoadedSearchKey] = useState('');
 
   const trimmedQuery = query.trim();
@@ -150,11 +152,13 @@ export default function SearchEngineScreen() {
         .then(res => {
           if (cancelled) return;
           setMatchedPlaces(res.places);
+          setMatchedTotal(typeof res.total === 'number' ? res.total : res.places.length);
           setLoadedSearchKey(reqKey);
         })
         .catch(() => {
           if (cancelled) return;
           setMatchedPlaces([]);
+          setMatchedTotal(0);
           setLoadedSearchKey(reqKey);
         });
     }, 240);
@@ -181,6 +185,11 @@ export default function SearchEngineScreen() {
     return highlights.length > 0 ? highlights.slice(0, 6) : GENERIC_STARTER_KEYWORDS;
   }, [activeDestination.highlights]);
 
+  const visibleHistory = useMemo(
+    () => filterHistoryByDestination(history, activeDestination.destination_id),
+    [history, activeDestination.destination_id]
+  );
+
   const suggestedPlaceRows = useMemo(() => pairItems(suggestedPlaces.slice(0, 16)), [suggestedPlaces]);
   const matchedPlaceRows = useMemo(() => pairItems(matchedPlaces), [matchedPlaces]);
 
@@ -201,10 +210,9 @@ export default function SearchEngineScreen() {
     const updated = await recordSearchHistory({
       query: place.name,
       kind: 'PLACE',
-      subtitle: place.address || activeDestination.name,
+      subtitle: activeDestination.name,
       destinationId: place.destination_id,
       placeId: place.place_id,
-      imageUrl: place.image_url,
     });
     setHistory(updated);
     router.push(`/place/${encodeURIComponent(place.place_id)}`);
@@ -218,7 +226,6 @@ export default function SearchEngineScreen() {
         subtitle: item.subtitle,
         destinationId: item.destinationId,
         placeId: item.placeId,
-        imageUrl: item.imageUrl,
       });
       setHistory(updated);
       router.push(`/place/${encodeURIComponent(item.placeId)}`);
@@ -256,10 +263,11 @@ export default function SearchEngineScreen() {
   function renderPlaceGridCard(place: PlaceV3) {
     const imgUri = resolveAssetUrl(place.image_url);
     const cat = catMetaMap[place.category] ?? catMetaMap.SIGHTSEEING;
-    const priceLabel =
-      place.price_min_vnd > 0
-        ? `${formatCompactVnd(place.price_min_vnd)}${place.category === 'STAY' ? '/đêm' : ''}`
-        : 'Miễn phí';
+    const priceLabel = formatPriceRangeV3(
+      place.price_min_vnd,
+      place.price_max_vnd,
+      place.category === 'STAY' ? '/đêm' : ''
+    );
 
     return (
       <Pressable
@@ -444,7 +452,7 @@ export default function SearchEngineScreen() {
                   <Text style={[styles.sectionTitle, { color: theme.ink }]}>Tìm kiếm gần đây</Text>
                 </View>
 
-                {history.length > 0 && (
+                {visibleHistory.length > 0 && (
                   <Pressable
                     onPress={() => void handleClearAllHistory()}
                     hitSlop={8}
@@ -456,9 +464,9 @@ export default function SearchEngineScreen() {
                 )}
               </View>
 
-              {history.length > 0 ? (
+              {visibleHistory.length > 0 ? (
                 <View style={styles.historyWrap}>
-                  {history.map(item => (
+                  {visibleHistory.map(item => (
                     <View
                       key={item.id}
                       style={[
@@ -576,7 +584,7 @@ export default function SearchEngineScreen() {
                   <View style={styles.gridSection}>
                     <View style={styles.sectionHeaderRow}>
                       <Text style={[styles.resultHeading, { color: theme.muted }]}>
-                        KẾT QUẢ TẠI {activeDestination.name.toUpperCase()} ({matchedPlaces.length})
+                        KẾT QUẢ TẠI {activeDestination.name.toUpperCase()} ({matchedTotal})
                       </Text>
                       <Pressable onPress={() => void handleOpenMapWithQuery()} hitSlop={8}>
                         <Text style={[styles.clearAllText, { color: theme.primary }]}>Xem trên bản đồ</Text>
@@ -597,7 +605,7 @@ export default function SearchEngineScreen() {
                     >
                       <AppIcon name="map" size={18} color="#FFFFFF" weight="duotone" />
                       <Text style={styles.mapCtaText}>
-                        Xem tất cả {matchedPlaces.length} kết quả trên Bản đồ
+                        Xem tất cả {matchedTotal} kết quả trên Bản đồ
                       </Text>
                     </Pressable>
                   </View>
