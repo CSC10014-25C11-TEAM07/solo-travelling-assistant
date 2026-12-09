@@ -46,3 +46,17 @@ npx.cmd tsc --noEmit
 npm.cmd run lint
 npx.cmd expo start
 ```
+
+## Knowledge Graph & Git Sync Workflow (Mandatory)
+
+The repository tracks portable Graphify knowledge graph outputs in `graphify-out/` (`graph.json`, `manifest.json`, `GRAPH_REPORT.md`, `.graphify_labels.json`; machine-local files such as `graph.html`, `cache/`, `cost.json`, `.graphify_python`, and `.graphify_root` remain gitignored).
+
+1. **Start of every task / session**:
+   - Read `graphify-out/GRAPH_REPORT.md` for architecture orientation, and query `graphify-out/graph.json` (`graphify query`, `graphify def`, `graphify callers`, `graphify outline`) before doing broad raw file searches.
+   - Check `git status` and sync with the remote branch when needed so you work against the latest shared graph.
+2. **After every code change**:
+   - Run relevant verification checks (backend `unittest`, mobile `tsc --noEmit` / `npm run lint` as applicable).
+   - Refresh the knowledge graph with `graphify update .` (AST-only, zero LLM cost; on Windows if `graphify` is not on `PATH`, run `& "$HOME\.local\bin\graphify.exe" update .`; add `--force` only when deleted code legitimately shrinks the graph).
+3. **Commit & push**:
+   - Stage the code changes together with the updated tracked files under `graphify-out/` (`graph.json`, `manifest.json`, `GRAPH_REPORT.md`, `.graphify_labels.json`) — never commit ignored/local files.
+   - Commit with a clear message and `git push` the changes to the remote branch once verification passes.
