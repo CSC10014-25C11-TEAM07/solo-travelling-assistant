@@ -87,7 +87,7 @@ def _call_gemini_json(
     system_instruction: str,
     prompt: str,
     schema: dict[str, Any],
-    timeout: float = 18.0,
+    timeout: float = 16.0,
 ) -> dict[str, Any] | None:
     """Invoke the active AI provider (`gpt-6.2-sol` primary -> Gemini fallback)."""
     parsed, _ = llm_client.call_structured_json(
@@ -251,18 +251,60 @@ CONCIERGE_SCHEMA: dict[str, Any] = {
 }
 
 
-def _chat_replan_preview(
-    user_id: str, trip: dict[str, Any], text: str,
-) -> tuple[str, dict[str, Any] | None]:
+def _default_replan_day_number(
+    trip: dict[str, Any],
+    text: str,
+    recent_messages: list[dict[str, Any]] | None = None,
+) -> int | None:
     day_match = re.search(r"\bngay\s+(\d+)\b", text)
-    if not day_match:
-        return "Bạn muốn điều chỉnh ngày nào? Ví dụ «Đổi điểm thứ 3 ngày 2».", None
-    day_number = int(day_match.group(1))
+    if day_match:
+        return int(day_match.group(1))
+    # Check if the previous assistant message referenced a specific day
+    for msg in reversed(recent_messages or []):
+        m = re.search(r"\bngay\s+(\d+)\b", _norm(msg.get("content") or ""))
+        if m:
+            dnum = int(m.group(1))
+            if any(d["day_number"] == dnum for d in trip.get("days") or []):
+                return dnum
+    # Default to the first day that still has editable PLANNED stops
+    for d in trip.get("days") or []:
+        if any(
+            it.get("status") == "PLANNED"
+            and not it.get("time_locked")
+            and it["item_type"] not in ("STAY", "TRANSPORT", "NOTE")
+            for it in d.get("items") or []
+        ):
+            return int(d["day_number"])
+    days = trip.get("days") or []
+    return int(days[0]["day_number"]) if days else None
+
+
+def _chat_replan_preview(
+    user_id: str,
+    trip: dict[str, Any],
+    text: str,
+    *,
+    raw_message: str = "",
+    recent_messages: list[dict[str, Any]] | None = None,
+) -> tuple[str, dict[str, Any] | None, list[str]]:
+    swap = re.search(r"\bdoi (?:dia )?diem\b", text) is not None
+    day_match = re.search(r"\bngay\s+(\d+)\b", text)
+
+    # For explicit positional/named swaps ("Đổi điểm thứ 3"), ask which day if ambiguous on multi-day trips
+    if swap and not day_match and len(trip.get("days") or []) > 1:
+        return (
+            "Bạn muốn điều chỉnh ngày nào? Ví dụ «Đổi điểm thứ 3 ngày 2».",
+            None,
+            [f"Đổi điểm ngày {d['day_number']}" for d in (trip.get("days") or [])[:3]],
+        )
+
+    day_number = _default_replan_day_number(trip, text, recent_messages)
+    if day_number is None:
+        return "Chuyến đi hiện chưa có ngày lịch trình để điều chỉnh.", None, []
     day = next((entry for entry in trip["days"] if entry["day_number"] == day_number), None)
     if day is None:
-        return "Chuyến đi không có ngày đó. Hãy chọn một ngày trong lịch hiện tại.", None
+        return "Chuyến đi không có ngày đó. Hãy chọn một ngày trong lịch hiện tại.", None, []
 
-    swap = re.search(r"\bdoi (?:dia )?diem\b", text) is not None
     ordinal = re.search(r"\b(?:diem|thu)\s+(?:thu\s+)?(\d+)\b", text)
     delay = re.search(r"\b(\d+)\s*phut\b", text)
     target = None
@@ -275,14 +317,32 @@ def _chat_replan_preview(
             matches = [it for it in stops if _norm(it["title"]) in old_name]
             target = matches[0] if len(matches) == 1 else None
         if target is None:
-            return f"Bạn muốn đổi điểm nào trong Ngày {day_number}? Hãy nêu tên hoặc số thứ tự điểm.", None
+            return (
+                f"Bạn muốn đổi điểm nào trong Ngày {day_number}? Hãy nêu tên hoặc số thứ tự điểm.",
+                None,
+                [f"Đổi điểm thứ {i + 1} ngày {day_number}" for i in range(min(3, len(stops)))],
+            )
         if target["status"] == "VISITED" or target.get("time_locked"):
-            return "Điểm này đã đến hoặc đang giữ giờ cố định. Hãy chọn điểm khác hoặc mở khóa trong lịch.", None
+            return "Điểm này đã đến hoặc đang giữ giờ cố định. Hãy chọn điểm khác hoặc mở khóa trong lịch.", None, []
 
-    scenario = (
-        "SWAP_PLACE" if swap else "WEATHER_RAIN" if "mua" in text
-        else "LIGHTEN_DAY" if "rut gon" in text else "RUNNING_LATE"
+    recent_context = ""
+    if recent_messages:
+        last_assistant = next((m for m in reversed(recent_messages) if m.get("role") == "assistant"), None)
+        if last_assistant and any(k in text for k in ("ap dung", "phuong an", "chon", "nhu tren", "cap nhat")):
+            recent_context = (last_assistant.get("content") or "")[:240]
+
+    rain_cue = any(k in text for k in ("mua", "trong nha", "tru mua", "co mai che")) or (
+        recent_context and any(k in _norm(recent_context) for k in ("mua", "trong nha", "tru mua"))
     )
+    scenario = (
+        "SWAP_PLACE" if swap
+        else "WEATHER_RAIN" if rain_cue
+        else "LIGHTEN_DAY" if any(k in text for k in ("rut gon", "nhe lich", "bo bot"))
+        else "RUNNING_LATE" if any(k in text for k in ("di tre", "tre gio", "doi gio", "muon"))
+        else "FREEFORM_AI"
+    )
+    combined_note = " | ".join(filter(None, ((raw_message or text).strip(), recent_context)))[:380]
+
     try:
         replacement = re.search(r"\b(?:sang|thanh)\s+(.+)$", text) if target else None
         if replacement:
@@ -299,14 +359,14 @@ def _chat_replan_preview(
             if len(matches) != 1:
                 if len(matches) > 1:
                     suggestions = ", ".join(p["name"] for p in matches[:3])
-                    return f"Có nhiều địa điểm khớp gần giống ({suggestions}). Bạn chọn tên cụ thể hơn nhé.", None
-                return "Bạn cho mình tên địa điểm gần giống trong mục Khám phá hoặc để mình tự gợi ý điểm thay thế nhé.", None
+                    return f"Có nhiều địa điểm khớp gần giống ({suggestions}). Bạn chọn tên cụ thể hơn nhé.", None, []
+                return "Bạn cho mình tên địa điểm gần giống trong mục Khám phá hoặc để mình tự gợi ý điểm thay thế nhé.", None, []
             before = day["items"]
             index = before.index(target)
             items = copy.deepcopy(before)
             if any(it.get("place_id") == matches[0]["place_id"] and it["status"] != "SKIPPED"
                    for d in trip["days"] for it in d["items"]):
-                return "Điểm thay thế đã có trong lịch. Hãy chọn một điểm khác.", None
+                return "Điểm thay thế đã có trong lịch. Hãy chọn một điểm khác.", None, []
             items[index] = planner._place_to_item(matches[0], start_m=planner.to_min(target["start_time"]))
             items[index]["item_id"] = target["item_id"]
             items = planner.reflow_day_items(
@@ -315,46 +375,99 @@ def _chat_replan_preview(
                 transport_mode=trip["transport_mode"],
                 from_index=index,
             )
-            result = {"scenario": scenario, "options": [{
-                "option_id": str(uuid4()), "title": f"Đổi sang {matches[0]['name']}", "proposed_items": items,
-            }]}
+            result = {
+                "scenario": scenario,
+                "headline": f"Đổi sang {matches[0]['name']} cho Ngày {day_number}",
+                "advice": f"Đã sắp xếp lại tuyến và khung giờ di chuyển cho Ngày {day_number}.",
+                "options": [{
+                    "option_id": str(uuid4()),
+                    "badge": "ĐỔI ĐIỂM",
+                    "title": f"Đổi sang {matches[0]['name']}",
+                    "summary": f"Thay «{target['title']}» bằng «{matches[0]['name']}» và tự động tính lại thời gian di chuyển.",
+                    "tradeoff": "",
+                    "proposed_items": items,
+                }],
+            }
         else:
             result = planner.propose_smart_replan(
                 user_id=user_id, trip=trip, day_number=day_number, scenario=scenario,
                 target_item_id=target["item_id"] if target else None,
                 delay_minutes=min(180, max(15, int(delay.group(1)))) if delay else 45,
-                user_note="" if swap else text,
+                user_note="" if swap else combined_note,
             )
     except ValueError as error:
-        return str(error), None
+        return str(error), None, []
     options = result["options"]
     if not options:
-        return "Mình chưa tìm được phương án phù hợp với giờ mở cửa và các điểm đã khóa.", None
+        return "Mình chưa tìm được phương án phù hợp với giờ mở cửa và các điểm đã khóa.", None, []
 
     before = [it for it in day["items"] if it["status"] != "SKIPPED"]
-    after = [it for it in options[0]["proposed_items"] if it["status"] != "SKIPPED"]
     before_rows = {it["item_id"]: (it["title"], it["start_time"], it["end_time"]) for it in before}
-    after_rows = {it["item_id"]: (it["title"], it["start_time"], it["end_time"]) for it in after}
-    changes = [
-        (before_rows.get(iid), after_rows.get(iid))
-        for iid in dict.fromkeys([*before_rows, *after_rows])
-        if before_rows.get(iid) != after_rows.get(iid)
-    ]
-    if not changes:
-        return "Phương án tính được giữ nguyên lịch ngày này. Bạn có thể nêu thay đổi cụ thể hơn.", None
 
     def describe(entry):
         return f"{entry[1]}–{entry[2]} · {entry[0]}" if entry else "—"
+
+    def compute_changes(opt_items: list[dict[str, Any]]) -> list[dict[str, str]]:
+        after = [it for it in opt_items if it["status"] != "SKIPPED"]
+        after_rows = {it["item_id"]: (it["title"], it["start_time"], it["end_time"]) for it in after}
+        diffs = [
+            (before_rows.get(iid), after_rows.get(iid))
+            for iid in dict.fromkeys([*before_rows, *after_rows])
+            if before_rows.get(iid) != after_rows.get(iid)
+        ]
+        return [{"before": describe(old), "after": describe(new)} for old, new in diffs]
+
+    preview_options: list[dict[str, Any]] = []
+    for opt in options[:3]:
+        opt_changes = compute_changes(opt["proposed_items"])
+        if opt_changes:
+            preview_options.append({
+                "option_id": opt["option_id"],
+                "badge": opt.get("badge") or "",
+                "title": opt["title"],
+                "summary": opt.get("summary") or "",
+                "tradeoff": opt.get("tradeoff") or "",
+                "changes": opt_changes,
+            })
+
+    if not preview_options:
+        return "Phương án tính được giữ nguyên lịch ngày này. Bạn có thể nêu thay đổi cụ thể hơn.", None, []
 
     proposal_id = tstore.save_replan_proposal(
         trip_id=trip["trip_id"], user_id=user_id, day_number=day_number,
         scenario=scenario, base_version=trip["version"], payload=result,
     )
-    return f"Xem trước thay đổi cho Ngày {day_number}. Chạm «Áp dụng» để lưu vào lịch.", {
-        "type": "REPLAN_PREVIEW", "title": options[0]["title"], "trip_id": trip["trip_id"],
-        "proposal_id": proposal_id, "option_id": options[0]["option_id"], "day_number": day_number,
-        "changes": [{"before": describe(old), "after": describe(new)} for old, new in changes],
-    }
+    primary = preview_options[0]
+    headline = str(result.get("headline") or f"Phương án điều chỉnh Ngày {day_number}").strip()
+    advice = str(result.get("advice") or "").strip()
+    reply_parts = [f"**{headline}**"]
+    if advice:
+        reply_parts.append(advice)
+    if primary.get("summary"):
+        reply_parts.append(f"• {primary['summary']}")
+    reply_parts.append("Chọn phương án bên dưới và chạm **«Áp dụng»** để cập nhật trực tiếp vào lịch trình.")
+
+    other_days = [d["day_number"] for d in (trip.get("days") or []) if d["day_number"] != day_number]
+    q_replies: list[str] = []
+    if rain_cue:
+        q_replies.extend([f"Trời mưa, đổi lịch ngày {d}" for d in other_days[:2]])
+    else:
+        q_replies.extend([f"Điều chỉnh lịch ngày {d}" for d in other_days[:1]])
+    q_replies.append("Tóm tắt lịch trình hiện tại")
+
+    return "\n".join(reply_parts), {
+        "type": "REPLAN_PREVIEW",
+        "title": primary["title"],
+        "summary": primary.get("summary") or "",
+        "tradeoff": primary.get("tradeoff") or "",
+        "ai_engine": result.get("ai_engine"),
+        "trip_id": trip["trip_id"],
+        "proposal_id": proposal_id,
+        "option_id": primary["option_id"],
+        "day_number": day_number,
+        "changes": primary["changes"],
+        "options": preview_options,
+    }, q_replies[:3]
 
 
 def chat_with_concierge(
@@ -379,11 +492,11 @@ def chat_with_concierge(
     quick_replies: list[str] = []
     reply_text = ""
     intent = "GENERAL_TRAVEL"
+    recent_msgs = tstore.list_assistant_messages(user_id, session_id, limit=5) if active_trip else []
     follow_up = None
     if active_trip and re.fullmatch(r"ngay\s+\d+[.!]?", n):
-        recent = tstore.list_assistant_messages(user_id, session_id, limit=3)
-        if len(recent) >= 3 and recent[-2]["role"] == "assistant" and "Bạn muốn điều chỉnh ngày nào?" in recent[-2]["content"]:
-            follow_up = _norm(recent[-3]["content"]) + " " + n
+        if len(recent_msgs) >= 3 and recent_msgs[-2]["role"] == "assistant" and "Bạn muốn điều chỉnh ngày nào?" in recent_msgs[-2]["content"]:
+            follow_up = _norm(recent_msgs[-3]["content"]) + " " + n
 
     # 1. Security guardrail
     if _is_prompt_injection(message):
@@ -442,15 +555,33 @@ def chat_with_concierge(
             })
         quick_replies = ["Tìm nhà thuốc gần đây", "Xem lịch trình hiện tại"]
 
-    # 3. Direct chat smart replanning preview
+    # 3. Direct chat smart replanning preview (LLM-powered ADAPT for rain, late, swap, apply-suggestion)
     elif active_trip and (
-        follow_up or any(k in n for k in ("doi dia diem", "doi diem", "doi lich", "dieu chinh lich", "di tre", "rut gon"))
-        or ("mua" in n and re.search(r"\bngay\s+\d+\b", n) and any(k in n for k in ("doi", "dieu chinh", "troi mua")))
+        follow_up
+        or any(
+            k in n
+            for k in (
+                "doi dia diem", "doi diem", "doi lich", "dieu chinh lich", "di tre",
+                "rut gon", "nhe lich", "doi sang diem trong nha", "doi sang trong nha",
+                "ap dung phuong an", "ap dung vao lich", "cap nhat lich",
+            )
+        )
+        or (
+            any(k in n for k in ("troi mua", "dang mua", "tru mua", "mua lon"))
+            and any(k in n for k in ("doi", "dieu chinh", "trong nha", "phuong an", "lich", "ngay"))
+        )
     ):
         intent = "SMART_REPLAN"
-        reply_text, card = _chat_replan_preview(user_id, active_trip, follow_up or n)
+        reply_text, card, replan_replies = _chat_replan_preview(
+            user_id,
+            active_trip,
+            follow_up or n,
+            raw_message=message,
+            recent_messages=recent_msgs[:-1],
+        )
         if card:
             rich_cards.append(card)
+        quick_replies = replan_replies
 
     # 3. Natural-language expense logging into active trip
     elif _parse_expense(message) is not None:
@@ -635,7 +766,8 @@ def chat_with_concierge(
                 "NGUYÊN TẮC:\n"
                 "1. Trả lời bằng tiếng Việt tự nhiên, thân thiện, ngắn gọn và thực tế cho BẤT KỲ điểm đến nào người dùng hỏi (KHÔNG bao giờ từ chối điểm đến ngoài Đà Lạt).\n"
                 "2. Nếu danh sách `available_places` có địa điểm phù hợp, ưu tiên gợi ý chúng và đưa đúng `place_id` vào `suggested_place_ids` (tối đa 4).\n"
-                "3. Không bịa giá phòng thời gian thực hay mã đặt vé. Nếu người dùng muốn tạo lịch trình hoàn chỉnh, bật `suggest_trip_wizard: true`."
+                "3. Không bịa giá phòng thời gian thực hay mã đặt vé. Nếu người dùng muốn tạo lịch trình hoàn chỉnh, bật `suggest_trip_wizard: true`.\n"
+                "4. Các gợi ý trong `quick_replies` phải là câu hỏi hoặc yêu cầu cụ thể, thực thi được ngay (VD: «Trời mưa, đổi lịch ngày 1 sang trong nhà», «Quán ăn ngon gần đây»); KHÔNG tạo nút mơ hồ kiểu «Áp dụng ngay» nếu chưa có thẻ xem trước."
             ),
             prompt=json.dumps(
                 {

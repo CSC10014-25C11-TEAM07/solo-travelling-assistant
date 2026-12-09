@@ -524,8 +524,8 @@ ADAPT_DEVELOPER_PROMPT = """Bạn là chuyên gia điều chỉnh lịch trình 
 Nhiệm vụ: từ lịch trình hiện tại của một ngày, tình huống phát sinh (trời mưa, trễ giờ, đổi điểm, rút gọn ngày, hoặc yêu cầu tự do bằng tiếng Việt) và danh sách địa điểm thay thế đang mở cửa gần đó (`candidates`), hãy đề xuất **2 đến 3 phương án cụ thể** để người dùng xem trước trước khi áp dụng.
 
 NGUYÊN TẮC BẮT BUỘC:
-1. TUYỆT ĐỐI KHÔNG động vào bất kỳ điểm nào có `"status": "VISITED"` hoặc `"item_type"` là `"STAY"` / `"TRANSPORT"`.
-2. Mọi `replacement_place_id` (khi `op` là `"REPLACE"` hoặc `"INSERT_AFTER"`) BẮT BUỘC phải tồn tại chính xác trong `candidates`. Không tự bịa địa điểm.
+1. TUYỆT ĐỐI KHÔNG động vào bất kỳ điểm nào có `"editable": false`, `"time_locked": true`, `"status": "VISITED"` hoặc `"item_type"` là `"STAY"` / `"TRANSPORT"`.
+2. Mọi `replacement_place_id` (khi `op` là `"REPLACE"` hoặc `"INSERT_AFTER"`) BẮT BUỘC phải tồn tại chính xác trong `candidates` và đang mở cửa trong khung giờ `start_time..end_time` của điểm đích. Không tự bịa địa điểm.
 3. Không dùng `replacement_place_id` trùng với điểm đã có trong ngày.
 4. Nếu tình huống là `WEATHER_RAIN` hoặc yêu cầu nói về trời mưa/lạnh: ưu tiên thay điểm ngoài trời (`OUTDOOR` / `MIXED`) bằng điểm `INDOOR` gần nhất trong `candidates`.
 5. Nếu tình huống là `FREEFORM_AI`: phân tích kỹ `user_note` (VD: đổi sang quán cafe ấm cúng, ăn lẩu sớm hơn, bỏ bớt điểm xa, dời giờ muộn hơn...) và đưa ra 2-3 phương án có đánh đổi rõ ràng (VD: phương án 1 giữ đủ trải nghiệm gần nhất; phương án 2 nhẹ lịch/tiết kiệm thời gian hơn).
@@ -607,7 +607,14 @@ def propose_replan_with_ai(
             "duration_min": int(it.get("duration_minutes") or 60),
             "status": it.get("status", "PLANNED"),
             "env": it.get("environment") or "MIXED",
-            "editable": it.get("status") == "PLANNED" and it["item_type"] not in ("STAY", "TRANSPORT"),
+            "time_locked": bool(it.get("time_locked")),
+            "open": str((it.get("opening_hours") or {}).get("open") or "07:00"),
+            "close": str((it.get("opening_hours") or {}).get("close") or "21:30"),
+            "editable": (
+                it.get("status") == "PLANNED"
+                and not it.get("time_locked")
+                and it["item_type"] not in ("STAY", "TRANSPORT")
+            ),
         }
         for it in day_items
     ]
@@ -649,7 +656,7 @@ def propose_replan_with_ai(
         user_prompt=user_prompt,
         schema=ADAPT_JSON_SCHEMA,
         reasoning_effort="low",
-        timeout=20.0,
+        timeout=18.0,
         max_output_tokens=2048,
     )
 
@@ -700,6 +707,7 @@ BUDGET_CALIBRATION_SCHEMA: dict[str, Any] = {
 def estimate_budget_with_ai(
     *,
     context: dict[str, Any],
+    cache_only: bool = False,
 ) -> tuple[dict[str, Any] | None, dict[str, Any]]:
     """Optionally calibrate the grounded budget breakdown with the configured LLM (cached 10m)."""
     cache_key = json.dumps(context, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
@@ -707,6 +715,8 @@ def estimate_budget_with_ai(
     cached = _BUDGET_AI_CACHE.get(cache_key)
     if cached and (now - cached[0]) < _BUDGET_AI_TTL_SECONDS:
         return dict(cached[1]), dict(cached[2])
+    if cache_only:
+        return None, {"provider": "fallback", "model": "cache_miss", "latency_ms": 0}
 
     user_prompt = (
         "Hãy hiệu chỉnh dự toán chi phí sát thực tế Việt Nam từ dữ liệu JSON sau:\n"
@@ -718,7 +728,7 @@ def estimate_budget_with_ai(
         user_prompt=user_prompt,
         schema=BUDGET_CALIBRATION_SCHEMA,
         reasoning_effort="low",
-        timeout=4.5,
+        timeout=6.5,
         max_output_tokens=600,
     )
     if parsed and isinstance(parsed, dict):

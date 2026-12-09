@@ -1002,6 +1002,7 @@ def estimate_trip_budget(
     custom_stay: dict[str, Any] | None = None,
     must_include_place_ids: list[str] | None = None,
     origin: dict[str, Any] | None = None,
+    allow_llm_call: bool = True,
 ) -> dict[str, Any]:
     """Compute a grounded, responsive, optionally LLM-calibrated trip budget preview strictly
     honoring all user-chosen options (dates, party, transport, origin distance, stay, interests,
@@ -1165,7 +1166,10 @@ def estimate_trip_budget(
             "buffer_vnd": buffer_vnd,
         },
     }
-    ai_cal, ai_meta = ai_planner.estimate_budget_with_ai(context=llm_ctx)
+    ai_cal, ai_meta = ai_planner.estimate_budget_with_ai(
+        context=llm_ctx,
+        cache_only=not allow_llm_call,
+    )
     if ai_cal:
         def _bounded_round(ai_val: Any, base_val: int, lo: float = 0.70, hi: float = 1.65) -> int:
             try:
@@ -1740,6 +1744,7 @@ def generate_realistic_trip(
             custom_stay=custom_stay,
             must_include_place_ids=must_include_place_ids,
             origin=origin,
+            allow_llm_call=False,
         )
         budget_vnd = est["recommended_budget_vnd"]
         estimated_stay = est.get("recommended_stay")
@@ -2747,6 +2752,7 @@ def _materialize_ai_replan_options(
         highlight_place: dict[str, Any] | None = None
         applied_ops = 0
 
+        first_edited_idx = len(cand_items)
         for act in actions:
             if not isinstance(act, dict):
                 continue
@@ -2787,6 +2793,7 @@ def _materialize_ai_replan_options(
             target = cand_items[pos]
 
             if op == "SKIP":
+                first_edited_idx = min(first_edited_idx, pos)
                 cand_items.pop(pos)
                 applied_ops += 1
                 diff_items.append({"label": "Rút gọn", "detail": target["title"]})
@@ -2802,6 +2809,7 @@ def _materialize_ai_replan_options(
                     om, cm = open_close_minutes(rep)
                     if cm - max(t_start, om) < 35:
                         continue
+                first_edited_idx = min(first_edited_idx, pos)
                 new_item = _place_to_item(rep, start_m=t_start, duration_min=dur, notes=reason)
                 cand_items[pos] = new_item
                 used_in_opt.add(rep_id)
@@ -2824,6 +2832,7 @@ def _materialize_ai_replan_options(
                     dur = int(rep.get("visit_duration_minutes") or 55)
                 if not is_open_for_window(rep, ins_start, ins_start + min(dur, 40)):
                     continue
+                first_edited_idx = min(first_edited_idx, pos + 1)
                 new_item = _place_to_item(rep, start_m=ins_start, duration_min=dur, notes=reason)
                 cand_items.insert(pos + 1, new_item)
                 used_in_opt.add(rep_id)
@@ -2840,10 +2849,25 @@ def _materialize_ai_replan_options(
         if applied_ops == 0:
             continue
 
+        reflow_from = first_edited_idx if first_edited_idx < len(cand_items) else 0
         try:
-            cand_items = reflow_day_items(cand_items, stay=stay, transport_mode=transport_mode)
+            cand_items = reflow_day_items(
+                cand_items, stay=stay, transport_mode=transport_mode, from_index=reflow_from
+            )
         except ScheduleConflict:
-            continue
+            # Retry once with compact durations (trimming non-locked planned stops slightly) before discarding AI option
+            trimmed = copy.deepcopy(cand_items)
+            for it in trimmed[reflow_from:]:
+                if it.get("status") == "PLANNED" and not it.get("time_locked") and it["item_type"] not in ("STAY", "TRANSPORT"):
+                    cur_dur = int(it.get("duration_minutes") or 60)
+                    if cur_dur > 40:
+                        it["duration_minutes"] = max(35, cur_dur - 15)
+            try:
+                cand_items = reflow_day_items(
+                    trimmed, stay=stay, transport_mode=transport_mode, from_index=reflow_from
+                )
+            except ScheduleConflict:
+                continue
         # Double-check every original VISITED item stayed untouched
         orig_visited = [x["item_id"] for x in items if x.get("status") == "VISITED"]
         cand_visited = [x["item_id"] for x in cand_items if x.get("status") == "VISITED"]
@@ -2962,7 +2986,7 @@ def propose_smart_replan(
 
     # === AI-POWERED ADAPT (`gpt-6.2-sol` -> Gemini -> deterministic fallback) ===
     # Keep NEARBY_ESSENTIAL (especially HOSPITAL/SOS) 100% deterministic for safety & speed.
-    if eff_scenario != "NEARBY_ESSENTIAL" and not (eff_scenario == "SWAP_PLACE" and target_item_id):
+    if eff_scenario != "NEARBY_ESSENTIAL":
         ai_cands = [
             p for p in tstore.query_places(
                 user_id=user_id,
@@ -2971,13 +2995,51 @@ def propose_smart_replan(
                 lng=anchor_lng,
                 radius_km=14.0,
                 sort="distance",
-                limit=120,
+                limit=160,
             )
             if p["category"] in ("SIGHTSEEING", "FOOD", "CAFE", "EXPERIENCE")
             and p["place_id"] not in used_place_ids
         ]
         if eff_scenario == "WEATHER_RAIN":
-            ai_cands.sort(key=lambda p: (0 if p.get("environment") == "INDOOR" else 1, p.get("distance_km") or 99.0))
+            seen_ids = {p["place_id"] for p in ai_cands}
+            for p in tstore.query_places(
+                user_id=user_id,
+                destination_id=dest_id,
+                environment="INDOOR",
+                lat=anchor_lat,
+                lng=anchor_lng,
+                radius_km=14.0,
+                sort="distance",
+                limit=60,
+            ):
+                if (
+                    p["category"] in ("SIGHTSEEING", "FOOD", "CAFE", "EXPERIENCE")
+                    and p["place_id"] not in used_place_ids
+                    and p["place_id"] not in seen_ids
+                ):
+                    ai_cands.append(p)
+                    seen_ids.add(p["place_id"])
+        editable_windows = [
+            (to_min(it["start_time"]), to_min(it["end_time"]))
+            for it in planned
+            if it["item_type"] not in ("STAY", "TRANSPORT", "NOTE")
+        ]
+
+        def _is_open_for_any_slot(place: dict[str, Any]) -> bool:
+            if not editable_windows:
+                return True
+            return any(is_open_for_window(place, ws, min(we, ws + 45)) for ws, we in editable_windows)
+
+        if eff_scenario == "WEATHER_RAIN":
+            ai_cands.sort(
+                key=lambda p: (
+                    0 if (p.get("environment") == "INDOOR" and _is_open_for_any_slot(p))
+                    else (1 if p.get("environment") == "INDOOR" else (2 if _is_open_for_any_slot(p) else 3)),
+                    p.get("distance_km") or 99.0,
+                )
+            )
+        else:
+            ai_cands.sort(key=lambda p: (0 if _is_open_for_any_slot(p) else 1, p.get("distance_km") or 99.0))
 
         ai_proposal, ai_meta = ai_planner.propose_replan_with_ai(
             destination_name=trip.get("destination_name") or dest_id,

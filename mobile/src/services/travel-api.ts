@@ -362,7 +362,27 @@ export type AssistantRichCardV3 =
   | { type: 'PLACE_LIST'; title: string; places: PlaceV3[] }
   | { type: 'WEATHER_CARD'; weather: DestinationWeather }
   | { type: 'TRIP_WIZARD_CTA'; title: string; subtitle: string; destination_id?: string }
-  | { type: 'REPLAN_PREVIEW'; title: string; trip_id: string; proposal_id: string; option_id: string; day_number: number; changes: { before: string; after: string }[]; decision?: 'ACCEPT' | 'REJECT' | null }
+  | {
+      type: 'REPLAN_PREVIEW';
+      title: string;
+      summary?: string;
+      tradeoff?: string;
+      ai_engine?: string | null;
+      trip_id: string;
+      proposal_id: string;
+      option_id: string;
+      day_number: number;
+      changes: { before: string; after: string }[];
+      options?: {
+        option_id: string;
+        badge?: string;
+        title: string;
+        summary?: string;
+        tradeoff?: string;
+        changes: { before: string; after: string }[];
+      }[];
+      decision?: 'ACCEPT' | 'REJECT' | null;
+    }
   | { type: 'REPLAN_ACTION'; title: string; subtitle: string; trip_id: string; scenario: ReplanScenarioV3; user_note?: string }
   | { type: 'EXPENSE_LOGGED'; title: string; total_spent_vnd: number; budget_vnd?: number | null }
   | {
@@ -575,7 +595,12 @@ export async function estimateTripBudgetV3(input: {
   must_include_place_ids?: string[];
   origin?: TripOrigin | null;
 }): Promise<TripBudgetEstimateV3> {
-  const res = await request('/api/v3/trips/estimate-budget', { method: 'POST', body: JSON.stringify(input) });
+  const res = await request(
+    '/api/v3/trips/estimate-budget',
+    { method: 'POST', body: JSON.stringify(input) },
+    true,
+    20000
+  );
   return res.estimate;
 }
 
@@ -606,7 +631,7 @@ export async function generateTripV3(input: {
   origin_departure_time?: string;
   prefer_ev_charging?: boolean;
 }): Promise<TripDetailV3> {
-  const res = await request('/api/v3/trips/generate', { method: 'POST', body: JSON.stringify(input) }, true, 45000);
+  const res = await request('/api/v3/trips/generate', { method: 'POST', body: JSON.stringify(input) }, true, 60000);
   return res.trip;
 }
 
@@ -762,7 +787,7 @@ export async function proposeReplanV3(
     `/api/v3/trips/${encodeURIComponent(tripId)}/replan/propose`,
     { method: 'POST', body: JSON.stringify(payload) },
     true,
-    20000
+    35000
   );
 }
 
@@ -774,7 +799,9 @@ export async function applyReplanV3(
 ): Promise<{ decision: string; trip: TripDetailV3 }> {
   return request(
     `/api/v3/trips/${encodeURIComponent(tripId)}/replan/${encodeURIComponent(proposalId)}/apply`,
-    { method: 'POST', body: JSON.stringify({ decision, option_id: optionId ?? null }) }
+    { method: 'POST', body: JSON.stringify({ decision, option_id: optionId ?? null }) },
+    true,
+    25000
   );
 }
 
@@ -874,7 +901,7 @@ export async function sendAssistantChatV3(payload: {
   current_lat?: number | null;
   current_lng?: number | null;
 }): Promise<{ message: AssistantMessageV3; intent: string }> {
-  return request('/api/v3/assistant/chat', { method: 'POST', body: JSON.stringify(payload) }, true, 30000);
+  return request('/api/v3/assistant/chat', { method: 'POST', body: JSON.stringify(payload) }, true, 40000);
 }
 
 export async function clearAssistantHistoryV3(): Promise<void> {
@@ -890,7 +917,7 @@ export async function importSocialReviewV3(
     '/api/v3/assistant/import-social',
     { method: 'POST', body: JSON.stringify({ raw_text: rawText, platform, destination_id: destinationId }) },
     true,
-    25000
+    35000
   );
 }
 

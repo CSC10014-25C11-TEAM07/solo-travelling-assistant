@@ -615,6 +615,91 @@ class TestHybridAIPlannerAndAdapt(unittest.TestCase):
             self.assertEqual(rev.status_code, 200)
             self.assertIn("10.7769", rev.json()["result"]["name"])
 
+            # 5) Clicking rain quick-reply ("Trời mưa, đổi sang điểm trong nhà") invokes LLM ADAPT directly
+            #    and returns LLM-authored headline/options in REPLAN_PREVIEW + persists decision on reload
+            editable = next(
+                it for it in trip["days"][0]["items"]
+                if it["status"] == "PLANNED" and it["item_type"] not in ("STAY", "TRANSPORT", "NOTE")
+            )
+            ed_start = self.planner.to_min(editable["start_time"])
+            indoor_pool = [
+                p for p in self.tstore.query_places(
+                    user_id=self.user_id,
+                    destination_id="dalat",
+                    environment="INDOOR",
+                    lat=editable.get("lat"),
+                    lng=editable.get("lng"),
+                    radius_km=12.0,
+                    sort="distance",
+                    limit=40,
+                )
+                if p["category"] in ("CAFE", "SIGHTSEEING", "FOOD")
+                and p["place_id"] not in {it.get("place_id") for d in trip["days"] for it in d["items"]}
+                and self.planner.is_open_for_window(p, ed_start, ed_start + 45)
+            ]
+            self.assertGreaterEqual(len(indoor_pool), 1)
+            indoor_rep = indoor_pool[0]
+            mock_rain_proposal = (
+                {
+                    "headline": "Tránh mưa thông minh tại Đà Lạt — Không gian ấm cúng gần tuyến",
+                    "advice": "Mình chọn quán trong nhà gần vị trí hiện tại để bạn không bị ướt mưa.",
+                    "options": [
+                        {
+                            "badge": "AI · TRONG NHÀ",
+                            "title": f"Chuyển sang {indoor_rep['name']}",
+                            "summary": f"Thay «{editable['title']}» bằng {indoor_rep['name']} có mái che.",
+                            "tradeoff": "Giữ nguyên nhịp ngày, không phải đi vòng xa.",
+                            "actions": [
+                                {
+                                    "op": "REPLACE",
+                                    "target_item_id": editable["item_id"],
+                                    "replacement_place_id": indoor_rep["place_id"],
+                                    "delay_minutes": 0,
+                                    "duration_min": 60,
+                                    "reason_vi": "Không gian ấm cúng tránh mưa.",
+                                }
+                            ],
+                        }
+                    ],
+                },
+                {"provider": "openai", "model": "gpt-6.2-sol", "latency_ms": 220},
+            )
+            with patch.object(self.ai_planner, "propose_replan_with_ai", return_value=mock_rain_proposal) as mock_adapt:
+                rain_chat = client.post(
+                    "/api/v3/assistant/chat",
+                    headers=headers,
+                    json={
+                        "message": "Trời mưa, đổi sang điểm trong nhà",
+                        "trip_id": tid,
+                        "destination_id": "dalat",
+                    },
+                )
+            self.assertEqual(rain_chat.status_code, 200)
+            self.assertEqual(mock_adapt.call_count, 1)
+            rain_body = rain_chat.json()
+            self.assertEqual(rain_body["intent"], "SMART_REPLAN")
+            self.assertIn("Tránh mưa thông minh tại Đà Lạt", rain_body["message"]["content"])
+            preview_cards = [c for c in rain_body["message"]["rich_cards"] if c["type"] == "REPLAN_PREVIEW"]
+            self.assertEqual(len(preview_cards), 1)
+            card = preview_cards[0]
+            self.assertEqual(card["ai_engine"], "openai:gpt-6.2-sol")
+            self.assertGreaterEqual(len(card["options"]), 1)
+
+            apply_res = client.post(
+                f"/api/v3/trips/{tid}/replan/{card['proposal_id']}/apply",
+                headers=headers,
+                json={"decision": "ACCEPT", "option_id": card["option_id"]},
+            )
+            self.assertEqual(apply_res.status_code, 200)
+            hist_res = client.get("/api/v3/assistant/history", headers=headers)
+            self.assertEqual(hist_res.status_code, 200)
+            hydrated = [
+                c for m in hist_res.json()["messages"] for c in m.get("rich_cards", [])
+                if c.get("proposal_id") == card["proposal_id"]
+            ]
+            self.assertEqual(len(hydrated), 1)
+            self.assertEqual(hydrated[0].get("decision"), "ACCEPT")
+
 
 if __name__ == "__main__":
     unittest.main()
