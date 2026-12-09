@@ -1,5 +1,13 @@
 import { BlurView } from 'expo-blur';
-import { useCallback, useRef, useState, type ComponentRef, type RefObject } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ComponentRef,
+  type RefObject,
+} from 'react';
 import {
   Keyboard,
   KeyboardAvoidingView,
@@ -13,6 +21,12 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import {
+  getComposerSafeAreaEdges,
+  shouldMountBlurOutsideModal,
+  shouldSubmitComposerKey,
+  type ComposerKeyEventLike,
+} from '@/components/travel/assistant-composer-utils';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { ActionButton } from '@/components/ui/travel-primitives';
 import { useAppTheme } from '@/theme/ThemeProvider';
@@ -27,6 +41,8 @@ type AssistantPromptComposerProps = {
 
 const MAX_PROMPT_LENGTH = 2000;
 
+type TextInputKeyPressHandler = NonNullable<ComponentProps<typeof TextInput>['onKeyPress']>;
+
 export function AssistantPromptComposer({
   destinationName,
   backdropTarget,
@@ -36,7 +52,19 @@ export function AssistantPromptComposer({
   const { theme } = useAppTheme();
   const [draft, setDraft] = useState('');
   const [open, setOpen] = useState(false);
+  const [iosKeyboardVisible, setIosKeyboardVisible] = useState(false);
   const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
+
+  useEffect(() => {
+    if (Platform.OS !== 'ios' || !open) return;
+    const showSub = Keyboard.addListener('keyboardWillShow', () => setIosKeyboardVisible(true));
+    const hideSub = Keyboard.addListener('keyboardWillHide', () => setIosKeyboardVisible(false));
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, [open]);
+
   const focusInput = useCallback(() => {
     if (Platform.OS !== 'android') {
       inputRef.current?.focus();
@@ -57,6 +85,7 @@ export function AssistantPromptComposer({
   function close() {
     // On Android the dialog owns the IME. Removing it dismisses the keyboard.
     if (Platform.OS !== 'android') Keyboard.dismiss();
+    setIosKeyboardVisible(false);
     setOpen(false);
   }
 
@@ -67,6 +96,17 @@ export function AssistantPromptComposer({
     close();
   }
 
+  const handleKeyPress: TextInputKeyPressHandler = event => {
+    if (Platform.OS !== 'web') return;
+    const nativeEvent = event.nativeEvent as typeof event.nativeEvent & ComposerKeyEventLike;
+    if (!shouldSubmitComposerKey(Platform.OS, nativeEvent)) return;
+    event.preventDefault();
+    send();
+  };
+
+  const mountBlurOutsideModal = shouldMountBlurOutsideModal(Platform.OS);
+  const safeAreaEdges = getComposerSafeAreaEdges(Platform.OS, iosKeyboardVisible);
+
   const backdrop = (
     <BlurView
       pointerEvents="none"
@@ -74,9 +114,13 @@ export function AssistantPromptComposer({
       importantForAccessibility="no-hide-descendants"
       tint={theme.isDark ? 'dark' : 'light'}
       intensity={30}
-      blurReductionFactor={3}
-      blurMethod="dimezisBlurViewSdk31Plus"
-      blurTarget={backdropTarget}
+      {...(mountBlurOutsideModal
+        ? {
+            blurReductionFactor: 3,
+            blurMethod: 'dimezisBlurViewSdk31Plus' as const,
+            blurTarget: backdropTarget,
+          }
+        : null)}
       style={StyleSheet.absoluteFill}
     />
   );
@@ -104,8 +148,8 @@ export function AssistantPromptComposer({
         </Pressable>
       </View>
 
-      {/* Native blur samples the chat in its own window, beneath the transparent modal. */}
-      {open && Platform.OS !== 'web' && backdrop}
+      {/* Android's native blur must live in the same window as BlurTargetView to sample it. */}
+      {open && mountBlurOutsideModal && backdrop}
 
       <Modal
         visible={open}
@@ -116,7 +160,7 @@ export function AssistantPromptComposer({
         onShow={focusInput}
       >
         <View style={styles.fill}>
-          {Platform.OS === 'web' && backdrop}
+          {!mountBlurOutsideModal && backdrop}
           <Pressable
             accessible={false}
             focusable={false}
@@ -130,7 +174,7 @@ export function AssistantPromptComposer({
             style={styles.fill}
           >
             <SafeAreaView
-              edges={Platform.OS === 'ios' ? ['top', 'bottom', 'left', 'right'] : ['left', 'right']}
+              edges={safeAreaEdges}
               pointerEvents="box-none"
               style={styles.sheetArea}
             >
@@ -159,6 +203,7 @@ export function AssistantPromptComposer({
                   accessibilityLabel="Nội dung tin nhắn"
                   value={draft}
                   onChangeText={setDraft}
+                  onKeyPress={handleKeyPress}
                   placeholder={prompt}
                   placeholderTextColor={theme.muted}
                   selectionColor={theme.primary}
@@ -166,13 +211,21 @@ export function AssistantPromptComposer({
                   maxLength={MAX_PROMPT_LENGTH}
                   style={[styles.input, { backgroundColor: theme.bg, borderColor: theme.borderStrong, color: theme.ink }]}
                 />
-                <ActionButton
-                  label="Gửi tin nhắn"
-                  icon="send"
-                  disabled={sending || !message}
-                  onPress={send}
-                  style={styles.send}
-                />
+                <View style={styles.sheetFooter}>
+                  {Platform.OS === 'web' ? (
+                    <Text style={[styles.shortcutHint, { color: theme.muted }]}>
+                      Enter để gửi · Shift+Enter xuống dòng
+                    </Text>
+                  ) : null}
+                  <ActionButton
+                    label={sending ? 'Đang chờ phản hồi...' : 'Gửi tin nhắn'}
+                    icon="send"
+                    loading={sending}
+                    disabled={sending || !message}
+                    onPress={send}
+                    style={styles.send}
+                  />
+                </View>
               </View>
             </SafeAreaView>
           </KeyboardAvoidingView>
@@ -251,6 +304,18 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontFamily: fonts.sans,
     lineHeight: 24,
+  },
+  sheetFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
+  shortcutHint: {
+    flex: 1,
+    fontFamily: fonts.sans,
+    fontSize: 12,
   },
   send: { alignSelf: 'flex-end' },
 });

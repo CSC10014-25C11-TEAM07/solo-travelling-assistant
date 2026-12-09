@@ -59,3 +59,14 @@
 - Mobile tests: `node --experimental-strip-types --test tests/*.test.mjs` (36 tests including SecureStore byte-budget & destination filter tests).
 - Mobile static analysis: `npx.cmd tsc --noEmit` (0 errors) & ESLint on all modified files (0 errors, 0 warnings).
 - Launcher dry-run: `cmd /c start-app.bat --check` (preflight check verified).
+
+---
+
+## 4. PR #48 Integration & AI Assistant Composer Polish
+
+- **Integrated Commit:** PR #48 (`fix/assistant-keyboard` @ `a56c0b9`) merged into `main` via `merge/pr48-assistant-composer` with `Updates/CHANGELOG.md` conflict resolved.
+- **Review Fixes Applied Before Merge:**
+  - **iOS Blur Seam & Fade Sync** (`mobile/src/components/travel/AssistantPromptComposer.tsx`, `mobile/src/components/travel/assistant-composer-utils.ts`): Mounted `BlurView` outside `<Modal>` only on Android (`shouldMountBlurOutsideModal`), rendering it inside `<Modal>` on iOS and Web so the bottom tab bar blurs seamlessly and fades in sync; Android-only blur props (`blurTarget`, `blurMethod`, `blurReductionFactor`) are only passed on Android.
+  - **Sending Feedback & iOS Keyboard Bottom Gap** (`AssistantPromptComposer.tsx`, `assistant-composer-utils.ts`): Passed `loading={sending}` and `"Đang chờ phản hồi..."` on `ActionButton`, and tracked iOS `keyboardWillShow` / `keyboardWillHide` to drop the redundant bottom safe-area inset while the iOS keyboard is open (`getComposerSafeAreaEdges`).
+  - **Web/Desktop Keyboard Submit Shortcut** (`AssistantPromptComposer.tsx`, `assistant-composer-utils.ts`): Added `onKeyPress` submission for `Enter` (without `Shift`) and `Ctrl/Cmd+Enter` on Web while respecting active IME composition (`isComposing` / `keyCode === 229`), paired with a subtle Web-only footer hint.
+  - **Unit Tests:** Added `mobile/tests/assistant-composer.test.mjs` covering blur placement, safe-area edge calculation, and Web keyboard/IME submit rules.

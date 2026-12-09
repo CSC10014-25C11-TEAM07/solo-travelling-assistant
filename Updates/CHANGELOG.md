@@ -4,11 +4,22 @@ Reverse-chronological log of product features, UI/UX improvements, backend APIs,
 
 ---
 
-## [2026-12-09 · PR #48] — AI Assistant Keyboard-Safe Composer (`fix/assistant-keyboard` / `a56c0b9`)
+## [2026-12-09 · PR #48] — AI Assistant Keyboard-Safe Composer & Cross-Platform Polish (`fix/assistant-keyboard` / `a56c0b9`)
+
+> Detailed breakdown: [2026-12-09-pr49-review-fixes.md](./2026-12-09-pr49-review-fixes.md#4-pr-48-integration--ai-assistant-composer-polish)
 
 ### Added
-- **Dedicated AI Assistant Message Composer** (`mobile/src/components/travel/AssistantPromptComposer.tsx`, `mobile/src/app/(tabs)/assistant.tsx`):
+- **Dedicated AI Assistant Message Composer** (`mobile/src/components/travel/AssistantPromptComposer.tsx`, `mobile/src/components/travel/assistant-composer-utils.ts`, `mobile/src/app/(tabs)/assistant.tsx`, `mobile/tests/assistant-composer.test.mjs`):
   - Open a dedicated, focused message composer over a blurred chat when tapping the AI Assistant input. The multiline field and send button remain above the Android keyboard. Closing the composer keeps the draft; sending returns to the conversation.
+
+### Fixed
+- **iOS Full-Screen Blur & Synchronized Fade** (`AssistantPromptComposer.tsx`, `assistant-composer-utils.ts`):
+  - Kept `BlurView` outside `<Modal>` strictly on Android (required for `dimezisBlurViewSdk31Plus` + `BlurTargetView`), while mounting `BlurView` inside `<Modal>` on iOS and Web so the bottom tab bar blurs seamlessly and fades in sync with the modal.
+- **Sending Feedback & iOS Keyboard Safe-Area Inset** (`AssistantPromptComposer.tsx`):
+  - Wired `loading={sending}` and `"Đang chờ phản hồi..."` label onto the Send `ActionButton` so users clearly see why sending is paused while AI replies.
+  - Dropped the bottom safe-area inset on iOS while `keyboardWillShow` is active so the composer sits flush above the iOS keyboard without a redundant home-indicator gap.
+- **Web/Desktop Keyboard Submit Shortcut with Vietnamese IME Protection** (`AssistantPromptComposer.tsx`, `assistant-composer-utils.ts`):
+  - Restored `Enter` (without `Shift`) and `Ctrl/Cmd+Enter` submit on Web (`Shift+Enter` inserts a newline) while ignoring active IME compositions (`isComposing` / `keyCode === 229`), plus a subtle Web-only shortcut hint.
 
 ---
 
