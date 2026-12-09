@@ -700,6 +700,84 @@ class TestHybridAIPlannerAndAdapt(unittest.TestCase):
             self.assertEqual(len(hydrated), 1)
             self.assertEqual(hydrated[0].get("decision"), "ACCEPT")
 
+            # 6) LLM-First Concierge: budget question, day-2 food question, and weather+outfit question
+            #    MUST NOT be hijacked by hardcoded expense/TRIP_QA/WEATHER branches when LLM is available!
+            self.assertIsNone(self.travel_ai._parse_expense("Đi Đà Lạt 3 ngày tốn khoảng 3 triệu có đủ không?"))
+            self.assertIsNone(self.travel_ai._parse_expense("Quán ăn nào rẻ dưới 200k?"))
+            self.assertIsNotNone(self.travel_ai._parse_expense("Vừa ăn lẩu gà hết 280k"))
+
+            captured_prompts: list[dict] = []
+
+            def _fake_concierge(*, system_instruction, prompt, schema, timeout=16.0):
+                payload = json.loads(prompt)
+                captured_prompts.append(payload)
+                msg = payload["user_message"]
+                if "3 triệu" in msg:
+                    return {
+                        "action": "ANSWER",
+                        "reply": "Với 3 triệu cho 3N2Đ Đà Lạt tự túc là đủ nếu chọn homestay tầm 500k/đêm.",
+                        "quick_replies": ["Tạo lịch trình Đà Lạt 3 ngày"],
+                        "suggested_place_ids": [],
+                        "suggest_trip_wizard": True,
+                        "include_weather_card": False,
+                        "replan": {"day_number": 0, "scenario": "FREEFORM_AI", "delay_minutes": 0, "target_item_hint": "", "replacement_place_name": "", "user_note": ""},
+                        "expense": {"amount_vnd": 0, "category": "OTHER", "title": ""},
+                    }
+                if "mặc gì" in msg:
+                    return {
+                        "action": "SHOW_WEATHER",
+                        "reply": "Cuối tuần Đà Lạt se lạnh tối ~15°C, bạn nên mang áo khoác gió và giày chống trượt.",
+                        "quick_replies": ["Quán lẩu ngon buổi tối"],
+                        "suggested_place_ids": [],
+                        "suggest_trip_wizard": False,
+                        "include_weather_card": True,
+                        "replan": {"day_number": 0, "scenario": "FREEFORM_AI", "delay_minutes": 0, "target_item_hint": "", "replacement_place_name": "", "user_note": ""},
+                        "expense": {"amount_vnd": 0, "category": "OTHER", "title": ""},
+                    }
+                return {
+                    "action": "ANSWER",
+                    "reply": "Mình đã xem Ngày 2 của bạn và gợi ý thêm quán ăn nóng hổi gần điểm cuối.",
+                    "quick_replies": ["Tổng chi tiêu hiện tại"],
+                    "suggested_place_ids": [],
+                    "suggest_trip_wizard": False,
+                    "include_weather_card": False,
+                    "replan": {"day_number": 0, "scenario": "FREEFORM_AI", "delay_minutes": 0, "target_item_hint": "", "replacement_place_name": "", "user_note": ""},
+                    "expense": {"amount_vnd": 0, "category": "OTHER", "title": ""},
+                }
+
+            with patch.object(self.travel_ai, "_call_gemini_json", side_effect=_fake_concierge):
+                budget_q = client.post(
+                    "/api/v3/assistant/chat",
+                    headers=headers,
+                    json={"message": "Đi Đà Lạt 3 ngày tốn khoảng 3 triệu có đủ không?", "trip_id": tid},
+                )
+                self.assertEqual(budget_q.status_code, 200)
+                self.assertNotEqual(budget_q.json()["intent"], "EXPENSE_LOG")
+                self.assertIn("homestay tầm 500k", budget_q.json()["message"]["content"])
+
+                day2_q = client.post(
+                    "/api/v3/assistant/chat",
+                    headers=headers,
+                    json={"message": "Ngày 2 lịch trình của mình nên ăn gì ngon gần điểm cuối?", "trip_id": tid},
+                )
+                self.assertEqual(day2_q.status_code, 200)
+                self.assertIn("đã xem Ngày 2", day2_q.json()["message"]["content"])
+
+                outfit_q = client.post(
+                    "/api/v3/assistant/chat",
+                    headers=headers,
+                    json={"message": "Đà Lạt cuối tuần có lạnh không, nên mặc gì cho đẹp?", "trip_id": tid},
+                )
+                self.assertEqual(outfit_q.status_code, 200)
+                self.assertIn("áo khoác gió", outfit_q.json()["message"]["content"])
+                self.assertTrue(any(c["type"] == "WEATHER_CARD" for c in outfit_q.json()["message"]["rich_cards"]))
+
+            # Confirm the LLM received the full active trip days & live weather context!
+            self.assertEqual(len(captured_prompts), 3)
+            self.assertIsNotNone(captured_prompts[1]["active_trip"])
+            self.assertGreaterEqual(len(captured_prompts[1]["active_trip"]["days"]), 2)
+            self.assertIsNotNone(captured_prompts[2]["live_weather"])
+
 
 if __name__ == "__main__":
     unittest.main()

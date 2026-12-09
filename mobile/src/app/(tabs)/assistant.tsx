@@ -96,7 +96,7 @@ export default function AssistantConciergeScreen() {
         trip_id: activeTrip?.trip_id ?? null,
       });
       setMessages(prev => [...prev, res.message]);
-      if (res.intent === 'LOG_EXPENSE' && activeTrip) {
+      if ((res.intent === 'EXPENSE_LOG' || res.intent === 'LOG_EXPENSE') && activeTrip) {
         void refreshTrips(activeTrip.trip_id);
       }
       setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100);

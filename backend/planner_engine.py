@@ -3030,16 +3030,36 @@ def propose_smart_replan(
                 return True
             return any(is_open_for_window(place, ws, min(we, ws + 45)) for ws, we in editable_windows)
 
+        note_tokens = [
+            tok for tok in ext._norm_ascii(user_note or "").split()
+            if len(tok) >= 3 and tok not in ("ngay", "muon", "sang", "diem", "lich", "trinh", "giup", "minh", "nha", "cho", "voi", "cua")
+        ]
+
+        def _note_match_score(place: dict[str, Any]) -> int:
+            if not note_tokens:
+                return 0
+            blob = ext._norm_ascii(
+                f"{place.get('name', '')} {place.get('category', '')} {' '.join(place.get('interests') or [])} {' '.join(place.get('highlights') or [])} {place.get('tips', '')}"
+            )
+            return sum(1 for tok in note_tokens if tok in blob)
+
         if eff_scenario == "WEATHER_RAIN":
             ai_cands.sort(
                 key=lambda p: (
                     0 if (p.get("environment") == "INDOOR" and _is_open_for_any_slot(p))
                     else (1 if p.get("environment") == "INDOOR" else (2 if _is_open_for_any_slot(p) else 3)),
+                    -_note_match_score(p),
                     p.get("distance_km") or 99.0,
                 )
             )
         else:
-            ai_cands.sort(key=lambda p: (0 if _is_open_for_any_slot(p) else 1, p.get("distance_km") or 99.0))
+            ai_cands.sort(
+                key=lambda p: (
+                    0 if _is_open_for_any_slot(p) else 1,
+                    -_note_match_score(p),
+                    p.get("distance_km") or 99.0,
+                )
+            )
 
         ai_proposal, ai_meta = ai_planner.propose_replan_with_ai(
             destination_name=trip.get("destination_name") or dest_id,

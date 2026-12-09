@@ -134,14 +134,26 @@ def _is_medical_emergency(message: str) -> bool:
 
 
 def _parse_expense(message: str) -> dict[str, Any] | None:
+    """Strict deterministic parser ONLY for explicit past-tense expense logging commands.
+    Questions like 'đi 3 ngày tốn 3 triệu có đủ không?' or 'quán nào dưới 200k?' MUST NOT match here.
+    """
     n = _norm(message)
+    if "?" in message or any(
+        q in n
+        for q in (
+            "ngan sach", "du toan", "budget", "lap lich", "tao lich", "bao nhieu",
+            "co du", "du khong", "khoang", "uoc tinh", "duoi ", "re hon", "tam ",
+            "goi y", "tu van", "nen ", "co nen", "gia ve", "gia phong",
+        )
+    ):
+        return None
     cues = (
-        "vua an", "vua chi", "vua mua", "vua uong", "vua tra", "vua do xang",
-        "ghi chi tieu", "luu chi tieu", "them chi tieu", "chi ", "het ", "ton ",
+        "vua an", "vua chi", "vua mua", "vua uong", "vua tra", "vua do xang", "vua di",
+        "moi an", "moi chi", "moi mua", "moi uong", "moi tra", "moi do xang",
+        "ghi chi tieu", "luu chi tieu", "them chi tieu", "ghi khoan chi",
+        "da tra ", "da chi ", "hom nay tieu",
     )
     if not any(c in n for c in cues):
-        return None
-    if any(k in n for k in ("ngan sach", "du toan", "budget", "lap lich", "tao lich", "bao nhieu tien")):
         return None
 
     amount = 0
@@ -185,21 +197,28 @@ def _detect_mentioned_destination(message: str, default_dest_id: str | None = No
     return tstore.get_destination("dalat") or tstore.load_destinations()[0]
 
 
-def _detect_category_hint(message: str) -> str | None:
+def _detect_category_hints(message: str) -> list[str]:
+    """Return all relevant place categories mentioned in the query (supports multi-category prompts)."""
     n = _norm(message)
+    cats: list[str] = []
     if any(k in n for k in ("tram sac", "sac xe", "vinfast", "cay xang", "do xang", "petrolimex", "sua xe", "va vo", "cuu ho")):
-        return "UTILITY"
+        cats.append("UTILITY")
     if any(k in n for k in ("tram dung", "dung chan", "nghi chan")):
-        return "EN_ROUTE_REST"
+        cats.append("EN_ROUTE_REST")
     if any(k in n for k in ("khach san", "homestay", "resort", "hotel", "luu tru", "cho o", "hostel")):
-        return "STAY"
+        cats.append("STAY")
     if any(k in n for k in ("ca phe", "cafe", "coffee", "tiem tra")):
-        return "CAFE"
-    if any(k in n for k in ("an gi", "quan an", "nha hang", "an sang", "an trua", "an toi", "lau", "nuong", "hai san", "dac san", "am thuc", "banh can")):
-        return "FOOD"
+        cats.append("CAFE")
+    if any(k in n for k in ("an gi", "quan an", "nha hang", "an sang", "an trua", "an toi", "lau", "nuong", "hai san", "dac san", "am thuc", "banh can", "chay", "pho", "bun")):
+        cats.append("FOOD")
     if any(k in n for k in ("tham quan", "di choi", "check in", "san may", "bien", "thac", "ho ", "chua", "bao tang", "diem dep", "truot")):
-        return "SIGHTSEEING"
-    return None
+        cats.append("SIGHTSEEING")
+    return cats
+
+
+def _detect_category_hint(message: str) -> str | None:
+    cats = _detect_category_hints(message)
+    return cats[0] if cats else None
 
 
 def _is_corridor_query(normed: str) -> bool:
@@ -242,13 +261,258 @@ def _place_card(p: dict[str, Any]) -> dict[str, Any]:
 CONCIERGE_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
+        "action": {
+            "type": "string",
+            "enum": ["ANSWER", "PROPOSE_REPLAN", "LOG_EXPENSE", "SHOW_WEATHER", "SUGGEST_TRIP_WIZARD"],
+        },
         "reply": {"type": "string"},
         "quick_replies": {"type": "array", "items": {"type": "string"}},
         "suggested_place_ids": {"type": "array", "items": {"type": "string"}},
         "suggest_trip_wizard": {"type": "boolean"},
+        "include_weather_card": {"type": "boolean"},
+        "replan": {
+            "type": "object",
+            "properties": {
+                "day_number": {"type": "integer"},
+                "scenario": {
+                    "type": "string",
+                    "enum": ["WEATHER_RAIN", "RUNNING_LATE", "LIGHTEN_DAY", "SWAP_PLACE", "NEARBY_ESSENTIAL", "FREEFORM_AI"],
+                },
+                "delay_minutes": {"type": "integer"},
+                "target_item_hint": {"type": "string"},
+                "replacement_place_name": {"type": "string"},
+                "user_note": {"type": "string"},
+            },
+            "required": [
+                "day_number",
+                "scenario",
+                "delay_minutes",
+                "target_item_hint",
+                "replacement_place_name",
+                "user_note",
+            ],
+        },
+        "expense": {
+            "type": "object",
+            "properties": {
+                "amount_vnd": {"type": "integer"},
+                "category": {
+                    "type": "string",
+                    "enum": ["FOOD", "STAY", "TRANSPORT", "ACTIVITIES", "SHOPPING", "OTHER"],
+                },
+                "title": {"type": "string"},
+            },
+            "required": ["amount_vnd", "category", "title"],
+        },
     },
-    "required": ["reply", "quick_replies", "suggested_place_ids", "suggest_trip_wizard"],
+    "required": [
+        "action",
+        "reply",
+        "quick_replies",
+        "suggested_place_ids",
+        "suggest_trip_wizard",
+        "include_weather_card",
+        "replan",
+        "expense",
+    ],
 }
+
+
+def _compact_active_trip_context(active_trip: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not active_trip:
+        return None
+    enriched = planner.enrich_trip(active_trip, include_weather=False)
+    bsum = enriched.get("budget_summary") or {}
+    stay = enriched.get("stay")
+    return {
+        "trip_id": enriched["trip_id"],
+        "title": enriched["title"],
+        "destination_name": enriched["destination_name"],
+        "start_date": enriched["start_date"],
+        "end_date": enriched["end_date"],
+        "days_count": len(enriched.get("days") or []),
+        "transport_mode": enriched.get("transport_mode"),
+        "travel_group": enriched.get("travel_group"),
+        "stay": {"name": stay["name"], "address": stay.get("address", "")} if stay else None,
+        "budget": {
+            "budget_vnd": bsum.get("budget_vnd"),
+            "total_estimated_vnd": bsum.get("total_estimated_vnd"),
+            "actual_spent_vnd": bsum.get("actual_spent_vnd"),
+            "remaining_budget_vnd": bsum.get("remaining_budget_vnd"),
+            "status": bsum.get("status"),
+        },
+        "days": [
+            {
+                "day_number": d["day_number"],
+                "date": d["date"],
+                "title": d["title"],
+                "items": [
+                    {
+                        "order": idx + 1,
+                        "time": f"{it['start_time']}–{it['end_time']}",
+                        "title": it["title"],
+                        "type": it["item_type"],
+                        "status": it["status"],
+                        "time_locked": bool(it.get("time_locked")),
+                        "env": it.get("environment", "MIXED"),
+                    }
+                    for idx, it in enumerate(d.get("items") or [])
+                    if it.get("status") != "SKIPPED"
+                ],
+            }
+            for d in enriched.get("days") or []
+        ],
+    }
+
+
+def _is_explicit_replan_command(normed: str, has_question_mark: bool) -> bool:
+    """Fast-path ONLY for unmistakable direct schedule-editing commands (saves a duplicate LLM call)."""
+    if has_question_mark and not any(k in normed for k in ("doi diem", "doi dia diem", "doi lich", "troi mua, doi")):
+        return False
+    return bool(
+        re.search(r"\bdoi (?:dia )?diem\b", normed)
+        or any(
+            k in normed
+            for k in (
+                "troi mua, doi sang diem trong nha",
+                "troi mua, doi lich",
+                "doi sang diem trong nha",
+                "doi lich ngay ",
+                "dieu chinh lich ngay ",
+                "rut gon lich ngay ",
+                "ap dung phuong an",
+                "ap dung vao lich",
+            )
+        )
+    )
+
+
+def _execute_replan_from_llm(
+    *,
+    user_id: str,
+    trip: dict[str, Any],
+    replan_spec: dict[str, Any],
+    raw_message: str,
+    recent_messages: list[dict[str, Any]],
+) -> tuple[str, dict[str, Any] | None, list[str]]:
+    days = trip.get("days") or []
+    req_day = int(replan_spec.get("day_number") or 0)
+    if not any(d["day_number"] == req_day for d in days):
+        req_day = _default_replan_day_number(trip, _norm(raw_message), recent_messages) or 1
+    day = next((d for d in days if d["day_number"] == req_day), None)
+    if day is None:
+        return "Chuyến đi hiện chưa có ngày lịch trình để điều chỉnh.", None, []
+
+    scenario = str(replan_spec.get("scenario") or "FREEFORM_AI").upper()
+    if scenario not in ("WEATHER_RAIN", "RUNNING_LATE", "LIGHTEN_DAY", "SWAP_PLACE", "NEARBY_ESSENTIAL", "FREEFORM_AI"):
+        scenario = "FREEFORM_AI"
+    delay_min = int(replan_spec.get("delay_minutes") or 0)
+    target_hint = str(replan_spec.get("target_item_hint") or "").strip()
+    rep_name = str(replan_spec.get("replacement_place_name") or "").strip()
+    note = str(replan_spec.get("user_note") or raw_message).strip()[:360]
+
+    # If the user asked to swap a specific target to a specific named place, try exact/near catalog match first
+    target_item = None
+    if target_hint:
+        hint_norm = _norm(target_hint)
+        stops = [
+            it for it in day["items"]
+            if it["item_type"] not in ("TRANSPORT", "STAY", "NOTE")
+            and it["status"] == "PLANNED"
+            and not it.get("time_locked")
+        ]
+        m_ord = re.search(r"\b(\d+)\b", hint_norm)
+        for st in stops:
+            if hint_norm and (hint_norm in _norm(st["title"]) or _norm(st["title"]) in hint_norm):
+                target_item = st
+                break
+        if target_item is None and m_ord:
+            idx_num = int(m_ord.group(1))
+            if 1 <= idx_num <= len(stops):
+                target_item = stops[idx_num - 1]
+
+    if target_item and rep_name:
+        return _chat_replan_preview(
+            user_id,
+            trip,
+            _norm(f"doi diem {target_item['title']} sang {rep_name} ngay {req_day}"),
+            raw_message=raw_message,
+            recent_messages=recent_messages,
+        )
+
+    try:
+        result = planner.propose_smart_replan(
+            user_id=user_id,
+            trip=trip,
+            day_number=req_day,
+            scenario=scenario,
+            target_item_id=target_item["item_id"] if target_item else None,
+            delay_minutes=min(180, max(15, delay_min)) if delay_min > 0 else 45,
+            user_note=note,
+        )
+    except ValueError as error:
+        return str(error), None, []
+
+    options = result.get("options") or []
+    if not options:
+        return "Mình chưa tìm được phương án phù hợp với giờ mở cửa và các điểm đã khóa.", None, []
+
+    before = [it for it in day["items"] if it["status"] != "SKIPPED"]
+    before_rows = {it["item_id"]: (it["title"], it["start_time"], it["end_time"]) for it in before}
+
+    def describe(entry):
+        return f"{entry[1]}–{entry[2]} · {entry[0]}" if entry else "—"
+
+    preview_options: list[dict[str, Any]] = []
+    for opt in options[:3]:
+        after = [it for it in opt["proposed_items"] if it["status"] != "SKIPPED"]
+        after_rows = {it["item_id"]: (it["title"], it["start_time"], it["end_time"]) for it in after}
+        diffs = [
+            (before_rows.get(iid), after_rows.get(iid))
+            for iid in dict.fromkeys([*before_rows, *after_rows])
+            if before_rows.get(iid) != after_rows.get(iid)
+        ]
+        if diffs:
+            preview_options.append({
+                "option_id": opt["option_id"],
+                "badge": opt.get("badge") or "",
+                "title": opt["title"],
+                "summary": opt.get("summary") or "",
+                "tradeoff": opt.get("tradeoff") or "",
+                "changes": [{"before": describe(old), "after": describe(new)} for old, new in diffs],
+            })
+    if not preview_options:
+        return "Phương án tính được giữ nguyên lịch ngày này. Bạn có thể nêu rõ hơn điểm muốn đổi nhé.", None, []
+
+    proposal_id = tstore.save_replan_proposal(
+        trip_id=trip["trip_id"], user_id=user_id, day_number=req_day,
+        scenario=scenario, base_version=trip["version"], payload=result,
+    )
+    primary = preview_options[0]
+    headline = str(result.get("headline") or f"Phương án điều chỉnh Ngày {req_day}").strip()
+    advice = str(result.get("advice") or "").strip()
+    parts = [f"**{headline}**"]
+    if advice:
+        parts.append(advice)
+    if primary.get("summary"):
+        parts.append(f"• {primary['summary']}")
+    parts.append("Chọn phương án bên dưới và chạm **«Áp dụng phương án này»** để lưu vào lịch trình.")
+
+    other_days = [d["day_number"] for d in days if d["day_number"] != req_day]
+    q_replies = [f"Điều chỉnh lịch ngày {d}" for d in other_days[:2]] + ["Tóm tắt lịch trình hiện tại"]
+    return "\n".join(parts), {
+        "type": "REPLAN_PREVIEW",
+        "title": primary["title"],
+        "summary": primary.get("summary") or "",
+        "tradeoff": primary.get("tradeoff") or "",
+        "ai_engine": result.get("ai_engine"),
+        "trip_id": trip["trip_id"],
+        "proposal_id": proposal_id,
+        "option_id": primary["option_id"],
+        "day_number": req_day,
+        "changes": primary["changes"],
+        "options": preview_options,
+    }, q_replies[:3]
 
 
 def _default_replan_day_number(
@@ -555,22 +819,8 @@ def chat_with_concierge(
             })
         quick_replies = ["Tìm nhà thuốc gần đây", "Xem lịch trình hiện tại"]
 
-    # 3. Direct chat smart replanning preview (LLM-powered ADAPT for rain, late, swap, apply-suggestion)
-    elif active_trip and (
-        follow_up
-        or any(
-            k in n
-            for k in (
-                "doi dia diem", "doi diem", "doi lich", "dieu chinh lich", "di tre",
-                "rut gon", "nhe lich", "doi sang diem trong nha", "doi sang trong nha",
-                "ap dung phuong an", "ap dung vao lich", "cap nhat lich",
-            )
-        )
-        or (
-            any(k in n for k in ("troi mua", "dang mua", "tru mua", "mua lon"))
-            and any(k in n for k in ("doi", "dieu chinh", "trong nha", "phuong an", "lich", "ngay"))
-        )
-    ):
+    # 3. Unmistakable direct replan commands (single LLM ADAPT call, avoids wasted router call)
+    elif active_trip and (follow_up or _is_explicit_replan_command(n, "?" in message)):
         intent = "SMART_REPLAN"
         reply_text, card, replan_replies = _chat_replan_preview(
             user_id,
@@ -583,7 +833,7 @@ def chat_with_concierge(
             rich_cards.append(card)
         quick_replies = replan_replies
 
-    # 3. Natural-language expense logging into active trip
+    # 4. Unmistakable past-tense expense logging commands (fast DB write, zero wasted LLM tokens)
     elif _parse_expense(message) is not None:
         intent = "EXPENSE_LOG"
         parsed_exp = _parse_expense(message)
@@ -621,106 +871,52 @@ def chat_with_concierge(
             })
             quick_replies = [f"Lập lịch trình {dest['name']} 3 ngày"]
 
-    # 4. Active trip Q&A
-    elif any(k in n for k in ("lich trinh cua", "lich trinh hien", "chuyen di cua", "ngay 1", "ngay 2", "ngay 3", "tong chi tieu", "da chi bao nhieu", "hom nay di dau", "diem tiep theo")):
-        intent = "TRIP_QA"
-        if not active_trip:
-            reply_text = (
-                f"Hiện bạn chưa có chuyến đi nào đang hoạt động. Bạn có muốn mình mở trình tạo lịch trình thông minh cho **{dest['name']}** không?"
-            )
-            rich_cards.append({
-                "type": "TRIP_WIZARD_CTA",
-                "title": f"Tạo lịch trình {dest['name']}",
-                "subtitle": "AI gợi ý tuyến đường hợp lý, đúng giờ mở cửa & cân đối ngân sách",
-                "destination_id": dest["destination_id"],
-            })
-            quick_replies = [f"Gợi ý điểm tham quan ở {dest['name']}", f"Thời tiết {dest['name']}"]
-        else:
-            enriched = planner.enrich_trip(active_trip, include_weather=False)
-            bsum = enriched["budget_summary"]
-            day_m = re.search(r"ngay\s*(\d+)", n)
-            if any(k in n for k in ("chi tieu", "chi phi", "ngan sach", "da chi")):
-                lines = [
-                    f"**Ngân sách chuyến {enriched['title']}**",
-                    f"- Dự toán lịch trình: **{bsum['total_estimated_vnd']:,}đ**".replace(",", "."),
-                    f"- Đã chi thực tế: **{bsum['actual_spent_vnd']:,}đ**".replace(",", "."),
-                ]
-                if bsum.get("budget_vnd"):
-                    lines.append(f"- Mục tiêu ngân sách: **{bsum['budget_vnd']:,}đ** (còn lại **{(bsum['budget_vnd'] - bsum['actual_spent_vnd']):,}đ**)".replace(",", "."))
-                reply_text = "\n".join(lines)
-            elif day_m:
-                dnum = int(day_m.group(1))
-                d_obj = next((d for d in enriched["days"] if d["day_number"] == dnum), None)
-                if not d_obj:
-                    reply_text = f"Chuyến đi **{enriched['title']}** hiện có {len(enriched['days'])} ngày (Ngày 1 – Ngày {len(enriched['days'])})."
-                else:
-                    lines = [f"**Ngày {dnum} ({d_obj['date']}) — {d_obj['title']}**"]
-                    for it in d_obj["items"]:
-                        if it["status"] == "SKIPPED":
-                            continue
-                        mark = "✓" if it["status"] == "VISITED" else "•"
-                        lines.append(f"{mark} `{it['start_time']}–{it['end_time']}` · **{it['title']}**")
-                    reply_text = "\n".join(lines)
-            else:
-                next_it = None
-                next_day = 1
-                for d in enriched["days"]:
-                    for it in d["items"]:
-                        if it["status"] == "PLANNED":
-                            next_it = it
-                            next_day = d["day_number"]
-                            break
-                    if next_it:
-                        break
-                lines = [
-                    f"**{enriched['title']}** ({enriched['start_date']} → {enriched['end_date']})",
-                    f"- Điểm đến: **{enriched['destination_name']}** · {len(enriched['days'])} ngày",
-                ]
-                if next_it:
-                    lines.append(f"- Hoạt động tiếp theo (Ngày {next_day}): `{next_it['start_time']}–{next_it['end_time']}` · **{next_it['title']}**")
-                lines.append(f"- Đã chi: **{bsum['actual_spent_vnd']:,}đ** / Dự toán **{bsum['total_estimated_vnd']:,}đ**".replace(",", "."))
-                reply_text = "\n".join(lines)
-            quick_replies = ["Trời mưa, đổi sang điểm trong nhà", "Lịch trình ngày 2 có gì?", "Tổng chi tiêu hiện tại"]
-
-    # 5. Live weather for ANY destination
-    # Weather
-    elif any(k in n for k in ("thoi tiet", "nhiet do", "co mua", "du bao", "lanh khong", "nang khong")):
-        intent = "WEATHER"
-        weather = ext.fetch_destination_weather(float(dest["center_lat"]), float(dest["center_lng"]), dest["name"], days=4)
-        lines = [
-            f"**Thời tiết tại {dest['name']}**",
-            f"- Hiện tại: **{weather['current_temp_c']}°C** · {weather['condition']} (khả năng mưa {weather['rain_prob_pct']}%)",
-            f"- Lời khuyên: {weather['advisory']}",
-        ]
-        for d in weather.get("daily", [])[:3]:
-            lines.append(f"- `{d['date']}`: {d['temp_min_c']}–{d['temp_max_c']}°C · {d['condition']} (mưa {d['rain_prob_pct']}%)")
-        reply_text = "\n".join(lines)
-        rich_cards.append({"type": "WEATHER_CARD", "weather": weather})
-        quick_replies = [f"Quán cà phê trong nhà ở {dest['name']}", f"Lập lịch trình {dest['name']}"]
-
-    # 7. General Multi-Destination Discovery & Concierge (Gemini + Grounded Catalog / Live OSM)
+    # 5. Unified LLM-First Concierge (sees full active trip, live weather, multi-category places & history;
+    #    decides intelligently between answering, proposing schedule replan, logging expenses, showing weather,
+    #    or opening trip wizard. Deterministic synthesis runs ONLY if LLM is offline/unavailable.)
     else:
-        cat_hint = _detect_category_hint(message)
+        cat_hints = _detect_category_hints(message)
+        cat_hint = cat_hints[0] if len(cat_hints) == 1 else None
         corridor_q = _is_corridor_query(n)
         indoor_only = "INDOOR" if any(k in n for k in ("trong nha", "tru mua", "co mai che")) else None
-        candidates = tstore.query_places(
-            user_id=user_id,
-            destination_id=dest["destination_id"],
-            category=cat_hint,
-            environment=indoor_only,
-            lat=current_lat,
-            lng=current_lng,
-            sort="distance" if (corridor_q and current_lat is not None and current_lng is not None) else "recommended",
-            include_en_route=corridor_q,
-            limit=1000 if corridor_q else 24,
+        wants_weather = any(
+            k in n
+            for k in ("thoi tiet", "nhiet do", "co mua", "du bao", "lanh", "nang", "mac gi", "ao am", "troi mua", "mua khong")
         )
-        # Keep corridor queries focused on EN_ROUTE stops when available (so Bao Loc/Di Linh/Dau Giay food/cafe shine)
+        weather_data = (
+            ext.fetch_destination_weather(float(dest["center_lat"]), float(dest["center_lng"]), dest["name"], days=4)
+            if wants_weather
+            else None
+        )
+
+        # Gather grounded places across ALL detected categories (multi-category queries never drop FOOD for CAFE!)
+        candidates: list[dict[str, Any]] = []
+        seen_cids: set[str] = set()
+        query_cats: list[str | None] = list(cat_hints[:3]) if cat_hints else [None]
+        for qc in query_cats:
+            batch = tstore.query_places(
+                user_id=user_id,
+                destination_id=dest["destination_id"],
+                category=qc,
+                environment=indoor_only,
+                lat=current_lat,
+                lng=current_lng,
+                sort="distance" if (corridor_q and current_lat is not None and current_lng is not None) else "recommended",
+                include_en_route=corridor_q,
+                limit=1000 if corridor_q else (16 if len(query_cats) > 1 else 28),
+            )
+            for p in batch:
+                if p["place_id"] not in seen_cids:
+                    seen_cids.add(p["place_id"])
+                    candidates.append(p)
+
+        # Keep corridor queries focused on EN_ROUTE stops when available
         if corridor_q and candidates:
             corridor_only = [p for p in candidates if p.get("area") == "EN_ROUTE"]
             if corridor_only:
                 candidates = corridor_only
         # Filter utility subtype precisely when user asks for EV charging, petrol, or vehicle repair
-        if corridor_q and cat_hint == "UTILITY" and candidates:
+        if corridor_q and "UTILITY" in cat_hints and candidates:
             wants_ev = any(k in n for k in ("tram sac", "sac xe", "vinfast"))
             wants_fuel = any(k in n for k in ("cay xang", "do xang", "petrolimex", "xang"))
             wants_fix = any(k in n for k in ("sua xe", "va vo", "cuu ho"))
@@ -747,7 +943,7 @@ def chat_with_concierge(
                 limit=8,
             )
 
-        # Rank candidates quickly by query keyword overlap
+        # Rank candidates by keyword overlap + rating
         tokens = [t for t in re.findall(r"[a-z0-9]+", n) if len(t) >= 3]
         if tokens and candidates:
             def _kw_score(p: dict[str, Any]) -> tuple[int, float]:
@@ -756,18 +952,25 @@ def chat_with_concierge(
                 return hits, float(p.get("rating", 4.5))
             candidates.sort(key=_kw_score, reverse=True)
 
-        top_cands = candidates[:6]
+        top_cands = candidates[:10]
         history = tstore.list_assistant_messages(user_id, session_id=session_id, limit=8)
-        compact_history = [{"role": m["role"], "content": m["content"][:280]} for m in history[:-1]]
+        compact_history = [{"role": m["role"], "content": m["content"][:320]} for m in history[:-1]]
+        trip_snapshot = _compact_active_trip_context(active_trip)
 
         ai_json = _call_gemini_json(
             system_instruction=(
-                "Bạn là Trợ lý Du lịch thông minh của ứng dụng Solo Travelling, chuyên tư vấn du lịch tự túc và lập lịch trình chuẩn thực tế.\n"
-                "NGUYÊN TẮC:\n"
-                "1. Trả lời bằng tiếng Việt tự nhiên, thân thiện, ngắn gọn và thực tế cho BẤT KỲ điểm đến nào người dùng hỏi (KHÔNG bao giờ từ chối điểm đến ngoài Đà Lạt).\n"
-                "2. Nếu danh sách `available_places` có địa điểm phù hợp, ưu tiên gợi ý chúng và đưa đúng `place_id` vào `suggested_place_ids` (tối đa 4).\n"
-                "3. Không bịa giá phòng thời gian thực hay mã đặt vé. Nếu người dùng muốn tạo lịch trình hoàn chỉnh, bật `suggest_trip_wizard: true`.\n"
-                "4. Các gợi ý trong `quick_replies` phải là câu hỏi hoặc yêu cầu cụ thể, thực thi được ngay (VD: «Trời mưa, đổi lịch ngày 1 sang trong nhà», «Quán ăn ngon gần đây»); KHÔNG tạo nút mơ hồ kiểu «Áp dụng ngay» nếu chưa có thẻ xem trước."
+                "Bạn là Trợ lý Du lịch AI toàn năng của ứng dụng Solo Travelling, chuyên tư vấn du lịch tự túc, đánh giá & chỉnh sửa lịch trình, theo dõi chi tiêu và giải đáp mọi thắc mắc thực tế.\n\n"
+                "NGUYÊN TẮC BẮT BUỘC:\n"
+                "1. Đọc kỹ `user_message`, `recent_history`, `active_trip` (toàn bộ lịch từng ngày + khách sạn + ngân sách), `live_weather` (nếu có) và `available_places` để trả lời ĐÚNG TRỌNG TÂM câu hỏi người dùng bằng tiếng Việt tự nhiên, súc tích, không sáo rỗng.\n"
+                "2. KHÔNG bao giờ từ chối điểm đến ngoài Đà Lạt. Chỉ dùng dữ liệu thật từ `active_trip`, `live_weather` và `available_places`; không bịa tên điểm hoặc số liệu không có căn cứ.\n"
+                "3. Chọn `action` chính xác theo ý định thật của người dùng:\n"
+                "   - `PROPOSE_REPLAN`: CHỈ khi `active_trip != null` VÀ người dùng thực sự muốn thay đổi/điều chỉnh/bỏ bớt/đổi giờ/đổi địa điểm/tránh mưa trong lịch trình hiện tại. Điền đúng `replan` (`day_number`, `scenario`, `delay_minutes`, `target_item_hint`, `replacement_place_name`, `user_note`).\n"
+                "   - `LOG_EXPENSE`: CHỈ khi người dùng báo một khoản chi ĐÃ CHI thực tế (VD: 'sáng nay ăn phở 70k'). TUYỆT ĐỐI KHÔNG chọn `LOG_EXPENSE` cho câu hỏi dự toán/ngân sách/giá cả ('đi 3 ngày tốn 3 triệu có đủ không?').\n"
+                "   - `SHOW_WEATHER`: khi câu hỏi liên quan thời tiết/mưa nắng/trang phục và `live_weather != null` (kèm bật `include_weather_card: true` và trả lời trực tiếp câu hỏi phụ như nên mặc gì, ăn gì).\n"
+                "   - `SUGGEST_TRIP_WIZARD`: khi người dùng muốn tạo lịch trình mới (bật `suggest_trip_wizard: true`).\n"
+                "   - `ANSWER`: cho tất cả câu hỏi tư vấn, nhận xét lịch trình, hỏi đáp ngày 1/2/3, tìm địa điểm, ăn uống, ngân sách.\n"
+                "4. Khi không dùng `replan`, để `day_number: 0, scenario: 'FREEFORM_AI', delay_minutes: 0, target_item_hint: '', replacement_place_name: '', user_note: ''`. Khi không dùng `expense`, để `amount_vnd: 0, category: 'OTHER', title: ''`.\n"
+                "5. Nếu gợi ý địa điểm từ `available_places`, đưa đúng `place_id` vào `suggested_place_ids` (tối đa 4). Chỉ đề xuất `quick_replies` (2–3 câu) bám sát ngữ cảnh hiện tại và thực thi được ngay; không gợi ý 'Ngày 2' nếu chuyến đi chỉ có 1 ngày."
             ),
             prompt=json.dumps(
                 {
@@ -776,9 +979,11 @@ def chat_with_concierge(
                         "default_group": profile.get("default_group"),
                         "budget_tier": profile.get("budget_tier"),
                         "travel_styles": profile.get("travel_styles"),
+                        "dietary_notes": profile.get("dietary_notes") or "",
                     },
                     "destination": {"id": dest["destination_id"], "name": dest["name"], "tagline": dest.get("tagline", "")},
-                    "active_trip_title": active_trip["title"] if active_trip else None,
+                    "active_trip": trip_snapshot,
+                    "live_weather": weather_data,
                     "recent_history": compact_history,
                     "user_message": message,
                     "available_places": [
@@ -786,6 +991,7 @@ def chat_with_concierge(
                             "place_id": p["place_id"],
                             "name": p["name"],
                             "category": p["category"],
+                            "env": p.get("environment", "MIXED"),
                             "address": p["address"],
                             "rating": p["rating"],
                             "price_vnd": f"{p['price_min_vnd']}-{p['price_max_vnd']}",
@@ -801,18 +1007,126 @@ def chat_with_concierge(
         )
 
         suggested: list[dict[str, Any]] = []
-        suggest_wizard = any(k in n for k in ("lap lich", "tao lich", "len ke hoach", "itinerary", "lich trinh"))
+        suggest_wizard = any(k in n for k in ("lap lich", "tao lich", "len ke hoach", "itinerary"))
 
         if ai_json and ai_json.get("reply"):
-            reply_text = ai_json["reply"]
-            quick_replies = (ai_json.get("quick_replies") or [])[:4]
-            suggest_wizard = suggest_wizard or bool(ai_json.get("suggest_trip_wizard"))
+            action = str(ai_json.get("action") or "ANSWER").upper()
+            reply_text = str(ai_json["reply"]).strip()
+            quick_replies = [str(q).strip() for q in (ai_json.get("quick_replies") or []) if str(q).strip()][:4]
+            suggest_wizard = suggest_wizard or bool(ai_json.get("suggest_trip_wizard")) or action == "SUGGEST_TRIP_WIZARD"
+
+            if action == "PROPOSE_REPLAN" and active_trip:
+                intent = "SMART_REPLAN"
+                replan_reply, replan_card, replan_q = _execute_replan_from_llm(
+                    user_id=user_id,
+                    trip=active_trip,
+                    replan_spec=ai_json.get("replan") or {},
+                    raw_message=message,
+                    recent_messages=recent_msgs[:-1],
+                )
+                if replan_card:
+                    reply_text = replan_reply
+                    rich_cards.append(replan_card)
+                    if not quick_replies:
+                        quick_replies = replan_q
+                elif replan_reply and not reply_text:
+                    reply_text = replan_reply
+            elif action == "LOG_EXPENSE":
+                exp_spec = ai_json.get("expense") or {}
+                exp_amount = int(exp_spec.get("amount_vnd") or 0)
+                if 1_000 <= exp_amount <= 100_000_000:
+                    intent = "EXPENSE_LOG"
+                    exp_cat = str(exp_spec.get("category") or "OTHER").upper()
+                    if exp_cat not in ("FOOD", "STAY", "TRANSPORT", "ACTIVITIES", "SHOPPING", "OTHER"):
+                        exp_cat = "OTHER"
+                    exp_title = str(exp_spec.get("title") or "Chi tiêu").strip()[:120]
+                    if active_trip:
+                        entry = tstore.add_expense(
+                            active_trip["trip_id"],
+                            user_id,
+                            {"amount_vnd": exp_amount, "category": exp_cat, "title": exp_title, "note": message.strip()[:240]},
+                        )
+                        reloaded = tstore.load_trip(active_trip["trip_id"], user_id)
+                        enriched = planner.enrich_trip(reloaded, include_weather=False) if reloaded else None
+                        bsum = (enriched or {}).get("budget_summary") or {}
+                        spent = int(bsum.get("actual_spent_vnd") or exp_amount)
+                        cap = bsum.get("budget_vnd")
+                        rich_cards.append({
+                            "type": "EXPENSE_LOGGED",
+                            "title": f"Đã ghi {exp_amount:,}đ · {exp_title}".replace(",", "."),
+                            "total_spent_vnd": spent,
+                            "budget_vnd": cap,
+                            "entry": entry,
+                        })
+                    else:
+                        suggest_wizard = True
+            elif action == "SHOW_WEATHER" or ai_json.get("include_weather_card"):
+                intent = "WEATHER"
+                if weather_data is None:
+                    weather_data = ext.fetch_destination_weather(
+                        float(dest["center_lat"]), float(dest["center_lng"]), dest["name"], days=4
+                    )
+                rich_cards.append({"type": "WEATHER_CARD", "weather": weather_data})
+
             cand_map = {p["place_id"]: p for p in top_cands}
             valid_ids = [pid for pid in (ai_json.get("suggested_place_ids") or []) if pid in cand_map]
-            suggested = [cand_map[pid] for pid in valid_ids[:4]] or (top_cands[:3] if cat_hint else [])
+            suggested = [cand_map[pid] for pid in valid_ids[:4]]
         else:
-            # Grounded deterministic synthesis
-            if top_cands and (cat_hint or any(k in n for k in ("goi y", "tim", "o dau", "quan", "diem", "top"))):
+            # Grounded deterministic fallback ONLY when LLM is offline or unreachable
+            if wants_weather:
+                intent = "WEATHER"
+                if weather_data is None:
+                    weather_data = ext.fetch_destination_weather(
+                        float(dest["center_lat"]), float(dest["center_lng"]), dest["name"], days=4
+                    )
+                lines = [
+                    f"**Thời tiết tại {dest['name']}**",
+                    f"- Hiện tại: **{weather_data['current_temp_c']}°C** · {weather_data['condition']} (khả năng mưa {weather_data['rain_prob_pct']}%)",
+                    f"- Lời khuyên: {weather_data['advisory']}",
+                ]
+                for d in weather_data.get("daily", [])[:3]:
+                    lines.append(f"- `{d['date']}`: {d['temp_min_c']}–{d['temp_max_c']}°C · {d['condition']} (mưa {d['rain_prob_pct']}%)")
+                reply_text = "\n".join(lines)
+                rich_cards.append({"type": "WEATHER_CARD", "weather": weather_data})
+                quick_replies = [f"Quán cà phê trong nhà ở {dest['name']}", f"Lập lịch trình {dest['name']}"]
+            elif active_trip and any(
+                k in n for k in ("lich trinh cua", "lich trinh hien", "chuyen di cua", "tong chi tieu", "da chi bao nhieu", "hom nay di dau", "diem tiep theo")
+            ):
+                intent = "TRIP_QA"
+                enriched = planner.enrich_trip(active_trip, include_weather=False)
+                bsum = enriched["budget_summary"]
+                day_m = re.search(r"ngay\s*(\d+)", n)
+                if any(k in n for k in ("chi tieu", "chi phi", "ngan sach", "da chi")):
+                    lines = [
+                        f"**Ngân sách chuyến {enriched['title']}**",
+                        f"- Dự toán lịch trình: **{bsum['total_estimated_vnd']:,}đ**".replace(",", "."),
+                        f"- Đã chi thực tế: **{bsum['actual_spent_vnd']:,}đ**".replace(",", "."),
+                    ]
+                    if bsum.get("budget_vnd"):
+                        lines.append(f"- Mục tiêu ngân sách: **{bsum['budget_vnd']:,}đ** (còn lại **{(bsum['budget_vnd'] - bsum['actual_spent_vnd']):,}đ**)".replace(",", "."))
+                    reply_text = "\n".join(lines)
+                elif day_m:
+                    dnum = int(day_m.group(1))
+                    d_obj = next((d for d in enriched["days"] if d["day_number"] == dnum), None)
+                    if not d_obj:
+                        reply_text = f"Chuyến đi **{enriched['title']}** hiện có {len(enriched['days'])} ngày (Ngày 1 – Ngày {len(enriched['days'])})."
+                    else:
+                        lines = [f"**Ngày {dnum} ({d_obj['date']}) — {d_obj['title']}**"]
+                        for it in d_obj["items"]:
+                            if it["status"] == "SKIPPED":
+                                continue
+                            mark = "✓" if it["status"] == "VISITED" else "•"
+                            lines.append(f"{mark} `{it['start_time']}–{it['end_time']}` · **{it['title']}**")
+                        reply_text = "\n".join(lines)
+                else:
+                    lines = [
+                        f"**{enriched['title']}** ({enriched['start_date']} → {enriched['end_date']})",
+                        f"- Điểm đến: **{enriched['destination_name']}** · {len(enriched['days'])} ngày",
+                        f"- Đã chi: **{bsum['actual_spent_vnd']:,}đ** / Dự toán **{bsum['total_estimated_vnd']:,}đ**".replace(",", "."),
+                    ]
+                    reply_text = "\n".join(lines)
+                quick_replies = ["Trời mưa, đổi sang điểm trong nhà", "Tổng chi tiêu hiện tại"]
+            elif top_cands and (cat_hints or any(k in n for k in ("goi y", "tim", "o dau", "quan", "diem", "top"))):
                 lines = [f"Dưới đây là một số gợi ý nổi bật tại **{dest['name']}**:"]
                 for p in top_cands[:4]:
                     p_str = "Miễn phí" if p["price_max_vnd"] == 0 else f"{p['price_min_vnd'] // 1000}k–{p['price_max_vnd'] // 1000}k"
@@ -899,32 +1213,43 @@ def extract_place_from_social_v3(
     text_clean = raw_text.strip()
     lower = text_clean.lower()
 
-    # 1. Check if review matches an existing curated place
-    for existing in tstore.load_curated_places(None, include_en_route=False):
-        short = existing["name"].split("·")[0].split("—")[0].strip().lower()
-        if len(short) >= 5 and short in lower:
-            tstore.save_place_bookmark(user_id, existing["place_id"], destination_id=existing["destination_id"], place_snapshot=existing)
-            return {
-                "matched_existing": True,
-                "place": existing,
-                "recommended_time_slot": "Đã nhận diện trong danh mục và lưu vào mục Đã lưu",
-                "summary": f"Đã nhận diện **{existing['name']}** ({existing['address']}) và lưu vào danh sách Yêu thích của bạn.",
-            }
-
+    # 1. Run LLM extraction first so a review saying "quán mới gần Chợ Đà Lạt" extracts the reviewed place, not the landmark
     dest = _detect_mentioned_destination(text_clean, destination_id or "dalat")
     ai_json = _call_gemini_json(
         system_instruction=(
             "Bạn là chuyên gia bóc tách thông tin địa điểm du lịch từ bài review mạng xã hội (Threads, TikTok, Facebook, Blog). "
-            "Trích xuất tên địa điểm, thành phố/điểm đến, loại hình (STAY/CAFE/FOOD/SIGHTSEEING), địa chỉ, mức giá VND, không gian, điểm nổi bật và mẹo trải nghiệm."
+            "Trích xuất đúng TÊN ĐỊA ĐIỂM ĐƯỢC REVIEW (không lấy nhầm địa danh chỉ mốc đường kiểu 'gần Chợ Đà Lạt'), thành phố/điểm đến, loại hình (STAY/CAFE/FOOD/SIGHTSEEING), địa chỉ, mức giá VND, không gian, điểm nổi bật và mẹo trải nghiệm."
         ),
         prompt=f"Nền tảng: {platform}\nGợi ý điểm đến hiện tại: {dest['name']}\nNội dung bài viết:\n{text_clean}",
         schema=SOCIAL_EXTRACT_SCHEMA,
     )
 
-    if ai_json:
+    curated_places = tstore.load_curated_places(None, include_en_route=False)
+    if ai_json and ai_json.get("name"):
+        ext_name_norm = _norm(str(ai_json["name"]))
+        for existing in curated_places:
+            short = _norm(existing["name"].split("·")[0].split("—")[0])
+            if len(short) >= 4 and (short == ext_name_norm or (len(ext_name_norm) >= 5 and (short in ext_name_norm or ext_name_norm in short))):
+                tstore.save_place_bookmark(user_id, existing["place_id"], destination_id=existing["destination_id"], place_snapshot=existing)
+                return {
+                    "matched_existing": True,
+                    "place": existing,
+                    "recommended_time_slot": "Đã nhận diện trong danh mục và lưu vào mục Đã lưu",
+                    "summary": f"Đã nhận diện **{existing['name']}** ({existing['address']}) và lưu vào danh sách Yêu thích của bạn.",
+                }
         extracted = ai_json
         detected_dest = _detect_mentioned_destination(extracted.get("destination_name") or "", dest["destination_id"])
     else:
+        for existing in curated_places:
+            short = existing["name"].split("·")[0].split("—")[0].strip().lower()
+            if len(short) >= 5 and short in lower:
+                tstore.save_place_bookmark(user_id, existing["place_id"], destination_id=existing["destination_id"], place_snapshot=existing)
+                return {
+                    "matched_existing": True,
+                    "place": existing,
+                    "recommended_time_slot": "Đã nhận diện trong danh mục và lưu vào mục Đã lưu",
+                    "summary": f"Đã nhận diện **{existing['name']}** ({existing['address']}) và lưu vào danh sách Yêu thích của bạn.",
+                }
         first_line = next((ln.strip(" -#•*\"") for ln in text_clean.splitlines() if ln.strip()), f"Địa điểm tại {dest['name']}")
         name = first_line[:70]
         if any(k in lower for k in ("homestay", "khách sạn", "hotel", "resort", "villa", "hostel")):
