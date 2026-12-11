@@ -25,6 +25,7 @@ from typing import Any
 import unicodedata
 
 import external_services as ext
+import llm_client
 import upgrade_store as ustore
 
 logger = logging.getLogger("solo_assistant.ai")
@@ -99,8 +100,8 @@ def get_ai_runtime_status() -> dict[str, Any]:
 
 def _gemini_api_key() -> str:
     return (
-        os.environ.get("GEMINI_API_KEY", "").strip()
-        or os.environ.get("GOOGLE_API_KEY", "").strip()
+        llm_client.sanitize_api_key(os.environ.get("GEMINI_API_KEY"))
+        or llm_client.sanitize_api_key(os.environ.get("GOOGLE_API_KEY"))
     )
 
 

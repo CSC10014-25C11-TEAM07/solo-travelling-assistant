@@ -126,7 +126,7 @@ REM ------------------------------------------------------------
 set "STA_UVICORN_EXTRA="
 if exist "%BACKEND_DIR%\.env" (
   set "STA_UVICORN_EXTRA=--env-file .env"
-  echo [OK] Found backend\.env - Gemini API config will be loaded.
+  echo [OK] Found backend\.env - AI API config will be loaded ^(OpenAI / Gemini^).
 ) else (
   echo [INFO] No backend\.env found - starting with offline/fallback AI mode.
 )

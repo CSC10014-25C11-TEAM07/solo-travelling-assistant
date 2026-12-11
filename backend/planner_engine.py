@@ -26,6 +26,7 @@ from uuid import uuid4
 import ai_planner
 import external_services as ext
 import location_metadata as loc_meta
+import scheduling_state_machine as sm
 import travel_store as tstore
 import upgrade_store as legacy_store
 
@@ -431,11 +432,12 @@ def _build_slot_schedule(
     _, dur_mat = ext.fetch_osrm_duration_matrix(coords, transport_mode)
 
     # Allow dawn sunrise stops (especially `sunset_sunrise_dependent=True`) to pin strictly to 05:00-06:00
+    # Respect Rule 4 (Sleep Debt Guard): when allow_sunrise=False and day_start_m > 09:30, do not pull back to 05:00
     first_pid = str(ordered_places[0].get("place_id") or "")
     first_role = roles_map.get(first_pid, "")
     first_celestial = ai_planner.celestial_pin_window(ordered_places[0])
     effective_day_start = day_start_m
-    if (allow_sunrise or first_pid in pinned_set) and (
+    if (allow_sunrise or (first_pid in pinned_set and day_start_m <= to_min("09:30"))) and (
         first_role == "SUNRISE"
         or first_celestial == "sunrise"
         or (ai_planner.is_sunrise_spot(ordered_places[0]) and day_start_m <= to_min("09:30"))
@@ -727,14 +729,16 @@ def _pick_day_places(
     profile_ctx: dict[str, Any] | None = None,
     existing_day_pins: list[dict[str, Any]] | None = None,
     afternoon_rain_risk: bool = False,
+    block_early_morning: bool = False,
+    prefer_peaceful_nature_morning: bool = False,
 ) -> list[dict[str, Any]]:
     """Select a realistic, cohesive, context-aware & profile-feasible set of stops for one day."""
     expanded_interests = ai_planner.expand_interests(interests)
     wants_cafe = bool(expanded_interests & {"cafe", "coffee", "relax", "chill"})
     wants_nightlife = bool(expanded_interests & {"nightlife", "night_market", "street_food"})
-    allow_sunrise = True if not profile_ctx else bool(profile_ctx.get("allow_sunrise", True))
+    allow_sunrise = (False if block_early_morning else (True if not profile_ctx else bool(profile_ctx.get("allow_sunrise", True))))
     allow_late_night = True if not profile_ctx else bool(profile_ctx.get("allow_late_night", True))
-    wants_sunrise = allow_sunrise and bool(expanded_interests & {"cloud_hunting", "sunrise"})
+    wants_sunrise = (not block_early_morning) and allow_sunrise and bool(expanded_interests & {"cloud_hunting", "sunrise"})
     peak_heat_risk = temp_max_c >= 29.0
     max_full = int((profile_ctx or {}).get("max_stops_full_day") or {"RELAXED": 5, "BALANCED": 6, "PACKED": 7}[pace])
     light_profile = bool(profile_ctx and (profile_ctx.get("fitness_level") == "LIGHT" or profile_ctx.get("children", 0) > 0))
@@ -862,6 +866,20 @@ def _pick_day_places(
             rf_cands = [p for p in cands if ai_planner.is_rain_friendly(p)]
             if rf_cands:
                 cands = rf_cands
+
+        # Rule 4 (Sleep Debt Guard): strictly block all `early_morning` venues on Day N+1 after late nightlife
+        if block_early_morning:
+            non_early = [p for p in cands if not sm.place_has_early_morning_tag(p)]
+            if non_early:
+                cands = non_early
+            elif slot == "SUNRISE":
+                return None
+
+        # Rule 3 (Post-Lunch Dip 13:00-15:00): prioritize `is_post_lunch_friendly == True`
+        if slot in ("AFTERNOON_DIP", "MIDDAY_INDOOR"):
+            pl_cands = [p for p in cands if sm.place_is_post_lunch_friendly(p)]
+            if pl_cands:
+                cands = pl_cands
 
         # Slot-specific opening-hour, heat-avoidance, biological dip & circadian filtering
         if slot == "SUNRISE":
@@ -1019,18 +1037,28 @@ def _pick_day_places(
                 if last_arch and p_arch == last_arch:
                     diversity_delta -= 0.85
 
-            # Human Biological Rhythms: energy alternation & early-afternoon post-lunch dip
+            # Human Biological Rhythms & State Machine Rules (Post-Lunch Dip + Social Battery Balance)
             p_exert = ai_planner.classify_exertion_level(p)
             p_relax = ai_planner.is_relaxing_recovery_stop(p)
+            p_vibe = sm.place_vibe_tag(p)
             bio_delta = 0.0
             if slot in ("AFTERNOON_DIP", "MIDDAY_INDOOR"):
+                if sm.place_is_post_lunch_friendly(p):
+                    bio_delta += 1.25
                 if p_exert == "LOW" or p_relax:
                     bio_delta += 1.05
                 elif p_exert == "HIGH":
                     bio_delta -= 2.60
-            elif slot == "MORNING" and not rain_risk and not (profile_ctx and profile_ctx.get("avoid_high_exertion")):
-                if already_high_exertion == 0 and p_exert == "HIGH":
-                    bio_delta += 0.30
+            elif slot == "MORNING":
+                if prefer_peaceful_nature_morning:
+                    # Rule 5 (Social Battery Balance): previous crowded night -> boost peaceful/nature morning
+                    if p_vibe in ("peaceful", "nature"):
+                        bio_delta += 1.65
+                    elif p_vibe in ("crowded", "loud_club"):
+                        bio_delta -= 1.50
+                if not rain_risk and not (profile_ctx and profile_ctx.get("avoid_high_exertion")):
+                    if already_high_exertion == 0 and p_exert == "HIGH":
+                        bio_delta += 0.30
             if already_high_exertion >= 1 and p_exert == "HIGH":
                 bio_delta -= 1.85 if already_high_exertion == 1 else 3.60
             elif already_high_exertion >= 1 and p_relax and slot not in ("LUNCH", "DINNER"):
@@ -2444,6 +2472,8 @@ def evaluate_adjacent_sequence(
     roles_map: dict[str, str],
     weather_windows: dict[str, float | int],
     profile_ctx: dict[str, Any] | None = None,
+    transport_mode: str = "LOCAL_ONLY",
+    prefer_peaceful_nature_morning: bool = False,
 ) -> dict[str, float]:
     """Holistically score a day's adjacent stop sequence across all 6 coupled quality pillars:
     1. Time (opening/closing feasibility, realistic duration, standard biological meal windows & spacing)
@@ -2513,6 +2543,10 @@ def evaluate_adjacent_sequence(
     consec_sightseeing = 0
     consec_active_exert = 0
     last_savory_meal_end: int | None = None
+    hunger_anchor_m = day_start_m
+    stamina = sm.STAMINA_START
+    prev_heavy_drain = False
+    two_wheel_mode = str(transport_mode or "").upper() in ("MOTORBIKE", "BICYCLE", "WALKING")
 
     for pos, place in enumerate(sequence):
         pid = str(place.get("place_id") or f"idx-{pos}")
@@ -2525,6 +2559,11 @@ def evaluate_adjacent_sequence(
         celestial_win = ai_planner.celestial_pin_window(place)
         rain_tol = ai_planner.rain_tolerance(place)
         night_safe = ai_planner.night_safety_level(place)
+        energy_cost = sm.place_energy_cost(place)
+        heavy_drain = sm.is_heavy_energy_drain(place)
+        venue_purpose = sm.place_venue_purpose(place)
+        vibe_tag = sm.place_vibe_tag(place)
+        post_lunch_ok = sm.place_is_post_lunch_friendly(place)
         exertion = ai_planner.classify_exertion_level(place)
         archetype = ai_planner.classify_activity_archetype(place)
         is_relaxing = ai_planner.is_relaxing_recovery_stop(place)
@@ -2541,6 +2580,8 @@ def evaluate_adjacent_sequence(
 
         # ---- 1. DISTANCE, GEOSPATIAL ZONE CLUSTERING & ANTI-ZIG-ZAG ----
         t_min = max(5, min(90, int(dur_mat[prev_idx][c_idx])))
+        if two_wheel_mode and bool(place.get("elevation_warning", False)):
+            t_min = min(90, int(round(t_min * 1.18)))
         distance_cost += t_min * dist_weight
         if light_or_family and t_min > 28:
             distance_cost += (t_min - 28) * 0.85
@@ -2708,7 +2749,21 @@ def evaluate_adjacent_sequence(
             elif env == "INDOOR" or cat in ("FOOD", "CAFE"):
                 weather_cost -= 10.0 * cov
 
-        # ---- 5. HUMAN BIOLOGICAL RHYTHMS (ENERGY ALTERNATION & NATURAL DIPS) ----
+        # ---- 5. HUMAN BIOLOGICAL RHYTHMS & STATE MACHINE RULES 1, 2, 3, 5 ----
+        # Rule 1 (Stamina Bar): forbid consecutive heavy-drain (energy_cost <= -30) & enforce < 30 break condition
+        if prev_heavy_drain and heavy_drain:
+            biorhythm_cost += 120.0
+        if stamina < sm.STAMINA_BREAK_THRESHOLD and energy_cost <= 0:
+            biorhythm_cost += 140.0
+        elif stamina < 45 and energy_cost > 0:
+            biorhythm_cost -= 18.0
+
+        # Rule 2 (Hunger Guard): penalize > 4.5h (270 min) without a food stop
+        if venue_purpose == "food":
+            hunger_anchor_m = end
+        elif (start - hunger_anchor_m) > sm.HUNGER_MAX_ELAPSED_MINS:
+            biorhythm_cost += 95.0
+
         if prev_exertion is not None:
             if prev_exertion == "HIGH" and exertion == "HIGH":
                 biorhythm_cost += 82.0 if light_or_family else (64.0 if (pace == "RELAXED" or fitness == "MODERATE") else 48.0)
@@ -2732,9 +2787,14 @@ def evaluate_adjacent_sequence(
             elif start >= to_min("15:30"):
                 biorhythm_cost += 10.0
 
-        # Natural early-afternoon post-lunch energy dip (13:00–15:15):
-        # Penalize strenuous HIGH-exertion activities right after lunch; reward restorative cafe/spa/calm stops
+        # Rule 3 (Post-Lunch Dip 13:00–15:00) & early-afternoon energy restoration:
         dip_overlap = max(0, min(end, to_min("15:15")) - max(start, to_min("13:00")))
+        if to_min("13:00") <= start < to_min("15:00") and venue_purpose != "food":
+            if post_lunch_ok:
+                biorhythm_cost -= 20.0
+            elif energy_cost < 0 and not (rainy_morning_only and env == "OUTDOOR"):
+                biorhythm_cost += 42.0
+
         if exertion == "HIGH" and (
             to_min("12:45") <= start < to_min("15:00")
             or (prev_role == "LUNCH" and start < to_min("15:15"))
@@ -2752,9 +2812,19 @@ def evaluate_adjacent_sequence(
             if prev_role == "LUNCH":
                 biorhythm_cost -= 8.0
 
+        # Rule 5 (Social Battery Balance): previous night crowded -> prioritize peaceful/nature next morning
+        if prefer_peaceful_nature_morning and start < to_min("12:00") and venue_purpose != "food":
+            if vibe_tag in ("peaceful", "nature"):
+                biorhythm_cost -= 28.0
+            elif vibe_tag in ("crowded", "loud_club"):
+                biorhythm_cost += 40.0
+
         # Late-afternoon second wind (15:00–17:45): gentle scenic/cultural rebound
         if exertion == "MODERATE" and to_min("15:00") <= start <= to_min("17:45"):
             biorhythm_cost -= 8.0
+
+        stamina = max(sm.STAMINA_MIN, min(sm.STAMINA_MAX, stamina + energy_cost))
+        prev_heavy_drain = heavy_drain
 
         # ---- 6. USER PROFILE, SOLO NIGHT SAFETY & DEMOGRAPHIC FIT ----
         if (travel_group == "SOLO" or prof.get("avoid_night_riding", False)) and not is_bar:
@@ -2811,6 +2881,7 @@ def _optimize_sequence_holistically(
     weather_windows: dict[str, float | int],
     transport_mode: str = "LOCAL_ONLY",
     profile_ctx: dict[str, Any] | None = None,
+    prefer_peaceful_nature_morning: bool = False,
 ) -> list[dict[str, Any]]:
     """Find the globally optimal ordering of `core_places` between fixed `prefix` & `suffix`
     evaluating Time, Distance, Weather, and User Profile simultaneously.
@@ -2840,6 +2911,8 @@ def _optimize_sequence_holistically(
             roles_map=roles_map,
             weather_windows=weather_windows,
             profile_ctx=profile_ctx,
+            transport_mode=transport_mode,
+            prefer_peaceful_nature_morning=prefer_peaceful_nature_morning,
         )["total"]
 
     if len(core_places) <= 6:
@@ -3022,6 +3095,7 @@ def _order_day_places_contextually(
         weather_windows=weather_windows,
         transport_mode=transport_mode,
         profile_ctx=profile_ctx,
+        prefer_peaceful_nature_morning=bool(day_frame.get("prefer_peaceful_nature_morning", False)),
     )
 
     # Re-synchronize flexible sightseeing roles with their holistically chosen chronological position
@@ -3400,14 +3474,18 @@ def _materialize_ai_trip_days(
 
     total_valid_stops = 0
     days_out: list[dict[str, Any]] = []
+    prev_day_carryover: dict[str, Any] | None = None
 
     for idx_pos, stage in enumerate(staged_days):
-        df = stage["frame"]
+        df = dict(stage["frame"])
+        # Apply Cross-Day State Machine Rules 4 (Sleep Debt Guard) & 5 (Social Battery Balance)
+        sm.apply_carryover_to_day_frame(df, prev_day_carryover)
         ai_day = stage["ai_day"]
-        picks = stage["picks"]
-        slot_roles = stage["slot_roles"]
-        place_notes = stage["place_notes"]
-        suggested_durations = stage["suggested_durations"]
+        picks = list(stage["picks"])
+        slot_roles = dict(stage["slot_roles"])
+        place_notes = dict(stage["place_notes"])
+        suggested_durations = dict(stage["suggested_durations"])
+        day_allow_sunrise = allow_sunrise and not bool(df.get("block_early_morning", False))
 
         # Respect late arrival (>= 19:00) WITHOUT ever dropping user-pinned places
         if df["day_kind"] == "ARRIVAL" and df["day_start_m"] >= to_min("19:00"):
@@ -3428,6 +3506,19 @@ def _materialize_ai_trip_days(
             profile_ctx=profile_ctx,
             transport_mode=transport_mode,
         )
+        # Run 5-Rule Biological State Machine (Rules 1-4: Stamina Bar, Hunger Guard, Post-Lunch Dip, Sleep Debt)
+        ordered_picks, resolved_roles, _ = sm.enforce_day_state_machine(
+            ordered_places=ordered_picks,
+            slot_roles=resolved_roles,
+            day_frame=df,
+            all_candidates=all_candidates,
+            used_ids=used_ids,
+            pinned_ids=pinned_ids,
+            stay_coords=stay_coords,
+            transport_mode=transport_mode,
+            travel_group=travel_group,
+            profile_ctx=profile_ctx,
+        )
 
         items = _build_slot_schedule(
             ordered_places=ordered_picks,
@@ -3444,7 +3535,7 @@ def _materialize_ai_trip_days(
             min_rest_buffer_min=min_buf,
             duration_scale=dur_scale,
             peak_heat_risk=bool(df.get("peak_heat_risk", False)),
-            allow_sunrise=allow_sunrise,
+            allow_sunrise=day_allow_sunrise,
         )
 
         # Auto-repair under-populated FULL / SINGLE days (e.g., if AI selected venues that missed opening hours)
@@ -3517,6 +3608,7 @@ def _materialize_ai_trip_days(
             "notes": "",
             "items": items,
         })
+        prev_day_carryover = sm.evaluate_day_carryover(items, cand_by_id)
 
     if total_valid_stops == 0 and not must_queue:
         return None
@@ -4254,8 +4346,27 @@ def generate_realistic_trip(
         dur_scale = float(profile_ctx["duration_scale"])
         allow_sunrise = bool(profile_ctx["allow_sunrise"])
 
-        for idx_pos, df in enumerate(day_frames):
-            day_pins = by_day[df["day_number"]]
+        prev_day_carryover_s2: dict[str, Any] | None = None
+        for idx_pos, raw_df in enumerate(day_frames):
+            df = dict(raw_df)
+            # Apply Cross-Day State Machine Rules 4 (Sleep Debt Guard) & 5 (Social Battery Balance)
+            sm.apply_carryover_to_day_frame(df, prev_day_carryover_s2)
+            day_allow_sunrise = allow_sunrise and not bool(df.get("block_early_morning", False))
+            day_pins = list(by_day[df["day_number"]])
+
+            # If Sleep Debt Guard blocked early_morning on this day and an un-day-locked early_morning pin sits here,
+            # shift it to a later non-sleep-debt day if available to preserve both 100% pinned recall and sleep health!
+            if df.get("block_early_morning") and idx_pos + 1 < len(day_frames):
+                stay_pins: list[dict[str, Any]] = []
+                for dp in day_pins:
+                    dpid = dp["place_id"]
+                    if dpid not in explicit_days and sm.place_has_early_morning_tag(dp):
+                        next_dnum = day_frames[idx_pos + 1]["day_number"]
+                        by_day[next_dnum].append(dp)
+                    else:
+                        stay_pins.append(dp)
+                day_pins = stay_pins
+
             filler_picks = _pick_day_places(
                 day_kind=df["day_kind"],
                 zone_key=df["zone_key"],
@@ -4268,6 +4379,8 @@ def generate_realistic_trip(
                 pace=pace,
                 rain_risk=df["day_rain"],
                 afternoon_rain_risk=int(df.get("afternoon_rain_prob_pct") or 0) >= 55,
+                block_early_morning=bool(df.get("block_early_morning", False)),
+                prefer_peaceful_nature_morning=bool(df.get("prefer_peaceful_nature_morning", False)),
                 remaining_activity_budget=remaining_act_budget,
                 remaining_days=max(1, days_count - idx_pos),
                 arrival_m=df["day_start_m"],
@@ -4298,6 +4411,19 @@ def generate_realistic_trip(
                 profile_ctx=profile_ctx,
                 transport_mode=transport_mode,
             )
+            # Run 5-Rule Biological State Machine (Rules 1-4: Stamina Bar, Hunger Guard, Post-Lunch Dip, Sleep Debt)
+            ordered_places, resolved_roles, _ = sm.enforce_day_state_machine(
+                ordered_places=ordered_places,
+                slot_roles=resolved_roles,
+                day_frame=df,
+                all_candidates=unpinned_candidates,
+                used_ids=used_ids,
+                pinned_ids=pinned_ids,
+                stay_coords=stay_coords,
+                transport_mode=transport_mode,
+                travel_group=travel_group,
+                profile_ctx=profile_ctx,
+            )
             pin_notes = {
                 p["place_id"]: (p.get("tips") or "Địa điểm mong muốn bạn đã chọn.")
                 for p in day_pins
@@ -4317,7 +4443,7 @@ def generate_realistic_trip(
                 min_rest_buffer_min=min_buf,
                 duration_scale=dur_scale,
                 peak_heat_risk=bool(df["peak_heat_risk"]),
-                allow_sunrise=allow_sunrise,
+                allow_sunrise=day_allow_sunrise,
             )
 
             days_out.append({
@@ -4328,6 +4454,7 @@ def generate_realistic_trip(
                 "notes": "",
                 "items": items,
             })
+            prev_day_carryover_s2 = sm.evaluate_day_carryover(items, cand_by_id)
 
         # Guarantee 100% inclusion of ALL feasible user-selected desired locations across all days
         days_out = _ensure_all_pinned_places_scheduled(

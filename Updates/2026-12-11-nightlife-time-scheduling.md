@@ -1,12 +1,50 @@
-# Update 2026-12-11 — Typed Database Metadata Flags & Catalog Refinement, Activity Variation & Biological Pacing, Smart Adjacent Sequencing & Nightlife Scheduling
+# Update 2026-12-11 — Automated Itinerary Scheduling System (Master Schema & 5-Rule Biological State Machine), Database Metadata Refinement, Activity Variation, Smart Sequencing & Nightlife Scheduling
 
 - **Date:** 2026-12-11
 - **Branch:** `vndt4-personal-dev` (based on `main` @ `6cd52e0`)
-- **Scope:** Strongly-Typed Location Metadata Schema (`location_metadata` + `custom_places`), 701-Record Catalog Refinement (`dalat_rich_catalog.json`), Continuous Weight Scoring & AI Scheduling Wiring, Activity Variation & Biological Pacing, Holistic Adjacent Sequencing, plus Context-Aware Nightlife Scheduling
+- **Scope:** Master Location Metadata Schema (5 Groups), 5-Rule Biological State Machine (`scheduling_state_machine.py`), 701-Record Catalog Refinement, Local `backend/.env` Setup, Activity Variation & Biological Pacing, Holistic Adjacent Sequencing, plus Context-Aware Nightlife Scheduling
 
 ---
 
-## Part D (Newest) — Strongly-Typed Database Metadata Flags, Continuous Weight Scores & 701-Record Catalog Refinement
+## Part F (Newest) — Automated Itinerary Scheduling System Specification (Master Schema + 5-Rule Biological State Machine)
+
+### 1. Master Location Metadata Schema — All 5 Groups (`backend/location_metadata.py`, `backend/travel_schema.sql`, `backend/travel_store.py`)
+- Expanded `derive_location_metadata()`, `validate_location_metadata()`, `location_metadata` SQLite table (with `CHECK` constraints, additive auto-migrations, and post-migration `idx_location_metadata_bio` index), and `travel_store._normalize_place()` to enforce all 5 metadata groups on every location:
+  1. **Geospatial & Routing:** `lat`, `lng` (`Float`), `zone_id` (`city_center`, `tuyen_lam_lake`, `cau_dat`, `suoi_vang`, `ta_nung`, `langbiang_north`, `prenn_south`, `suburb_hills`, `en_route_ql20`, `hcmc_origin`), and `elevation_warning` (`Boolean` — steep/windy hills, mountain passes, or remote valleys).
+  2. **Temporal Constraints:** `open_time`, `close_time` (`String`), `min_duration_mins`, `max_duration_mins` (`Int`), and `best_time_tags` (`List[String]` ∈ `early_morning`, `morning`, `afternoon`, `sunset`, `night`).
+  3. **Biological & Vibe:** `venue_purpose` (`attraction`, `food`, `cafe`, `rest`, `nightlife`, `night_market`), `energy_cost` (`Int`, e.g., `-50` trekking/steep summits, `-30` night market/moderate walk, `+15` cafe, `+30` dining/wellness), `vibe_tag` (`acoustic_chill`, `loud_club`, `crowded`, `peaceful`, `nature`), `is_post_lunch_friendly` (`Boolean`), and `alcohol_served` (`Boolean`).
+  4. **Weather Context:** `indoor_outdoor` (`indoor`, `outdoor`, `mixed`) and `rain_friendly` (`Boolean`).
+  5. **Persona & Budget (Solo Traveler):** `solo_rating` (`Int 1..5`), `is_night_safe` (`Boolean`), and `estimated_cost_vnd` (`Int`).
+
+### 2. Full 701-Record Catalog Refinement (`backend/scripts/refine_catalog_metadata.py`, `backend/data/dalat_rich_catalog.json`)
+- Updated and re-ran `refine_catalog_metadata.py` across all **701** curated places (`0` validation errors, `701/701` synced to SQLite `location_metadata`):
+  - **Zones:** `city_center` (370), `en_route_ql20` (237), `suburb_hills` (43), `cau_dat` (14), `tuyen_lam_lake` (12), `ta_nung` (8), `langbiang_north` (7), `prenn_south` (6), `suoi_vang` (3), `hcmc_origin` (1).
+  - **Biological & Vibe:** `venue_purpose` (`food`: 245, `rest`: 235, `cafe`: 139, `attraction`: 67, `nightlife`: 14, `night_market`: 1); `vibe_tag` (`nature`: 326, `peaceful`: 259, `acoustic_chill`: 92, `crowded`: 14, `loud_club`: 10); `elevation_warning`: 100 true / 601 false; `is_post_lunch_friendly`: 477 true / 224 false; `alcohol_served`: 16 true / 685 false; `solo_rating` (`5`: 285, `4`: 359, `3`: 4, `2`: 51, `1`: 2); `is_night_safe`: 510 true / 191 false.
+
+### 3. 5-Rule Biological State Machine (`backend/scheduling_state_machine.py`, `backend/planner_engine.py`, `backend/ai_planner.py`)
+- Created **`backend/scheduling_state_machine.py`** (`enforce_day_state_machine`, `evaluate_day_carryover`, `apply_carryover_to_day_frame`, `audit_scheduled_day`) and integrated it directly across both Stage-1 AI materialization (`_materialize_ai_trip_days`) and Stage-2 deterministic generation (`generate_realistic_trip`), as well as `evaluate_adjacent_sequence()`, `_pick_day_places()`, `_build_slot_schedule()`, `group_affinity_score()`, and `curate_itinerary_with_ai()` / `ITINERARY_DEVELOPER_PROMPT`:
+  - **Rule 1 — Stamina Bar (`current_stamina` starts at `100`):** Tracks cumulative `energy_cost` across each day; whenever `current_stamina < 30`, strictly enforces a recovery stop (`energy_cost > 0`, e.g., cafe/rest/food in the same zone), and hard-forbids 2 consecutive heavy negative `energy_cost` (`<= -30`) activities by automatically inserting a positive-energy recovery stop between them.
+  - **Rule 2 — Hunger Guard (`> 4.5 hours` / `270 min`):** Tracks elapsed time since the last meal or day start; if `> 270 min` elapse without eating, interrupts the sequence and auto-inserts a nearby same-`zone_id` `venue_purpose == "food"` stop before the next non-food activity.
+  - **Rule 3 — Post-Lunch Dip (`13:00–15:00`):** Prioritizes `is_post_lunch_friendly == True` stops (chill cafes, shaded indoor museums/workshops, quiet rests) during `13:00–15:00` and automatically swaps unpinned non-post-lunch-friendly outdoor/draining activities out of the dip window.
+  - **Rule 4 — Sleep Debt Guard (Cross-Day `Day N → Day N+1`):** If Day N's final non-return activity is `nightlife`, has `alcohol_served == True`, or ends after `22:30`, automatically carries `sleep_debt = True` to Day N+1: blocks all `early_morning` spots on Day N+1 (nudging un-day-locked early-morning pins to a later day when available) and pushes Day N+1 start post-`09:30` (`09:35`).
+  - **Rule 5 — Social Battery Balance (Cross-Day `Night N → Morning N+1`):** If Day N night includes a `vibe_tag == "crowded"` venue (e.g., bustling night market), carries `prefer_peaceful_nature_morning = True` to Day N+1 morning, boosting `vibe_tag in ("peaceful", "nature")` locations in both candidate selection and sequence scoring.
+  - **Elevation Routing & Solo Rating:** Added `+18%` transit-time allowance for `elevation_warning == True` hops on motorbike/bicycle/walking profiles and continuous `solo_rating` (`1..5`) weighting in `group_affinity_score()`.
+
+### 4. Verification (`backend/tests/test_state_machine_spec.py`)
+- Added 6 comprehensive unit & integration tests (`test_01`–`test_06`) verifying all 5 Master Schema groups across all 701 catalog records and SQLite rows, plus end-to-end enforcement of Rules 1–5.
+- **Test Results:** **82/82** backend tests passing (`test_state_machine_spec.py` 6/6, `test_database_metadata.py` 7/7, `test_smart_scheduling.py` 21/21, `test_feedback_report.py` 4/4, `test_travel_v3.py` 7/7, `test_ai_planner_v4.py` 9/9, `test_places.py` 22/22, `test_upgrade_v2.py` 6/6) + **5/5** `eval_planner_quality.py --offline` scenarios passing (`0` overlaps, `0` opening-hour violations, `0` duplicates, `100.0%` pinned recall).
+
+---
+
+## Part E — Local `backend/.env` Template & Placeholder API Key Sanitization
+
+- **Local `backend/.env` Template (gitignored):** Created a clean, ready-to-fill `backend/.env` template with blank `OPENAI_API_KEY=` and `GEMINI_API_KEY=` (verified ignored by `.gitignore`) and updated `start-app.bat` to report `[OK] Found backend\.env - AI API config will be loaded (OpenAI / Gemini).`.
+- **Placeholder API Key Guard (`backend/llm_client.py`, `backend/ai_service.py`):** Added `sanitize_api_key()` to treat template placeholders (`your_openai_api_key_here`, `your_gemini_api_key_here`, `paste_your_*`, `<...>`, `sk-...`, `AIza...`, `replace_me`, `none`) as unconfigured so copying `.env.example` never triggers broken external API requests and cleanly falls back to Smart Heuristic mode.
+- **Verification:** `git check-ignore -v backend/.env` confirmed ignored; `start-app.bat --check` passed preflight; **9/9** tests in `backend/tests/test_ai_planner_v4.py` pass (including `test_placeholder_api_keys_are_ignored_as_unconfigured`).
+
+---
+
+## Part D — Strongly-Typed Database Metadata Flags, Continuous Weight Scores & 701-Record Catalog Refinement
 
 ### 1. Concrete Typed Database Schema & Migrations (`backend/travel_schema.sql`, `backend/upgrade_schema.sql`, `backend/location_metadata.py`, `backend/travel_store.py`, `backend/upgrade_store.py`)
 - Added the indexed, `CHECK`-constrained **`location_metadata`** SQLite table in `travel_schema.sql` and matching additive columns on `custom_places` (`upgrade_schema.sql` / `upgrade_store.py`), fully addressing both the metadata specification and the schema critique (concrete data types, operational constants, and continuous `0.0–1.0` weight scores):

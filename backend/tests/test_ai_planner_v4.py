@@ -839,6 +839,44 @@ class TestHybridAIPlannerAndAdapt(unittest.TestCase):
             self.assertNotEqual(first_diff["before"], "—")
             self.assertNotEqual(first_diff["after"], "—")
 
+    def test_placeholder_api_keys_are_ignored_as_unconfigured(self):
+        import llm_client
+        import ai_service
+
+        for placeholder in (
+            "",
+            "   ",
+            "your_openai_api_key_here",
+            "your_gemini_api_key_here",
+            "YOUR_API_KEY",
+            "paste_your_key_here",
+            "<OPENAI_KEY>",
+            "sk-...",
+            "AIza...",
+            "replace_me",
+            "none",
+        ):
+            self.assertEqual(
+                llm_client.sanitize_api_key(placeholder),
+                "",
+                f"Placeholder {placeholder!r} must be treated as empty/unconfigured",
+            )
+        self.assertEqual(llm_client.sanitize_api_key("sk-proj-abc123realkey"), "sk-proj-abc123realkey")
+        with patch.dict(
+            os.environ,
+            {
+                "OPENAI_API_KEY": "your_openai_api_key_here",
+                "GEMINI_API_KEY": "your_gemini_api_key_here",
+                "GOOGLE_API_KEY": "",
+            },
+            clear=False,
+        ):
+            cfg = llm_client.active_ai_config_summary()
+            self.assertFalse(cfg["openai_configured"])
+            self.assertFalse(cfg["gemini_configured"])
+            self.assertEqual(cfg["primary"], "fallback")
+            self.assertFalse(ai_service.get_ai_runtime_status()["api_key_configured"])
+
 
 if __name__ == "__main__":
     unittest.main()

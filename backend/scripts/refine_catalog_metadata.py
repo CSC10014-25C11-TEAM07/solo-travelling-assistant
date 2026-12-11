@@ -92,11 +92,18 @@ def refine_catalog_file(path: Path = CATALOG_PATH) -> dict[str, Any]:
         "zone_updates": zone_updates,
         "zones": dict(Counter(x["zone_id"] for x in refined_items)),
         "venue_types": dict(Counter(x["venue_type"] for x in refined_items)),
+        "venue_purposes": dict(Counter(x["venue_purpose"] for x in refined_items)),
+        "vibe_tags": dict(Counter(x["vibe_tag"] for x in refined_items)),
         "energy_levels": dict(Counter(x["energy_level"] for x in refined_items)),
         "elevation_levels": dict(sorted(Counter(x["elevation_level"] for x in refined_items).items())),
+        "elevation_warning": dict(Counter(x["elevation_warning"] for x in refined_items)),
+        "post_lunch_friendly": dict(Counter(x["is_post_lunch_friendly"] for x in refined_items)),
+        "alcohol_served": dict(Counter(x["alcohol_served"] for x in refined_items)),
         "rain_friendly": dict(Counter(x["rain_friendly"] for x in refined_items)),
         "celestial_dependent": sum(1 for x in refined_items if x["sunset_sunrise_dependent"]),
         "solo_vibes": dict(Counter(x["solo_vibe"] for x in refined_items)),
+        "solo_ratings": dict(sorted(Counter(x["solo_rating"] for x in refined_items).items())),
+        "is_night_safe": dict(Counter(x["is_night_safe"] for x in refined_items)),
         "safety_level_night": dict(sorted(Counter(x["safety_level_night"] for x in refined_items).items())),
     }
 
