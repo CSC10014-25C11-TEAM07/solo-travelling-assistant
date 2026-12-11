@@ -121,7 +121,7 @@ export default function ExploreMapScreen() {
         sort: sortBy,
         lat: activeDestination.center_lat || activeDestination.lat,
         lng: activeDestination.center_lng || activeDestination.lng,
-        limit: 1000,
+        limit: 1500,
       });
       setPlaces(res.places);
       setTotalCount(typeof res.total === 'number' ? res.total : res.places.length);

@@ -4,6 +4,21 @@ Reverse-chronological log of product features, UI/UX improvements, backend APIs,
 
 ---
 
+## [2026-12-12] — Mở rộng 115 địa điểm ngoại ô Đà Lạt (815 tổng) & Đồng bộ 5-Rule State Machine
+
+> Chi tiết đầy đủ: [2026-12-12-dalat-outer-zones-and-scheduling-tags.md](./2026-12-12-dalat-outer-zones-and-scheduling-tags.md)
+
+### Added
+- **115 địa điểm ngoại ô Đà Lạt đã xác minh kèm ảnh JPEG 560px** (`backend/data/dalat_rich_catalog.json`, `backend/static/places/`): nâng tổng catalog từ `701 → 815` (`577` trong Đà Lạt), lấp kín các vùng ngoại ô thiếu dữ liệu (`cau_dat`, `tuyen_lam_lake`, `suoi_vang`, `langbiang_north`, `ta_nung`) với đầy đủ tổ hợp tham quan lớn (*Langbiang, Langbiang Land, Zoodoo, Dalat Wonderland, Rừng Thông Núi Voi, Chika Farm, Samten Hills, The Florest, God Valley, Fairytale Land, Madam De Dalat, Sivananda Yoga, Clover/Charm/Hana Spa...*), quán ăn địa phương và điểm tránh mưa.
+- **Bộ test kiểm định sẵn sàng 5 quy tắc State Machine & chống trùng nâng cao** (`backend/tests/test_dalat_catalog_readiness.py`, `backend/tests/test_catalog_import.py`): kiểm định tự động ảnh, schema `location_metadata`, guardrail và ma trận sẵn sàng trên toàn bộ 7 vùng lõi Đà Lạt (**251/251 backend tests PASS**).
+
+### Changed & Fixed
+- **Làm sạch catalog & nâng cấp dedup** (`backend/catalog_import_utils.py`, `backend/data/dalat_rich_catalog.json`, `backend/travel_store.py`): xóa bản ghi trùng `DL-CF-069`, đổi mã `UT-MED-07 → UT-IMP-20`, sửa 7 giờ `00:00-23:59` bất hợp lý, trích xuất `review_count` thực tế cho 578 địa điểm gốc (`null` cho điểm mới, không bịa đặt) và bổ sung chống trùng Google `query_place_id` / SĐT Việt Nam / Token Jaccard.
+- **Tích hợp `location_metadata.py`, `scheduling_state_machine.py` & `enrich_catalog_with_ai.py`**: bổ sung nhận diện vùng ngoại ô, wellness/spa `rest`, `4:20 Grill` `nightlife`, thời lượng `bao tang tra` (`45–75` phút), và truyền `block_early_morning` vào `_pick_recovery_candidate()` cho Rule 4 Sleep Debt Guard; chạy `refine_catalog_metadata.py` đồng bộ **815/815** bản ghi (`0` lỗi).
+- **Đồng bộ giới hạn phân trang & vùng Đà Lạt** (`backend/data/destinations.json`, `backend/places_api.py`, `backend/travel_api.py`, `backend/eval_planner_quality.py`, `mobile/src/services/travel-api.ts`, `mobile/src/app/(tabs)/explore.tsx`, `mobile/src/components/travel/PreferredLocationPickerModal.tsx`, `mobile/src/components/v2/PlanBuilderModal.tsx`): thêm `DALAT_NORTH`, mở rộng `bbox` và tăng trần `limit` hiển thị trọn vẹn 815 địa điểm (`tsc --noEmit` 0 lỗi).
+
+---
+
 ## [Unreleased · 2026-12-11] — Automated Itinerary Scheduling System (Master Schema & 5-Rule Biological State Machine), Database Metadata Refinement, Activity Variation, Smart Sequencing & Nightlife Scheduling (`vndt4-personal-dev`)
 
 > Detailed breakdown: [2026-12-11-nightlife-time-scheduling.md](./2026-12-11-nightlife-time-scheduling.md)

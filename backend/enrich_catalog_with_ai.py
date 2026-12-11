@@ -33,6 +33,7 @@ except Exception:
 
 import ai_planner  # noqa: E402
 import llm_client  # noqa: E402
+import location_metadata as loc_meta  # noqa: E402
 
 ENRICH_DEVELOPER_PROMPT = """Bạn là chuyên gia dữ liệu du lịch Việt Nam.
 Cho danh sách địa điểm (tên, loại hình, địa chỉ, mô tả ngắn, giờ mở cửa hiện tại), hãy chuẩn hóa metadata lập lịch thực tế cho từng `place_id`:
@@ -136,6 +137,7 @@ def enrich_catalog(
         for rec in targets:
             enriched = _heuristic_enrich_one(rec)
             rec.update(enriched)
+            rec.update(loc_meta.derive_location_metadata(rec, destination_id="dalat", refine_existing=True))
             updated += 1
     else:
         for i in range(0, len(targets), batch_size):
@@ -188,6 +190,7 @@ def enrich_catalog(
                     if not (c_open == "00:00" and c_close in ("23:59", "24:00")):
                         rec["opening_hours"] = {"open": c_open, "close": c_close}
                         hours_cleaned += 1
+                rec.update(loc_meta.derive_location_metadata(rec, destination_id="dalat", refine_existing=True))
                 updated += 1
 
     if not dry_run and updated > 0:

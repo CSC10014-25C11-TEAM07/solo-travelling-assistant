@@ -11,7 +11,7 @@
     "lng": 108.4583,
     "center_lat": 11.9424,
     "center_lng": 108.4375,
-    "bbox": [11.78, 108.28, 12.08, 108.64],
+    "bbox": [11.72, 108.28, 12.15, 108.64],
     "hero_image_url": "/api/v1/places/photos/dalat-hero-hd.jpg",
     "catalog_status": "CURATED",
     "avg_daily_budget_vnd": 950000,
@@ -20,9 +20,10 @@
     "default_zones": [
       {"id": "DALAT_CENTER", "label": "Trung tâm & Hồ Xuân Hương"},
       {"id": "DALAT_TUYENLAM", "label": "Hồ Tuyền Lâm & Phía Nam"},
-      {"id": "DALAT_CAUDAT", "label": "Trại Mát & Cầu Đất"},
+      {"id": "DALAT_CAUDAT", "label": "Cầu Đất & Xuân Thọ"},
       {"id": "DALAT_TANUNG", "label": "Cung đường Tà Nung"},
-      {"id": "DALAT_SUBURB", "label": "Đồi thông & Ngoại ô"}
+      {"id": "DALAT_NORTH", "label": "Langbiang & Suối Vàng"},
+      {"id": "DALAT_SUBURB", "label": "Trại Mát & Đồi thông"}
     ]
   },
   {

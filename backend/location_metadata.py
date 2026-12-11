@@ -174,6 +174,8 @@ def _is_nightlife_bar_raw(raw: dict[str, Any]) -> bool:
         return False
     if re.search(r"\b(cocktail|speakeasy|nightclub|club|pub|lounge|mixology|taproom|craft beer|beer club)\b", name_n):
         return True
+    if "4:20 grill" in name_n or "420 sunset" in name_n:
+        return True
     if re.search(r"\b(roof|rooftop|sky|wine|hidden|classic|acoustic|memory lane|last stop)\s+bar\b", name_n):
         return True
     if re.search(r"\bbar\b", name_n) and cat in ("CAFE", "COFFEE", "SIGHTSEEING", "FOOD"):
@@ -198,21 +200,20 @@ def _infer_dalat_zone_id(raw: dict[str, Any], dest_id: str) -> str:
         return "city_center"
 
     # Explicit semantic & corridor zone refinement for Da Lat
-    if any(k in name_addr for k in ("cau dat", "trai mat", "xuan truong", "chua linh phuoc", "tu phuoc", "hung vuong, phuong 11", "phuong 11")):
-        return "cau_dat"
-    if any(k in name_addr for k in ("ta nung", "me linh", "mongo land", "thac voi", "chua linh an", "cao nguyen hoa", "cam ly", "van thanh")):
-        if any(k in name_addr for k in ("ta nung", "me linh", "mongo land", "thac voi", "chua linh an", "cao nguyen hoa")):
-            return "ta_nung"
-    if any(k in name_addr for k in ("tuyen lam", "truc lam", "duong ham dieu khac", "duong ham dat set", "dap tran", "tuyen lam photo", "trieu viet vuong", "hoa hong, phuong 4")):
-        if any(k in name_addr for k in ("tuyen lam", "truc lam", "duong ham", "dap tran")):
-            return "tuyen_lam_lake"
-    if any(k in name_addr for k in ("datanla", "deo prenn", "prenn", "cap treo", "robin", "phuong 3, da lat")):
-        if any(k in name_addr for k in ("datanla", "deo prenn", "prenn")):
-            return "prenn_south"
-    if any(k in name_addr for k in ("suoi vang", "dan kia", "cu lan", "ankroet", "ankoret")):
+    # Check Suoi Vang / Langbiang North BEFORE Cau Dat so Zoodoo/Da Nhim (12.11, 108.58) stay north!
+    if any(k in name_addr for k in ("suoi vang", "dan kia", "cu lan", "ankroet", "ankoret", "zoodoo", "da nhim", "ma rung", "thung lung vang", "quy nui", "doi vo anh", "lac duong tien canh", "cay thong co don", "mang lin", "hoang hac")):
         return "suoi_vang"
     if any(k in name_addr for k in ("langbiang", "lac duong", "da phu", "thien phuc duc", "thung lung tinh yeu", "doi mong mo")):
         return "langbiang_north"
+    if any(k in name_addr for k in ("cau dat", "trai mat", "xuan truong", "xuan tho", "samten", "tram hanh", "chua linh phuoc", "tu phuoc", "hung vuong, phuong 11", "phuong 11", "chika farm", "moc tra", "doi may", "thung lung den", "hoa bat tu", "hoa xa", "xom leo", "da chien")):
+        return "cau_dat"
+    if any(k in name_addr for k in ("ta nung", "me linh", "mongo land", "thac voi", "chua linh an", "cao nguyen hoa", "the florest", "hoa son dien trang", "god valley", "thuy thuan", "chuon chuon", "tam trinh", "nam ban", "dawa", "ho tren may", "trai de thien an", "thon 13", "em ta nung")):
+        return "ta_nung"
+    if any(k in name_addr for k in ("tuyen lam", "truc lam", "duong ham dieu khac", "duong ham dat set", "dap tran", "tuyen lam photo", "wonderland", "nui voi", "da tien", "kombi land", "happy hill", "canh dong hoa", "thuong uyen bay", "cong troi bali", "rung thong mo", "sivananda", "edensee", "swiss-belresort", "binh an village", "cereja", "mimosa", "khe sanh", "vuon dia dang", "suoi binh yen", "vuon thuong", "reo campsite")):
+        return "tuyen_lam_lake"
+    if any(k in name_addr for k in ("datanla", "deo prenn", "prenn", "cap treo", "robin", "phuong 3, da lat")):
+        if any(k in name_addr for k in ("datanla", "deo prenn", "prenn")):
+            return "prenn_south"
 
     # Respect curated explicit non-suburb Da Lat zones
     if area in ("DALAT_TUYENLAM", "DALAT_CAUDAT", "DALAT_TANUNG", "DALAT_NORTH", "DALAT_SOUTH"):
@@ -482,6 +483,8 @@ def _infer_duration_bounds(raw: dict[str, Any]) -> tuple[int, int]:
         return 20, 45
     if any(k in name_n for k in ("mongo land", "cu lan", "thung lung tinh yeu", "cao nguyen hoa", "cap treo", "vinwonders", "ba na", "theme park", "langbiang")):
         return 110, 180
+    if any(k in name_n for k in ("bao tang tra",)):
+        return 45, 75
     if any(k in name_n for k in ("bao tang", "museum", "dinh ", "cung ", "crazy house", "hang nga", "lumiere", "trien lam", "gallery", "duong ham")):
         return 80, 130
     if any(k in name_n for k in ("workshop", "lop ve", "ceramic", "gom", "candle", "chocolate")):
@@ -627,7 +630,7 @@ def _infer_venue_purpose(raw: dict[str, Any], is_bar: bool) -> str:
     if any(k in name_n for k in ("cho dem", "night market", "pho di bo")):
         return "night_market"
     if cat in ("STAY", "EN_ROUTE_REST", "UTILITY") or any(
-        k in hay for k in ("spa", "massage", "onsen", "tam khoang", "suoi khoang", "xong hoi", "tram dung chan")
+        k in hay for k in ("spa", "massage", "onsen", "tam khoang", "suoi khoang", "xong hoi", "tram dung chan", "sivananda yoga", "tri lieu", "ngam chan")
     ):
         return "rest"
     if cat == "FOOD":

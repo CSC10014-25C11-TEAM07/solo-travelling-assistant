@@ -65,7 +65,7 @@ def run_benchmark(*, live: bool = False) -> list[dict[str, Any]]:
     assert dalat is not None
 
     # Find real curated places across zones for pinning tests
-    all_dalat = tstore.query_places(user_id=user_id, destination_id="dalat", limit=600)
+    all_dalat = tstore.query_places(user_id=user_id, destination_id="dalat", limit=1200)
     pin_ids = [
         p["place_id"]
         for p in all_dalat
