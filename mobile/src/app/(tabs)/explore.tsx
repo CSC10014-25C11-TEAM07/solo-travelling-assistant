@@ -7,7 +7,6 @@ import {
   StyleSheet,
   Text,
   View,
-  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -19,6 +18,7 @@ import { PlaceCardV3 } from '@/components/travel/PlaceCardV3';
 import { TripWizardModal } from '@/components/travel/TripWizardModal';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { useTravel } from '@/features/travel/context';
+import { useDesktopLayout } from '@/hooks/use-desktop-layout';
 import {
   explorePlacesV3,
   type PlaceV3,
@@ -40,19 +40,33 @@ const CATEGORY_TABS = [
   { id: 'RENTAL', label: 'Thuê xe' },
 ];
 
-type SortKey = 'recommended' | 'rating' | 'price_asc' | 'distance';
+type SortKey = 'recommended' | 'rating' | 'price_asc' | 'price_desc' | 'distance';
 const SORT_LABELS: Record<SortKey, string> = {
-  recommended: 'Đề xuất',
+  recommended: 'Liên quan',
   rating: 'Đánh giá cao',
   price_asc: 'Giá thấp → cao',
+  price_desc: 'Giá cao → thấp',
   distance: 'Gần trung tâm',
 };
-const SORT_ORDER: SortKey[] = ['recommended', 'rating', 'price_asc', 'distance'];
+const SORT_ORDER: SortKey[] = ['recommended', 'rating', 'price_asc', 'price_desc', 'distance'];
+
+function parseSortParam(raw?: string): SortKey {
+  if (raw && (SORT_ORDER as string[]).includes(raw)) {
+    return raw as SortKey;
+  }
+  return 'recommended';
+}
 
 export default function ExploreMapScreen() {
-  const params = useLocalSearchParams<{ category?: string; q?: string }>();
+  const params = useLocalSearchParams<{ category?: string; q?: string; sort?: string }>();
   const { theme } = useAppTheme();
-  const { height: winHeight } = useWindowDimensions();
+  const {
+    height: winHeight,
+    isDesktop,
+    contentMaxWidth,
+    exploreSidebarWidth,
+    floatingDockClearance,
+  } = useDesktopLayout();
   const { activeDestination, setActiveDestination } = useTravel();
 
   const [viewMode, setViewMode] = useState<'LIST' | 'MAP'>('MAP');
@@ -61,7 +75,7 @@ export default function ExploreMapScreen() {
   const [openNowOnly, setOpenNowOnly] = useState(false);
   const [indoorOnly, setIndoorOnly] = useState(false);
   const [budgetFriendly, setBudgetFriendly] = useState(false);
-  const [sortBy, setSortBy] = useState<SortKey>('recommended');
+  const [sortBy, setSortBy] = useState<SortKey>(() => parseSortParam(params.sort));
 
   const [places, setPlaces] = useState<PlaceV3[]>([]);
   const [totalCount, setTotalCount] = useState(0);
@@ -76,6 +90,7 @@ export default function ExploreMapScreen() {
 
   const [prevCatParam, setPrevCatParam] = useState(params.category);
   const [prevQParam, setPrevQParam] = useState(params.q);
+  const [prevSortParam, setPrevSortParam] = useState(params.sort);
   if (params.category !== prevCatParam) {
     setPrevCatParam(params.category);
     if (params.category) {
@@ -86,6 +101,10 @@ export default function ExploreMapScreen() {
   if (params.q !== prevQParam) {
     setPrevQParam(params.q);
     if (params.q) setQuery(params.q);
+  }
+  if (params.sort !== prevSortParam) {
+    setPrevSortParam(params.sort);
+    if (params.sort) setSortBy(parseSortParam(params.sort));
   }
 
   const fetchPlaces = useCallback(async () => {
@@ -159,146 +178,151 @@ export default function ExploreMapScreen() {
     setTimeout(() => setToast(prev => (prev === msg ? '' : prev)), 3600);
   }
 
-  const mapHeight = Math.max(380, winHeight - 285);
+  const mapHeight = isDesktop ? Math.max(460, winHeight - 166) : Math.max(380, winHeight - 285);
 
   return (
     <SafeAreaView edges={['top']} style={[styles.screen, { backgroundColor: theme.bg }]}>
       {/* Sticky Top Control Bar */}
       <View style={[styles.topControls, { backgroundColor: theme.surface, borderBottomColor: theme.border }]}>
-        <View style={styles.searchRow}>
-          <Pressable
-            onPress={() => setDestModalOpen(true)}
-            style={[styles.destBtn, { backgroundColor: theme.primarySoft, borderColor: theme.primaryBorder }]}
-          >
-            <AppIcon name="pin" size={14} color={theme.primary} weight="fill" />
-            <Text style={[styles.destBtnText, { color: theme.primary }]} numberOfLines={1}>
-              {activeDestination.name}
-            </Text>
-            <AppIcon name="caretDown" size={12} color={theme.primary} weight="bold" />
-          </Pressable>
-
-          <View style={[styles.searchInputWrap, { backgroundColor: theme.bg, borderColor: theme.border }]}>
+        <View style={[styles.topControlsInner, { maxWidth: isDesktop ? 1360 : contentMaxWidth }]}>
+          <View style={styles.searchRow}>
             <Pressable
-              onPress={() =>
-                router.push({
-                  pathname: '/search' as RelativePathString,
-                  params: {
-                    q: query || undefined,
-                    category: category === 'ALL' ? undefined : category,
-                  },
-                })
-              }
-              accessibilityRole="search"
-              accessibilityLabel="Mở trang tìm kiếm chuyên biệt"
-              style={styles.searchTriggerInner}
+              onPress={() => setDestModalOpen(true)}
+              style={[styles.destBtn, { backgroundColor: theme.primarySoft, borderColor: theme.primaryBorder }]}
             >
-              <AppIcon name="search" size={16} color={theme.primary} weight="bold" />
-              <Text
-                numberOfLines={1}
-                style={[styles.searchInput, { color: query ? theme.ink : theme.muted }]}
-              >
-                {query || 'Tìm điểm đến, quán ăn, khách sạn...'}
+              <AppIcon name="pin" size={14} color={theme.primary} weight="fill" />
+              <Text style={[styles.destBtnText, { color: theme.primary }]} numberOfLines={1}>
+                {activeDestination.name}
               </Text>
+              <AppIcon name="caretDown" size={12} color={theme.primary} weight="bold" />
             </Pressable>
-            {!!query && (
-              <Pressable onPress={() => setQuery('')} hitSlop={6} accessibilityLabel="Xóa bộ lọc từ khóa">
-                <AppIcon name="close" size={15} color={theme.muted} weight="bold" />
+
+            <View style={[styles.searchInputWrap, { backgroundColor: theme.bg, borderColor: theme.border }]}>
+              <Pressable
+                onPress={() =>
+                  router.push({
+                    pathname: '/search' as RelativePathString,
+                    params: {
+                      q: query || undefined,
+                      category: category === 'ALL' ? undefined : category,
+                      sort: sortBy,
+                    },
+                  })
+                }
+                accessibilityRole="search"
+                accessibilityLabel="Mở trang tìm kiếm chuyên biệt"
+                style={styles.searchTriggerInner}
+              >
+                <AppIcon name="search" size={16} color={theme.primary} weight="bold" />
+                <Text
+                  numberOfLines={1}
+                  style={[styles.searchInput, { color: query ? theme.ink : theme.muted }]}
+                >
+                  {query || 'Tìm điểm đến, quán ăn, khách sạn...'}
+                </Text>
+              </Pressable>
+              {!!query && (
+                <Pressable onPress={() => setQuery('')} hitSlop={6} accessibilityLabel="Xóa bộ lọc từ khóa">
+                  <AppIcon name="close" size={15} color={theme.muted} weight="bold" />
+                </Pressable>
+              )}
+            </View>
+
+            {!isDesktop && (
+              <Pressable
+                onPress={() => setViewMode(m => (m === 'MAP' ? 'LIST' : 'MAP'))}
+                accessibilityRole="button"
+                accessibilityLabel={viewMode === 'MAP' ? 'Xem dạng danh sách' : 'Xem dạng bản đồ'}
+                style={[styles.modeBtn, { backgroundColor: theme.primary }]}
+              >
+                <AppIcon name={viewMode === 'MAP' ? 'list' : 'map'} size={17} color="#FFFFFF" weight="bold" />
               </Pressable>
             )}
           </View>
 
-          <Pressable
-            onPress={() => setViewMode(m => (m === 'MAP' ? 'LIST' : 'MAP'))}
-            accessibilityRole="button"
-            accessibilityLabel={viewMode === 'MAP' ? 'Xem dạng danh sách' : 'Xem dạng bản đồ'}
-            style={[styles.modeBtn, { backgroundColor: theme.primary }]}
-          >
-            <AppIcon name={viewMode === 'MAP' ? 'list' : 'map'} size={17} color="#FFFFFF" weight="bold" />
-          </Pressable>
+          {/* Category Pills */}
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+            {CATEGORY_TABS.map(tab => {
+              const active = category === tab.id;
+              return (
+                <Pressable
+                  key={tab.id}
+                  onPress={() => setCategory(tab.id)}
+                  style={[
+                    styles.catChip,
+                    {
+                      backgroundColor: active ? theme.primary : theme.bg,
+                      borderColor: active ? theme.primary : theme.border,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.catChipText, { color: active ? theme.onPrimary : theme.ink }]}>
+                    {tab.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+
+          {/* Filter & Sort Pills */}
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+            <Pressable
+              onPress={cycleSort}
+              style={[styles.filterChip, { backgroundColor: theme.bg, borderColor: theme.border }]}
+            >
+              <AppIcon name="sliders" size={13} color={theme.primary} weight="duotone" />
+              <Text style={[styles.filterChipText, { color: theme.ink }]}>{SORT_LABELS[sortBy]}</Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => setOpenNowOnly(v => !v)}
+              style={[
+                styles.filterChip,
+                {
+                  backgroundColor: openNowOnly ? theme.primarySoft : theme.bg,
+                  borderColor: openNowOnly ? theme.primary : theme.border,
+                },
+              ]}
+            >
+              <AppIcon name="clock" size={13} color={openNowOnly ? theme.primary : theme.muted} weight="duotone" />
+              <Text style={[styles.filterChipText, { color: openNowOnly ? theme.primary : theme.ink }]}>
+                Đang mở cửa
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => setIndoorOnly(v => !v)}
+              style={[
+                styles.filterChip,
+                {
+                  backgroundColor: indoorOnly ? theme.primarySoft : theme.bg,
+                  borderColor: indoorOnly ? theme.primary : theme.border,
+                },
+              ]}
+            >
+              <AppIcon name="umbrella" size={13} color={indoorOnly ? theme.primary : theme.muted} weight="duotone" />
+              <Text style={[styles.filterChipText, { color: indoorOnly ? theme.primary : theme.ink }]}>
+                Trong nhà
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => setBudgetFriendly(v => !v)}
+              style={[
+                styles.filterChip,
+                {
+                  backgroundColor: budgetFriendly ? theme.primarySoft : theme.bg,
+                  borderColor: budgetFriendly ? theme.primary : theme.border,
+                },
+              ]}
+            >
+              <AppIcon name="tag" size={13} color={budgetFriendly ? theme.primary : theme.muted} weight="duotone" />
+              <Text style={[styles.filterChipText, { color: budgetFriendly ? theme.primary : theme.ink }]}>
+                ≤ 150k
+              </Text>
+            </Pressable>
+          </ScrollView>
         </View>
-
-        {/* Category Pills */}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
-          {CATEGORY_TABS.map(tab => {
-            const active = category === tab.id;
-            return (
-              <Pressable
-                key={tab.id}
-                onPress={() => setCategory(tab.id)}
-                style={[
-                  styles.catChip,
-                  {
-                    backgroundColor: active ? theme.primary : theme.bg,
-                    borderColor: active ? theme.primary : theme.border,
-                  },
-                ]}
-              >
-                <Text style={[styles.catChipText, { color: active ? theme.onPrimary : theme.ink }]}>
-                  {tab.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-
-        {/* Filter & Sort Pills */}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
-          <Pressable
-            onPress={cycleSort}
-            style={[styles.filterChip, { backgroundColor: theme.bg, borderColor: theme.border }]}
-          >
-            <AppIcon name="sliders" size={13} color={theme.primary} weight="duotone" />
-            <Text style={[styles.filterChipText, { color: theme.ink }]}>{SORT_LABELS[sortBy]}</Text>
-          </Pressable>
-
-          <Pressable
-            onPress={() => setOpenNowOnly(v => !v)}
-            style={[
-              styles.filterChip,
-              {
-                backgroundColor: openNowOnly ? theme.primarySoft : theme.bg,
-                borderColor: openNowOnly ? theme.primary : theme.border,
-              },
-            ]}
-          >
-            <AppIcon name="clock" size={13} color={openNowOnly ? theme.primary : theme.muted} weight="duotone" />
-            <Text style={[styles.filterChipText, { color: openNowOnly ? theme.primary : theme.ink }]}>
-              Đang mở cửa
-            </Text>
-          </Pressable>
-
-          <Pressable
-            onPress={() => setIndoorOnly(v => !v)}
-            style={[
-              styles.filterChip,
-              {
-                backgroundColor: indoorOnly ? theme.primarySoft : theme.bg,
-                borderColor: indoorOnly ? theme.primary : theme.border,
-              },
-            ]}
-          >
-            <AppIcon name="umbrella" size={13} color={indoorOnly ? theme.primary : theme.muted} weight="duotone" />
-            <Text style={[styles.filterChipText, { color: indoorOnly ? theme.primary : theme.ink }]}>
-              Trong nhà
-            </Text>
-          </Pressable>
-
-          <Pressable
-            onPress={() => setBudgetFriendly(v => !v)}
-            style={[
-              styles.filterChip,
-              {
-                backgroundColor: budgetFriendly ? theme.primarySoft : theme.bg,
-                borderColor: budgetFriendly ? theme.primary : theme.border,
-              },
-            ]}
-          >
-            <AppIcon name="tag" size={13} color={budgetFriendly ? theme.primary : theme.muted} weight="duotone" />
-            <Text style={[styles.filterChipText, { color: budgetFriendly ? theme.primary : theme.ink }]}>
-              ≤ 150k
-            </Text>
-          </Pressable>
-        </ScrollView>
       </View>
 
       {!!toast && (
@@ -308,7 +332,111 @@ export default function ExploreMapScreen() {
         </View>
       )}
 
-      {viewMode === 'MAP' ? (
+      {isDesktop ? (
+        /* Desktop Split Workspace: Left Scrollable List + Right Live Map */
+        <View style={styles.desktopSplitWrap}>
+          <View
+            style={[
+              styles.desktopListPane,
+              {
+                width: exploreSidebarWidth,
+                backgroundColor: theme.bg,
+                borderRightColor: theme.border,
+              },
+            ]}
+          >
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={[
+                styles.desktopListContent,
+                { paddingBottom: floatingDockClearance },
+              ]}
+            >
+              <View style={styles.listMetaRow}>
+                <Text style={[styles.listCount, { color: theme.ink }]}>
+                  {loading
+                    ? 'Đang tìm kiếm...'
+                    : `${totalCount} địa điểm tại ${activeDestination.name}`}
+                </Text>
+                <Text style={[styles.sourceTag, { color: theme.muted }]}>
+                  {sourceMode === 'CURATED' ? 'Tuyển chọn' : 'OSM'}
+                </Text>
+              </View>
+
+              {loading ? (
+                <View style={styles.centerBox}>
+                  <ActivityIndicator size="small" color={theme.primary} />
+                </View>
+              ) : places.length === 0 ? (
+                <View style={[styles.emptyCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+                  <AppIcon name="search" size={28} color={theme.muted} weight="duotone" />
+                  <Text style={[styles.emptyTitle, { color: theme.ink }]}>
+                    Chưa có địa điểm khớp bộ lọc
+                  </Text>
+                  <Text style={[styles.emptySub, { color: theme.muted }]}>
+                    Thử bỏ bớt bộ lọc Đang mở cửa / Trong nhà hoặc đổi từ khóa tìm kiếm.
+                  </Text>
+                </View>
+              ) : (
+                places.slice(0, 80).map(place => (
+                  <PlaceCardV3
+                    key={place.place_id}
+                    place={place}
+                    horizontal
+                    selected={selectedPlaceId === place.place_id}
+                    onPress={() => router.push(`/place/${encodeURIComponent(place.place_id)}`)}
+                    onAddPress={() => setAddTarget(place)}
+                  />
+                ))
+              )}
+            </ScrollView>
+          </View>
+
+          <View style={styles.desktopMapPane}>
+            <LiveJourneyMap
+              height={mapHeight}
+              center={{
+                lat: activeDestination.center_lat || activeDestination.lat,
+                lng: activeDestination.center_lng || activeDestination.lng,
+              }}
+              markers={mapMarkers}
+              showMarkerPopups={false}
+              selectedId={selectedPlaceId}
+              onSelectMarker={id => setSelectedPlaceId(id)}
+            />
+
+            <View style={[styles.mapCountPill, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+              {loading ? (
+                <ActivityIndicator size="small" color={theme.primary} />
+              ) : (
+                <Text style={[styles.mapCountText, { color: theme.ink }]}>
+                  {totalCount} địa điểm · {sourceMode === 'CURATED' ? 'Tuyển chọn' : 'Trực tuyến OSM'}
+                </Text>
+              )}
+            </View>
+
+            {selectedPlace && (
+              <View style={[styles.bottomCardHost, styles.bottomCardHostDesktop]}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Đóng thông tin địa điểm"
+                  onPress={() => setSelectedPlaceId(null)}
+                  style={[styles.closePlace, { backgroundColor: theme.surface, borderColor: theme.border }]}
+                >
+                  <AppIcon name="close" size={18} color={theme.ink} />
+                </Pressable>
+                <PlaceCardV3
+                  place={selectedPlace}
+                  horizontal
+                  selected
+                  onPress={() => router.push(`/place/${encodeURIComponent(selectedPlace.place_id)}`)}
+                  onAddPress={() => setAddTarget(selectedPlace)}
+                />
+              </View>
+            )}
+          </View>
+        </View>
+      ) : viewMode === 'MAP' ? (
         <View style={styles.mapContainer}>
           <LiveJourneyMap
             height={mapHeight}
@@ -429,34 +557,55 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingTop: 10,
     paddingBottom: 10,
+  },
+  topControlsInner: {
+    width: '100%',
+    alignSelf: 'center',
     gap: 8,
   },
   searchRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    maxWidth: 760,
     width: '100%',
-    alignSelf: 'center',
+  },
+  desktopSplitWrap: {
+    flex: 1,
+    flexDirection: 'row',
+  },
+  desktopListPane: {
+    borderRightWidth: 1,
+    flexShrink: 0,
+  },
+  desktopListContent: {
+    padding: 12,
+    gap: 10,
+  },
+  desktopMapPane: {
+    flex: 1,
+    padding: 10,
+    position: 'relative',
   },
   destBtn: {
-    minHeight: 42,
-    paddingHorizontal: 10,
-    borderRadius: radius.md,
+    height: 40,
+    paddingHorizontal: 11,
+    borderRadius: 10,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 5,
-    maxWidth: 128,
+    maxWidth: 136,
   },
   destBtnText: {
     fontSize: 12.5,
     fontFamily: fonts.sansBold,
+    includeFontPadding: false,
   },
   searchInputWrap: {
     flex: 1,
-    minHeight: 42,
-    borderRadius: radius.md,
+    height: 40,
+    borderRadius: 10,
     borderWidth: 1,
     paddingHorizontal: 11,
     flexDirection: 'row',
@@ -473,12 +622,12 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 13.5,
     fontFamily: fonts.sans,
-    paddingVertical: 8,
+    includeFontPadding: false,
   },
   modeBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: radius.md,
+    width: 40,
+    height: 40,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -487,28 +636,32 @@ const styles = StyleSheet.create({
     paddingRight: 8,
   },
   catChip: {
-    minHeight: 33,
+    height: 32,
     paddingHorizontal: 12,
-    borderRadius: radius.pill,
+    borderRadius: 8,
     borderWidth: 1,
+    alignItems: 'center',
     justifyContent: 'center',
   },
   catChipText: {
     fontSize: 12.5,
     fontFamily: fonts.sansSemiBold,
+    includeFontPadding: false,
   },
   filterChip: {
-    minHeight: 31,
+    height: 32,
     paddingHorizontal: 10,
-    borderRadius: radius.pill,
+    borderRadius: 8,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 5,
   },
   filterChipText: {
     fontSize: 12,
     fontFamily: fonts.sansSemiBold,
+    includeFontPadding: false,
   },
   toastBar: {
     flexDirection: 'row',
@@ -532,24 +685,27 @@ const styles = StyleSheet.create({
   },
   mapCountPill: {
     position: 'absolute',
-    top: 18,
-    left: 20,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: radius.pill,
+    top: 16,
+    left: 18,
+    height: 32,
+    paddingHorizontal: 11,
+    borderRadius: 8,
     borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   mapCountText: {
     fontSize: 12,
     fontFamily: fonts.sansBold,
+    includeFontPadding: false,
   },
   closePlace: {
     alignSelf: 'flex-end',
     alignItems: 'center',
     justifyContent: 'center',
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 36,
+    height: 36,
+    borderRadius: 10,
     borderWidth: 1,
     marginBottom: 6,
   },
@@ -560,6 +716,10 @@ const styles = StyleSheet.create({
     bottom: spacing.md,
     maxWidth: 640,
     alignSelf: 'center',
+  },
+  bottomCardHostDesktop: {
+    bottom: 72,
+    maxWidth: 520,
   },
   listContent: {
     padding: spacing.md,

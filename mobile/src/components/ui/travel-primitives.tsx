@@ -1,7 +1,7 @@
 import { type ReactNode } from 'react';
 import {
   ActivityIndicator,
-  Platform,
+  Pressable,
   StyleSheet,
   Text,
   View,
@@ -15,25 +15,21 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import {
-  LiquidGlassPressable,
-  glassShadow,
-} from '@/components/glass/LiquidGlass';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import {
   fonts,
   mapWeatherIconName,
-  radius,
   spacing,
   type AppIconName,
   type AppPalette,
 } from '@/theme/highland';
+import { FLAT_CONTROL_METRICS } from '@/utils/icon-style';
 
 export type { AppIconName };
 
-export function cardShadow(theme: AppPalette): ViewStyle {
-  return glassShadow(theme, 'surface');
+export function cardShadow(_theme: AppPalette): ViewStyle {
+  return {};
 }
 
 /**
@@ -54,7 +50,7 @@ export function ThemeModeSegmentedControl() {
 }
 
 /**
- * Tinted glass icon container using Phosphor duotone icons.
+ * Flat solid-tint icon container with crisp single-weight Phosphor icon.
  */
 export function IconBadge({
   name,
@@ -67,9 +63,9 @@ export function IconBadge({
   bg: string;
   size?: 'sm' | 'md' | 'lg';
 }) {
-  const box = size === 'sm' ? 32 : size === 'lg' ? 48 : 40;
-  const r = size === 'sm' ? 10 : size === 'lg' ? 16 : 13;
-  const iSize = size === 'sm' ? 16 : size === 'lg' ? 23 : 20;
+  const box = size === 'sm' ? 32 : size === 'lg' ? 44 : 38;
+  const r = size === 'sm' ? 8 : size === 'lg' ? 12 : 10;
+  const iSize = size === 'sm' ? 16 : size === 'lg' ? 22 : 18;
 
   return (
     <View
@@ -80,17 +76,18 @@ export function IconBadge({
         backgroundColor: bg,
         alignItems: 'center',
         justifyContent: 'center',
+        flexShrink: 0,
       }}
       accessibilityElementsHidden
       importantForAccessibility="no"
     >
-      <AppIcon name={name} size={iSize} color={color} weight="duotone" />
+      <AppIcon name={name} size={iSize} color={color} weight="fill" />
     </View>
   );
 }
 
 /**
- * Semantic pill with Phosphor icon and AA-checked foreground/background pairing.
+ * Semantic flat badge pill with Phosphor icon and AA-checked foreground/background pairing.
  */
 export function BadgePill({
   icon,
@@ -118,7 +115,7 @@ export function BadgePill({
         },
       ]}
     >
-      {icon ? <AppIcon name={icon} size={13} color={color} weight="duotone" /> : null}
+      {icon ? <AppIcon name={icon} size={13} color={color} weight="fill" /> : null}
       <Text
         style={[
           styles.pillText,
@@ -133,7 +130,7 @@ export function BadgePill({
 }
 
 /**
- * Joyful animated "Làm mới" (Refresh / Shuffle suggestions) Liquid Glass pill button.
+ * Clean flat "Làm mới" (Refresh / Shuffle suggestions) button with subtle icon spin.
  */
 export function RefreshPillButton({
   label = 'Làm mới',
@@ -160,28 +157,26 @@ export function RefreshPillButton({
   }
 
   return (
-    <LiquidGlassPressable
+    <Pressable
       onPress={handleTap}
       accessibilityRole="button"
       accessibilityLabel={label}
       hitSlop={4}
+      style={({ pressed }) => [
+        styles.refreshBtn,
+        compact && styles.refreshBtnCompact,
+        {
+          backgroundColor: theme.pineSoft,
+          borderColor: theme.pineBorder,
+          opacity: pressed ? 0.8 : 1,
+        },
+      ]}
     >
-      <View
-        style={[
-          styles.refreshBtn,
-          compact && styles.refreshBtnCompact,
-          {
-            backgroundColor: theme.pineSoft,
-            borderColor: theme.pineBorder,
-          },
-        ]}
-      >
-        <Animated.View style={iconAnim}>
-          <AppIcon name="refresh" size={14} color={theme.pine} weight="bold" />
-        </Animated.View>
-        <Text style={[styles.refreshText, { color: theme.pine }]}>{label}</Text>
-      </View>
-    </LiquidGlassPressable>
+      <Animated.View style={iconAnim}>
+        <AppIcon name="refresh" size={14} color={theme.pine} weight="bold" />
+      </Animated.View>
+      <Text style={[styles.refreshText, { color: theme.pine }]}>{label}</Text>
+    </Pressable>
   );
 }
 
@@ -242,7 +237,7 @@ export function SectionHeader({
 }
 
 /**
- * Tactile 48pt button with UI-thread spring press, specular highlight bevel & Phosphor icon.
+ * Crisp flat-style 44pt CTA button with uniform 1px border, centered icon & zero bevel/shadow.
  */
 export function ActionButton({
   label,
@@ -265,70 +260,59 @@ export function ActionButton({
 
   let bg = theme.pine;
   let fg = theme.onPine;
-  let borderTop = 'rgba(255, 255, 255, 0.28)';
-  let border = 'transparent';
+  let border = theme.pine;
 
   if (variant === 'accent') {
     bg = theme.accent;
     fg = theme.onAccent;
-    borderTop = 'rgba(255, 255, 255, 0.34)';
+    border = theme.accent;
   } else if (variant === 'secondary') {
-    bg = theme.glassSurface;
+    bg = theme.surface;
     fg = theme.ink;
-    border = theme.border;
-    borderTop = theme.glassRimTop;
+    border = theme.borderStrong;
   } else if (variant === 'danger') {
     bg = theme.dangerSoft;
     fg = theme.danger;
     border = theme.dangerBorder;
-    borderTop = theme.dangerBorder;
   } else if (variant === 'heroPrimary') {
     bg = theme.heroPrimaryBtnBg;
     fg = theme.heroPrimaryBtnText;
-    borderTop = 'rgba(255, 255, 255, 0.92)';
+    border = theme.heroPrimaryBtnBg;
   } else if (variant === 'heroSecondary') {
     bg = theme.heroSecondaryBtnBg;
     fg = theme.heroSecondaryBtnText;
     border = theme.heroBorder;
-    borderTop = theme.heroBorder;
   }
 
   const isDisabled = disabled || loading;
 
   return (
-    <LiquidGlassPressable
+    <Pressable
       disabled={isDisabled}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled: isDisabled, busy: loading }}
-      style={[
+      style={({ pressed }) => [
         styles.actionBtn,
         {
           backgroundColor: bg,
-          borderColor: border === 'transparent' ? bg : border,
-          borderTopColor: borderTop,
+          borderColor: border,
           borderWidth: 1,
-          opacity: isDisabled ? 0.52 : 1,
+          opacity: isDisabled ? 0.5 : pressed ? 0.84 : 1,
         },
-        Platform.OS === 'web' &&
-          variant === 'secondary' &&
-          ({
-            backdropFilter: 'blur(12px) saturate(140%)',
-            WebkitBackdropFilter: 'blur(12px) saturate(140%)',
-          } as ViewStyle),
         style,
       ]}
     >
       {loading ? (
         <ActivityIndicator color={fg} size="small" />
       ) : icon ? (
-        <AppIcon name={icon} size={18} color={fg} weight="duotone" />
+        <AppIcon name={icon} size={16} color={fg} weight="fill" />
       ) : null}
       <Text style={[styles.actionBtnText, { color: fg }]} numberOfLines={1}>
         {label}
       </Text>
-    </LiquidGlassPressable>
+    </Pressable>
   );
 }
 
@@ -350,44 +334,46 @@ export function WeatherConditionIcon({
     iconName === 'storm' || (rainProbPct ?? 0) >= 60
       ? theme.danger
       : iconName === 'rain'
-        ? theme.coolAccent
+        ? theme.paletteSteel
         : iconName === 'sun' || iconName === 'cloudSun'
           ? theme.warning
-          : theme.muted;
+          : theme.paletteAzure;
 
-  return <AppIcon name={iconName} size={size} color={color} weight="duotone" />;
+  return <AppIcon name={iconName} size={size} color={color} weight="fill" />;
 }
 
 const styles = StyleSheet.create({
   pill: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: radius.pill,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: FLAT_CONTROL_METRICS.radiusCompact,
   },
   pillText: {
     fontSize: 11,
+    includeFontPadding: false,
   },
   refreshBtn: {
-    minHeight: 36,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: radius.pill,
+    height: 34,
+    paddingHorizontal: 11,
+    borderRadius: FLAT_CONTROL_METRICS.radiusCompact,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    justifyContent: 'center',
+    gap: 6,
   },
   refreshBtnCompact: {
-    minHeight: 32,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    height: 30,
+    paddingHorizontal: 9,
   },
   refreshText: {
     fontSize: 12,
     fontFamily: fonts.sansBold,
+    includeFontPadding: false,
   },
   sectionHeaderRow: {
     flexDirection: 'row',
@@ -403,26 +389,28 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     fontSize: 16,
+    lineHeight: 24,
     letterSpacing: -0.2,
   },
   sectionSub: {
-    fontSize: 12,
-    lineHeight: 17,
+    fontSize: 12.5,
+    lineHeight: 20,
     fontFamily: fonts.sans,
   },
   actionBtn: {
-    minHeight: 48,
-    borderRadius: radius.md,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 12,
+    minHeight: FLAT_CONTROL_METRICS.ctaHeight,
+    borderRadius: FLAT_CONTROL_METRICS.radiusButton,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
+    gap: 7,
   },
   actionBtnText: {
-    fontSize: 14,
+    fontSize: 13.5,
     fontFamily: fonts.sansBold,
     letterSpacing: -0.1,
+    includeFontPadding: false,
   },
 });

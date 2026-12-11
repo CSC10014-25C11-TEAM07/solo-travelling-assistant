@@ -48,6 +48,7 @@ import {
   type TripDetailV3,
   type TripOrigin,
   type TripPace,
+  type TripWizardPrefillV3,
 } from '@/services/travel-api';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { fonts, radius, spacing, type AppIconName } from '@/theme/highland';
@@ -109,19 +110,43 @@ function formatDigitsInput(raw: string): string {
   return digits.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 }
 
+const BUDGET_TIER_SHORT: Record<string, string> = {
+  BUDGET: 'Tiết kiệm',
+  MODERATE: 'Cân bằng',
+  COMFORT: 'Thoải mái',
+  LUXURY: 'Cao cấp',
+};
+
+const STAY_STYLE_SHORT: Record<string, string> = {
+  HOTEL: 'Khách sạn',
+  HOMESTAY: 'Homestay',
+  RESORT: 'Resort',
+  HOSTEL: 'Hostel',
+};
+
+function normalizeProfileInterests(raw?: string[]): string[] {
+  const valid = new Set(INTEREST_OPTIONS.map(o => o.id));
+  const out = (raw || [])
+    .map(s => (s === 'coffee' ? 'cafe' : s))
+    .filter(s => valid.has(s));
+  return out.length > 0 ? Array.from(new Set(out)).slice(0, 6) : ['nature', 'food', 'cafe'];
+}
+
 export function TripWizardModal({
   visible,
   initialDestination,
+  initialPrefill,
   onClose,
   onCreated,
 }: {
   visible: boolean;
   initialDestination?: Destination;
+  initialPrefill?: TripWizardPrefillV3 | null;
   onClose: () => void;
   onCreated: (trip: TripDetailV3) => void;
 }) {
   const { theme } = useAppTheme();
-  const { activeDestination, profile, setActiveTrip, refreshTrips } = useTravel();
+  const { activeDestination, destinations, profile, setActiveTrip, refreshTrips } = useTravel();
 
   const [step, setStep] = useState<1 | 2>(1);
   const [destPickerOpen, setDestPickerOpen] = useState(false);
@@ -139,7 +164,7 @@ export function TripWizardModal({
 
   const [transport, setTransport] = useState<TransportMode>(profile?.default_transport || 'FLIGHT');
   const [group, setGroup] = useState<TravelGroup>(profile?.default_group || 'SOLO');
-  const [pace, setPace] = useState<TripPace>('BALANCED');
+  const [pace, setPace] = useState<TripPace>(profile?.preferred_pace || 'BALANCED');
   const [interests, setInterests] = useState<string[]>(['nature', 'food', 'cafe']);
 
   // Budget state: defaults automatically to dynamic AI Cost Preview; manual entry required only when overriding
@@ -184,17 +209,43 @@ export function TripWizardModal({
   if (visible !== prevVisible) {
     setPrevVisible(visible);
     if (visible) {
-      const nextDest = initialDestination || activeDestination;
-      const nextTransport = profile?.default_transport || transport;
+      const prefillDest = initialPrefill?.destination_id
+        ? destinations.find(d => d.destination_id === initialPrefill.destination_id)
+        : undefined;
+      const nextDest = prefillDest || initialDestination || activeDestination;
+      const nextTransport = initialPrefill?.transport_mode || profile?.default_transport || transport;
+      const nextGroup = initialPrefill?.travel_group || profile?.default_group || group;
+      const nextPace = initialPrefill?.pace || profile?.preferred_pace || pace;
+      const nextInterests = initialPrefill?.interests?.length
+        ? normalizeProfileInterests(initialPrefill.interests)
+        : normalizeProfileInterests(profile?.travel_styles);
+      const nextStart = initialPrefill?.start_date || defaultStartDate;
+      const prefillSpan = initialPrefill?.days_count
+        ? Math.max(1, Math.min(14, initialPrefill.days_count))
+        : null;
+      const nextEnd =
+        initialPrefill?.end_date ||
+        (prefillSpan ? addDaysIso(nextStart, prefillSpan - 1) : addDaysIso(nextStart, 2));
+      const nextManualBudget =
+        initialPrefill?.budget_vnd && initialPrefill.budget_vnd >= MIN_BUDGET_VND
+          ? initialPrefill.budget_vnd
+          : null;
+      const homeCityStr = (profile?.home_city || '').trim();
+      const matchedPreset = ORIGIN_CITY_PRESETS.find(
+        o =>
+          homeCityStr.toLowerCase().includes(o.short.toLowerCase()) ||
+          homeCityStr.toLowerCase().includes(o.name.toLowerCase())
+      );
+
       setStep(1);
       setError('');
       setBudgetError('');
       setAiEstimateErr('');
       setDestination(nextDest);
-      setStartDate(defaultStartDate);
-      setEndDate(addDaysIso(defaultStartDate, 2));
-      setBudgetMode('AI');
-      setCustomBudgetText('');
+      setStartDate(nextStart);
+      setEndDate(nextEnd);
+      setBudgetMode(nextManualBudget ? 'MANUAL' : 'AI');
+      setCustomBudgetText(nextManualBudget ? formatDigitsInput(String(nextManualBudget)) : '');
       setAiEstimate(null);
       setLoadedEstimateKey('');
       setStaySelection({ mode: 'AI' });
@@ -202,23 +253,24 @@ export function TripWizardModal({
       setVisitDays({});
       setCheckIn('');
       setCheckOut('');
-      setAdultsText('2');
+      setAdultsText(nextGroup === 'FRIENDS' ? '3' : '2');
       setChildrenText('1');
       setCustomOrigin(null);
-      setOriginQuery('');
+      setOriginQuery(!matchedPreset && homeCityStr ? homeCityStr : '');
       setOriginResults([]);
       setOriginError('');
       setPickOriginOnMap(false);
-      setSelectedOrigin(defaultOriginForProfile(profile?.home_city));
+      setSelectedOrigin(matchedPreset || defaultOriginForProfile(profile?.home_city));
       setOriginDepartureTime('06:00');
       setPreferEvCharging(false);
       setIncludeRoadLeg(
         nextDest.destination_id === 'dalat' &&
           (nextTransport === 'CAR' || nextTransport === 'MOTORBIKE')
       );
-      if (profile?.default_transport) setTransport(profile.default_transport);
-      if (profile?.default_group) setGroup(profile.default_group);
-      if (profile?.travel_styles?.length) setInterests(profile.travel_styles.slice(0, 4));
+      setTransport(nextTransport);
+      setGroup(nextGroup);
+      setPace(nextPace);
+      setInterests(nextInterests);
     }
   }
 
@@ -299,6 +351,7 @@ export function TripWizardModal({
         stay_place_id: stayPlaceId,
         custom_stay: customStayPayload,
         must_include_place_ids: mustIdsKey ? mustIdsKey.split(',') : [],
+        must_include_places: mustVisitPlaces,
         origin:
           activeOriginName && activeOriginLat !== null && activeOriginLng !== null
             ? { name: activeOriginName, lat: activeOriginLat, lng: activeOriginLng }
@@ -344,6 +397,7 @@ export function TripWizardModal({
     interestKey,
     staySelection,
     mustIdsKey,
+    mustVisitPlaces,
     activeOriginName,
     activeOriginLat,
     activeOriginLng,
@@ -514,6 +568,7 @@ export function TripWizardModal({
           stay_place_id: stayPlaceId,
           custom_stay: customStay,
           must_include_place_ids: mustIds,
+          must_include_places: mustVisitPlaces,
           origin: activeOrigin,
           must_visit_days: Object.fromEntries(
             mustIds
@@ -615,6 +670,42 @@ export function TripWizardModal({
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.body}>
             {step === 1 ? (
               <>
+                {(initialPrefill || profile) && (
+                  <View
+                    style={[
+                      styles.prefillBanner,
+                      {
+                        backgroundColor: theme.primarySoft,
+                        borderColor: theme.primaryBorder,
+                      },
+                    ]}
+                  >
+                    <AppIcon
+                      name={initialPrefill ? 'sparkle' : 'check'}
+                      size={15}
+                      color={theme.primary}
+                      weight="fill"
+                    />
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text style={[styles.prefillTitle, { color: theme.ink }]}>
+                        {initialPrefill
+                          ? 'Đã tự động điền từ yêu cầu Trợ lý AI'
+                          : 'Đã tự động điền sẵn từ Hồ sơ du lịch'}
+                      </Text>
+                      <Text style={[styles.prefillSub, { color: theme.inkSecondary }]} numberOfLines={2}>
+                        {[
+                          TRANSPORT_LABELS[transport],
+                          GROUP_LABELS[group],
+                          profile?.budget_tier ? `Ngân sách ${BUDGET_TIER_SHORT[profile.budget_tier] || 'Cân bằng'}` : null,
+                          profile?.preferred_stay_style ? STAY_STYLE_SHORT[profile.preferred_stay_style] || profile.preferred_stay_style : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </Text>
+                    </View>
+                  </View>
+                )}
+
                 {/* Destination */}
                 <View style={styles.fieldGroup}>
                   <Text style={[styles.label, { color: theme.ink }]}>Điểm đến</Text>
@@ -1343,9 +1434,7 @@ export function TripWizardModal({
                         </Text>
                       </View>
                       {budgetMode === 'MANUAL' ? (
-                        <Pressable onPress={handleUseAiBudget} hitSlop={8}>
-                          <Text style={[styles.switchManualLink, { color: theme.primary }]}>Dùng mức này</Text>
-                        </Pressable>
+                        <Text style={[styles.switchManualLink, { color: theme.primary }]}>Dùng mức này</Text>
                       ) : (
                         <AppIcon name="checkCircle" size={18} color={theme.primary} weight="fill" />
                       )}
@@ -1609,9 +1698,9 @@ const styles = StyleSheet.create({
     letterSpacing: -0.3,
   },
   closeBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: radius.pill,
+    width: 36,
+    height: 36,
+    borderRadius: 10,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -2072,5 +2161,22 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontFamily: fonts.sans,
     lineHeight: 15,
+  },
+  prefillBanner: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    padding: 12,
+    borderRadius: radius.md,
+    borderWidth: 1,
+  },
+  prefillTitle: {
+    fontSize: 13,
+    fontFamily: fonts.sansBold,
+  },
+  prefillSub: {
+    fontSize: 12,
+    fontFamily: fonts.sansMedium,
+    lineHeight: 17,
   },
 });

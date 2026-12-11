@@ -19,6 +19,7 @@ from typing import Any
 from uuid import uuid4
 
 import itinerary_store as store
+import location_metadata as loc_meta
 import upgrade_store as legacy_store
 
 ROOT = Path(__file__).resolve().parent
@@ -33,10 +34,14 @@ DEFAULT_TRAVELER_PROFILE: dict[str, Any] = {
     "budget_tier": "MODERATE",
     "travel_styles": ["nature", "food", "coffee", "culture"],
     "preferred_stay_style": "HOTEL",
+    "fitness_level": "MODERATE",
+    "daily_rhythm": "BALANCED",
+    "preferred_pace": "BALANCED",
     "dietary_notes": "",
     "emergency_contact_name": "",
     "emergency_contact_phone": "",
     "ai_memory_summary": "",
+    "onboarding_completed": False,
 }
 
 
@@ -49,6 +54,10 @@ def initialize_travel_db() -> None:
             ("trip_items", "time_locked", "INTEGER NOT NULL DEFAULT 0"),
             ("trip_items", "leg_json", "TEXT"),
             ("trips", "party_json", "TEXT"),
+            ("traveler_profiles", "fitness_level", "TEXT NOT NULL DEFAULT 'MODERATE'"),
+            ("traveler_profiles", "daily_rhythm", "TEXT NOT NULL DEFAULT 'BALANCED'"),
+            ("traveler_profiles", "preferred_pace", "TEXT NOT NULL DEFAULT 'BALANCED'"),
+            ("traveler_profiles", "onboarding_completed", "INTEGER NOT NULL DEFAULT 1"),
         ):
             if column not in {row["name"] for row in db.execute(f"PRAGMA table_info({table})")}:
                 db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {declaration}")
@@ -100,6 +109,149 @@ def initialize_travel_db() -> None:
                 "CREATE INDEX IF NOT EXISTS idx_trip_items_day_order ON trip_items (day_id, sort_order, start_time)"
             )
             db.execute("PRAGMA foreign_keys = ON")
+    sync_location_metadata_table()
+
+
+def sync_location_metadata_table(*, force: bool = False) -> int:
+    """Populate/refresh the strongly-typed SQLite `location_metadata` table from curated catalogs."""
+    curated = load_curated_places(None, include_en_route=True, include_hcmc=True)
+    if not curated:
+        return 0
+    with store.connect() as db:
+        existing_count = int(db.execute("SELECT COUNT(*) FROM location_metadata").fetchone()[0])
+    if not force and existing_count >= len(curated):
+        return existing_count
+
+    now = store.utc_now()
+    rows = [
+        (
+            p["place_id"],
+            p["destination_id"],
+            p["name"],
+            p["category"],
+            p["zone_id"],
+            p["route_tag"],
+            float(p["lat"]),
+            float(p["lng"]),
+            int(p["elevation_level"]),
+            p["elevation_tier"],
+            json.dumps(p["time_of_day_tags"], ensure_ascii=False),
+            1 if p["sunset_sunrise_dependent"] else 0,
+            p["celestial_window"],
+            p["energy_level"],
+            int(p["typical_duration_min"]),
+            int(p["typical_duration_max"]),
+            json.dumps(p["operating_hours"], ensure_ascii=False),
+            p["venue_type"],
+            1 if p["rain_friendly"] else 0,
+            float(p["rain_tolerance_score"]),
+            p["solo_vibe"],
+            float(p["solo_suitability_score"]),
+            int(p["safety_level_night"]),
+            float(p["safety_score_night"]),
+            now,
+        )
+        for p in curated
+    ]
+    with store.connect() as db, db:
+        db.executemany(
+            """
+            INSERT OR REPLACE INTO location_metadata (
+                place_id, destination_id, name, category,
+                zone_id, route_tag, lat, lng, elevation_level, elevation_tier,
+                time_of_day_tags_json, sunset_sunrise_dependent, celestial_window,
+                energy_level, typical_duration_min, typical_duration_max, operating_hours_json,
+                venue_type, rain_friendly, rain_tolerance_score,
+                solo_vibe, solo_suitability_score, safety_level_night, safety_score_night,
+                updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            rows,
+        )
+    return len(rows)
+
+
+def _deserialize_location_metadata_row(row: Any) -> dict[str, Any]:
+    return {
+        "place_id": row["place_id"],
+        "destination_id": row["destination_id"],
+        "name": row["name"],
+        "category": row["category"],
+        "zone_id": row["zone_id"],
+        "route_tag": row["route_tag"],
+        "lat": float(row["lat"]),
+        "lng": float(row["lng"]),
+        "elevation_level": int(row["elevation_level"]),
+        "elevation_tier": row["elevation_tier"],
+        "time_of_day_tags": json.loads(row["time_of_day_tags_json"]),
+        "sunset_sunrise_dependent": bool(row["sunset_sunrise_dependent"]),
+        "celestial_window": row["celestial_window"],
+        "energy_level": row["energy_level"],
+        "typical_duration_min": int(row["typical_duration_min"]),
+        "typical_duration_max": int(row["typical_duration_max"]),
+        "operating_hours": json.loads(row["operating_hours_json"]),
+        "venue_type": row["venue_type"],
+        "rain_friendly": bool(row["rain_friendly"]),
+        "rain_tolerance_score": float(row["rain_tolerance_score"]),
+        "solo_vibe": row["solo_vibe"],
+        "solo_suitability_score": float(row["solo_suitability_score"]),
+        "safety_level_night": int(row["safety_level_night"]),
+        "safety_score_night": float(row["safety_score_night"]),
+    }
+
+
+def get_location_metadata(place_id: str) -> dict[str, Any] | None:
+    with store.connect() as db:
+        row = db.execute("SELECT * FROM location_metadata WHERE place_id = ?", (place_id,)).fetchone()
+    return _deserialize_location_metadata_row(row) if row else None
+
+
+def query_location_metadata(
+    *,
+    destination_id: str | None = "dalat",
+    zone_id: str | None = None,
+    rain_friendly: bool | None = None,
+    min_rain_tolerance: float | None = None,
+    max_elevation_level: int | None = None,
+    min_safety_level_night: int | None = None,
+    energy_level: str | None = None,
+    solo_vibe: str | None = None,
+    limit: int = 200,
+) -> list[dict[str, Any]]:
+    clauses: list[str] = []
+    params: list[Any] = []
+    if destination_id:
+        clauses.append("destination_id = ?")
+        params.append(destination_id.strip().lower())
+    if zone_id:
+        clauses.append("zone_id = ?")
+        params.append(zone_id.strip().lower())
+    if rain_friendly is not None:
+        clauses.append("rain_friendly = ?")
+        params.append(1 if rain_friendly else 0)
+    if min_rain_tolerance is not None:
+        clauses.append("rain_tolerance_score >= ?")
+        params.append(float(min_rain_tolerance))
+    if max_elevation_level is not None:
+        clauses.append("elevation_level <= ?")
+        params.append(int(max_elevation_level))
+    if min_safety_level_night is not None:
+        clauses.append("safety_level_night >= ?")
+        params.append(int(min_safety_level_night))
+    if energy_level:
+        clauses.append("energy_level = ?")
+        params.append(energy_level.strip().lower())
+    if solo_vibe:
+        clauses.append("solo_vibe = ?")
+        params.append(solo_vibe.strip().lower())
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    params.append(max(1, min(1000, int(limit))))
+    with store.connect() as db:
+        rows = db.execute(
+            f"SELECT * FROM location_metadata {where} ORDER BY rain_tolerance_score DESC, solo_suitability_score DESC LIMIT ?",
+            tuple(params),
+        ).fetchall()
+    return [_deserialize_location_metadata_row(r) for r in rows]
 
 
 def haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
@@ -252,20 +404,21 @@ def _normalize_place(raw: dict[str, Any], default_destination_id: str = "dalat")
     pmax = int(raw.get("price_max_vnd") or pmin)
     area = str(raw.get("area") or "CENTER")
     dest_id = str(raw.get("destination_id") or default_destination_id)
-    hours = raw.get("opening_hours") or {"open": "07:00", "close": "21:30"}
+    meta = loc_meta.derive_location_metadata(
+        {**raw, "category": cat, "destination_id": dest_id},
+        destination_id=dest_id,
+        refine_existing=False,
+    )
+    hours = meta["operating_hours"]
     tips = str(raw.get("tips") or raw.get("solo_tips") or "").strip()
     visit_dur = raw.get("visit_duration_minutes")
     if visit_dur is None:
         if cat == "STAY":
             visit_dur = 30
-        elif cat == "CAFE":
-            visit_dur = 60
-        elif cat == "FOOD":
-            visit_dur = 60
         elif cat == "UTILITY":
             visit_dur = 20
         else:
-            visit_dur = 75
+            visit_dur = int(round((meta["typical_duration_min"] + meta["typical_duration_max"]) / 2.0 / 5.0) * 5)
     return {
         "place_id": str(raw["place_id"]),
         "destination_id": dest_id,
@@ -278,7 +431,7 @@ def _normalize_place(raw: dict[str, Any], default_destination_id: str = "dalat")
         "lat": float(raw["lat"]),
         "lng": float(raw["lng"]),
         "dist_to_center_km": raw.get("dist_to_center_km"),
-        "environment": str(raw.get("environment") or "MIXED").upper(),
+        "environment": meta["venue_type"].upper(),
         "road_difficulty": str(raw.get("road_difficulty") or "EASY").upper(),
         "rating": round(float(raw.get("rating") or 4.5), 1),
         "price_min_vnd": pmin,
@@ -292,6 +445,25 @@ def _normalize_place(raw: dict[str, Any], default_destination_id: str = "dalat")
         "vibe_tags": list(raw.get("vibe_tags") or []),
         "visit_duration_minutes": int(visit_dur),
         "opening_hours": {"open": str(hours.get("open", "07:00")), "close": str(hours.get("close", "21:30"))},
+        # Strongly-typed AI scheduling metadata flags & continuous weight scores
+        "zone_id": meta["zone_id"],
+        "route_tag": meta["route_tag"],
+        "elevation_level": meta["elevation_level"],
+        "elevation_tier": meta["elevation_tier"],
+        "time_of_day_tags": meta["time_of_day_tags"],
+        "sunset_sunrise_dependent": meta["sunset_sunrise_dependent"],
+        "celestial_window": meta["celestial_window"],
+        "energy_level": meta["energy_level"],
+        "typical_duration_min": meta["typical_duration_min"],
+        "typical_duration_max": meta["typical_duration_max"],
+        "operating_hours": meta["operating_hours"],
+        "venue_type": meta["venue_type"],
+        "rain_friendly": meta["rain_friendly"],
+        "rain_tolerance_score": meta["rain_tolerance_score"],
+        "solo_vibe": meta["solo_vibe"],
+        "solo_suitability_score": meta["solo_suitability_score"],
+        "safety_level_night": meta["safety_level_night"],
+        "safety_score_night": meta["safety_score_night"],
         "highlights": list(raw.get("highlights") or raw.get("social_highlights") or []),
         "tips": tips,
         "warnings": list(raw.get("warnings") or []),
@@ -498,16 +670,28 @@ def query_places(
     elif sort_key == "distance":
         results.sort(key=lambda x: (x.get("distance_km", 9999), -x["rating"]))
     else:
-        # Recommended: balance high rating, proximity to center, and verified richness
-        results.sort(
-            key=lambda x: (
+        # Recommended / Relevance: prioritize exact & title query matches, then rating & proximity
+        def _relevance_key(x: dict[str, Any]):
+            match_rank = 0
+            if query_norm:
+                name_norm = _strip_vi_accents(x["name"].lower())
+                if name_norm == query_norm:
+                    match_rank = 4
+                elif name_norm.startswith(query_norm):
+                    match_rank = 3
+                elif query_norm in name_norm:
+                    match_rank = 2
+                else:
+                    match_rank = 1
+            return (
+                match_rank,
                 x["category"] != "UTILITY",
                 round(x["rating"], 1),
                 -(x.get("distance_km", 5.0) * 0.04),
                 x["name"],
-            ),
-            reverse=True,
-        )
+            )
+
+        results.sort(key=_relevance_key, reverse=True)
     return results[:limit]
 
 
@@ -525,10 +709,14 @@ def _build_traveler_summary(profile: dict[str, Any]) -> str:
     }
     g_map = {"SOLO": "Đi một mình", "COUPLE": "Cặp đôi", "FRIENDS": "Nhóm bạn", "FAMILY": "Gia đình"}
     b_map = {"BUDGET": "Tiết kiệm", "MODERATE": "Cân bằng", "COMFORT": "Thoải mái", "LUXURY": "Cao cấp"}
+    f_map = {"LIGHT": "Thể lực nhẹ nhàng", "MODERATE": "Thể lực vừa phải", "ACTIVE": "Năng động"}
+    r_map = {"EARLY_BIRD": "Dậy sớm", "BALANCED": "Giờ giấc cân bằng", "LATE_RISER": "Khởi hành muộn"}
     parts = [
         g_map.get(profile.get("default_group", "SOLO"), "Đi một mình"),
         t_map.get(profile.get("default_transport", "LOCAL_ONLY"), "Tự túc linh hoạt"),
         f"Ngân sách {b_map.get(profile.get('budget_tier', 'MODERATE'), 'Cân bằng')}",
+        f_map.get(profile.get("fitness_level", "MODERATE"), "Thể lực vừa phải"),
+        r_map.get(profile.get("daily_rhythm", "BALANCED"), "Giờ giấc cân bằng"),
     ]
     if profile.get("home_city"):
         parts.append(f"Từ {profile['home_city']}")
@@ -538,7 +726,17 @@ def _build_traveler_summary(profile: dict[str, Any]) -> str:
 def get_traveler_profile(user_id: str) -> dict[str, Any]:
     with store.connect() as db:
         row = db.execute("SELECT * FROM traveler_profiles WHERE user_id = ?", (user_id,)).fetchone()
+        has_existing_trip = False
+        is_demo_account = False
+        if row is None:
+            has_existing_trip = (
+                db.execute("SELECT 1 FROM trips WHERE user_id = ? LIMIT 1", (user_id,)).fetchone()
+                is not None
+            )
+            user_row = db.execute("SELECT username FROM users WHERE user_id = ?", (user_id,)).fetchone()
+            is_demo_account = bool(user_row and str(user_row["username"]).lower() == "demo_rider")
     if row is not None:
+        row_keys = set(row.keys())
         return {
             "user_id": row["user_id"],
             "display_name": row["display_name"],
@@ -548,19 +746,25 @@ def get_traveler_profile(user_id: str) -> dict[str, Any]:
             "budget_tier": row["budget_tier"],
             "travel_styles": json.loads(row["travel_styles_json"]),
             "preferred_stay_style": row["preferred_stay_style"],
+            "fitness_level": (row["fitness_level"] if "fitness_level" in row_keys and row["fitness_level"] else "MODERATE"),
+            "daily_rhythm": (row["daily_rhythm"] if "daily_rhythm" in row_keys and row["daily_rhythm"] else "BALANCED"),
+            "preferred_pace": (row["preferred_pace"] if "preferred_pace" in row_keys and row["preferred_pace"] else "BALANCED"),
             "dietary_notes": row["dietary_notes"],
             "emergency_contact_name": row["emergency_contact_name"],
             "emergency_contact_phone": row["emergency_contact_phone"],
             "ai_memory_summary": row["ai_memory_summary"],
+            "onboarding_completed": bool(row["onboarding_completed"]) if "onboarding_completed" in row_keys else True,
             "updated_at": row["updated_at"],
         }
 
     # Seed gracefully from legacy rider_profiles if user already had one
     seed = dict(DEFAULT_TRAVELER_PROFILE)
+    legacy_completed = False
     try:
         legacy = legacy_store.get_rider_profile(user_id)
         if legacy.get("display_name"):
             seed["display_name"] = legacy["display_name"]
+            legacy_completed = True
         if legacy.get("emergency_contact_name"):
             seed["emergency_contact_name"] = legacy["emergency_contact_name"]
         if legacy.get("emergency_contact_phone"):
@@ -571,6 +775,7 @@ def get_traveler_profile(user_id: str) -> dict[str, Any]:
             seed["travel_styles"] = list(legacy["travel_styles"])
     except Exception:
         pass
+    seed["onboarding_completed"] = bool(has_existing_trip or legacy_completed or is_demo_account)
     seed["ai_memory_summary"] = _build_traveler_summary(seed)
     return {"user_id": user_id, **seed, "updated_at": None}
 
@@ -578,6 +783,12 @@ def get_traveler_profile(user_id: str) -> dict[str, Any]:
 def upsert_traveler_profile(user_id: str, updates: dict[str, Any]) -> dict[str, Any]:
     current = get_traveler_profile(user_id)
     merged = {**current, **{k: v for k, v in updates.items() if v is not None}}
+    onboarding_done = (
+        bool(updates["onboarding_completed"])
+        if "onboarding_completed" in updates and updates["onboarding_completed"] is not None
+        else True
+    )
+    merged["onboarding_completed"] = onboarding_done
     merged["ai_memory_summary"] = _build_traveler_summary(merged)
     now = store.utc_now()
     with store.connect() as db, db:
@@ -585,9 +796,11 @@ def upsert_traveler_profile(user_id: str, updates: dict[str, Any]) -> dict[str, 
             """
             INSERT INTO traveler_profiles (
                 user_id, display_name, home_city, default_transport, default_group,
-                budget_tier, travel_styles_json, preferred_stay_style, dietary_notes,
-                emergency_contact_name, emergency_contact_phone, ai_memory_summary, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                budget_tier, travel_styles_json, preferred_stay_style,
+                fitness_level, daily_rhythm, preferred_pace,
+                dietary_notes, emergency_contact_name, emergency_contact_phone,
+                ai_memory_summary, onboarding_completed, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(user_id) DO UPDATE SET
                 display_name = excluded.display_name,
                 home_city = excluded.home_city,
@@ -596,10 +809,14 @@ def upsert_traveler_profile(user_id: str, updates: dict[str, Any]) -> dict[str, 
                 budget_tier = excluded.budget_tier,
                 travel_styles_json = excluded.travel_styles_json,
                 preferred_stay_style = excluded.preferred_stay_style,
+                fitness_level = excluded.fitness_level,
+                daily_rhythm = excluded.daily_rhythm,
+                preferred_pace = excluded.preferred_pace,
                 dietary_notes = excluded.dietary_notes,
                 emergency_contact_name = excluded.emergency_contact_name,
                 emergency_contact_phone = excluded.emergency_contact_phone,
                 ai_memory_summary = excluded.ai_memory_summary,
+                onboarding_completed = excluded.onboarding_completed,
                 updated_at = excluded.updated_at
             """,
             (
@@ -611,10 +828,14 @@ def upsert_traveler_profile(user_id: str, updates: dict[str, Any]) -> dict[str, 
                 merged.get("budget_tier", "MODERATE"),
                 json.dumps(merged.get("travel_styles") or ["nature", "food", "coffee"], ensure_ascii=False),
                 merged.get("preferred_stay_style", "HOTEL"),
+                merged.get("fitness_level", "MODERATE"),
+                merged.get("daily_rhythm", "BALANCED"),
+                merged.get("preferred_pace", "BALANCED"),
                 str(merged.get("dietary_notes") or "").strip(),
                 str(merged.get("emergency_contact_name") or "").strip(),
                 str(merged.get("emergency_contact_phone") or "").strip(),
                 merged["ai_memory_summary"],
+                1 if onboarding_done else 0,
                 now,
             ),
         )

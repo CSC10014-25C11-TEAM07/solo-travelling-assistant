@@ -185,7 +185,7 @@ export function SocialImportModal({
                     style={{ flex: 1 }}
                     onPress={() => {
                       void toggleSavePlace(result.place);
-                      setFeedbackMsg(`Đã lưu "${result.place.name}" vào danh sách Đã lưu.`);
+                      setFeedbackMsg(`Đã lưu "${result.place.name}" vào mục Đã Lưu trong Hồ Sơ.`);
                     }}
                   />
                   <ActionButton

@@ -11,10 +11,11 @@ Powered by Google Gemini Interactions API (`google-genai`) with grounded backend
 
 from __future__ import annotations
 
+import copy
+from datetime import date, timedelta
 import json
 import logging
 import os
-import copy
 import re
 import unicodedata
 from typing import Any
@@ -198,22 +199,225 @@ def _detect_mentioned_destination(message: str, default_dest_id: str | None = No
 
 
 def _detect_category_hints(message: str) -> list[str]:
-    """Return all relevant place categories mentioned in the query (supports multi-category prompts)."""
-    n = _norm(message)
+    """Return all relevant place categories mentioned in the query (strict intent matching)."""
+    n = f" {_norm(message)} "
     cats: list[str] = []
     if any(k in n for k in ("tram sac", "sac xe", "vinfast", "cay xang", "do xang", "petrolimex", "sua xe", "va vo", "cuu ho")):
         cats.append("UTILITY")
     if any(k in n for k in ("tram dung", "dung chan", "nghi chan")):
         cats.append("EN_ROUTE_REST")
-    if any(k in n for k in ("khach san", "homestay", "resort", "hotel", "luu tru", "cho o", "hostel")):
+    if any(k in n for k in ("khach san", "homestay", "resort", "hotel", "luu tru", "cho o", "hostel", "villa")):
         cats.append("STAY")
-    if any(k in n for k in ("ca phe", "cafe", "coffee", "tiem tra")):
+    if any(k in n for k in ("ca phe", "cafe", "coffee", "tiem tra", "tra chieu", "tra sua", "quan tra", "uong nuoc", "ngoi chill")):
         cats.append("CAFE")
-    if any(k in n for k in ("an gi", "quan an", "nha hang", "an sang", "an trua", "an toi", "lau", "nuong", "hai san", "dac san", "am thuc", "banh can", "chay", "pho", "bun")):
+    if any(k in n for k in (
+        "an gi", "quan an", "nha hang", "an sang", "an trua", "an toi", "an vat",
+        "lau ", "nuong", "bbq", "hai san", "dac san", "am thuc", "do an", "mon an",
+        "banh can", "banh uot", "banh mi", "chay", " pho ", " bun ", "com lam", "com nieu",
+    )):
         cats.append("FOOD")
-    if any(k in n for k in ("tham quan", "di choi", "check in", "checkin", "chup anh", "ngam canh", "san may", "bien", "thac ", "ho ", "chua", "bao tang", "dinh ", "vuon hoa", "di tich", "diem dep", "truot", "trai nghiem", "kham pha")):
+    if any(k in n for k in (
+        "tham quan", "diem tham quan", "dia diem tham quan", "cho tham quan", "noi tham quan",
+        "di choi", "khu du lich", "danh lam", "thang canh", "sightseeing", "attraction",
+        "check in", "checkin", "chup anh", "ngam canh", "san may", "bai bien", "bien ",
+        "thac ", "ho ", "chua ", "nha tho", "bao tang", "dinh ", "vuon hoa", "doi thong",
+        "di tich", "cong vien", "lang hoa", "diem dep", "canh dep", "truot", "trai nghiem", "kham pha",
+    )):
         cats.extend(["SIGHTSEEING", "EXPERIENCE"])
     return list(dict.fromkeys(cats))
+
+
+def _detect_explicit_destination(message: str) -> dict[str, Any] | None:
+    n = _norm(message)
+    for dest in tstore.load_destinations():
+        d_norm = _norm(dest["name"])
+        if d_norm in n or dest["destination_id"] in n:
+            return dict(dest)
+    return None
+
+
+def _parse_trip_generation_intent(
+    message: str,
+    default_dest_id: str | None,
+    profile: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Parse natural-language trip creation requests (e.g. 'Lập lịch trình Đà Lạt 4N3Đ, đi 1 mình, ngân sách 4 triệu').
+
+    Returns None when the message is NOT a new-trip creation request (e.g. editing an existing trip or asking Q&A).
+    """
+    n = f" {_norm(message)} "
+
+    # Never confuse existing-trip editing/Q&A with creating a brand new itinerary
+    if any(
+        k in n
+        for k in (
+            "lich trinh cua", "lich trinh hien", "tom tat lich", "doi lich", "doi diem",
+            "doi dia diem", "dieu chinh lich", "chinh sua lich", "rut gon lich", "xoa lich",
+            "hom nay di dau", "ngay mai di dau", "co du khong", "bao nhieu tien",
+        )
+    ):
+        return None
+
+    has_create_verb = any(
+        k in n
+        for k in (
+            "lap lich", "tao lich", "len lich", "len ke hoach", "tao chuyen",
+            "xep lich", "lap ke hoach", "goi y lich trinh", "build itinerary",
+            "plan a trip", "plan trip", "create itinerary", "create trip",
+        )
+    )
+
+    # Duration parsing: "4N3Đ", "4 ngày 3 đêm", "3 ngày", "cuối tuần", "trong ngày"
+    days_count: int | None = None
+    m_nd = re.search(r"\b(\d{1,2})\s*n\s*(\d{1,2})\s*d\b", n)
+    m_days = re.search(r"\b(\d{1,2})\s*(?:ngay|days?)\b", n)
+    if m_nd:
+        days_count = max(1, min(14, int(m_nd.group(1))))
+    elif m_days:
+        days_count = max(1, min(14, int(m_days.group(1))))
+    elif any(k in n for k in ("cuoi tuan", "weekend")):
+        days_count = 2
+    elif any(k in n for k in ("trong ngay", "di ve trong ngay", "1 ngay")):
+        days_count = 1
+
+    explicit_dest = _detect_explicit_destination(message)
+
+    # Allow shorthand like "Lịch trình Đà Lạt 4N3Đ..." even without an explicit verb
+    if not has_create_verb:
+        if not ("lich trinh" in n and (days_count is not None or explicit_dest is not None)):
+            return None
+
+    # Travel group parsing
+    explicit_group: str | None = None
+    if any(k in n for k in ("1 minh", "mot minh", "solo", "di le")):
+        explicit_group = "SOLO"
+    elif any(k in n for k in ("cap doi", "2 nguoi", "hai nguoi", "nguoi yeu", "vo chong", "couple", "honeymoon")):
+        explicit_group = "COUPLE"
+    elif any(k in n for k in ("gia dinh", "bo me", "tre em", "con nho", "family", "ba me")):
+        explicit_group = "FAMILY"
+    elif any(k in n for k in ("nhom ban", "ban be", "hoi ban", "friends", "team")) or re.search(r"\b([3-9]|1[0-5])\s*nguoi\b", n):
+        explicit_group = "FRIENDS"
+
+    # Budget parsing: "4 triệu", "4.5tr", "4tr5", "4.000.000đ", "4000k"
+    budget_vnd: int | None = None
+    m_tr_split = re.search(r"\b(\d{1,2})\s*(?:trieu|tr)\s*(\d)\b", n)
+    m_tr = re.search(r"\b(\d+(?:[.,]\d+)?)\s*(?:trieu|tr|cu)\b", n)
+    m_k = re.search(r"\b(\d{3,5})\s*(?:k|nghin|ngan)\b", n)
+    m_full = re.search(r"\b(\d{1,3}(?:[.,]\d{3}){2,})\s*(?:d|vnd|dong)?\b", n)
+    if m_tr_split:
+        cand_b = int(m_tr_split.group(1)) * 1_000_000 + int(m_tr_split.group(2)) * 100_000
+    elif m_tr:
+        cand_b = int(round(float(m_tr.group(1).replace(",", ".")) * 1_000_000))
+    elif m_k:
+        cand_b = int(m_k.group(1)) * 1_000
+    elif m_full:
+        cand_b = int(re.sub(r"[.,]", "", m_full.group(1)))
+    else:
+        cand_b = 0
+    if 200_000 <= cand_b <= 500_000_000:
+        budget_vnd = cand_b
+
+    # Transport mode parsing
+    explicit_transport: str | None = None
+    if any(k in n for k in ("may bay", "flight", "di bay", "ve may bay")):
+        explicit_transport = "FLIGHT"
+    elif any(k in n for k in ("o to", "oto", "xe hoi", "tu lai", " car ")):
+        explicit_transport = "CAR"
+    elif any(k in n for k in ("xe may", "phuot", "motorbike")):
+        explicit_transport = "MOTORBIKE"
+    elif any(k in n for k in ("xe khach", "xe giuong nam", "limousine", " bus ")):
+        explicit_transport = "BUS"
+    elif any(k in n for k in ("tau hoa", "tau lua", " train ")):
+        explicit_transport = "TRAIN"
+
+    # Pace parsing
+    explicit_pace: str | None = None
+    if any(k in n for k in ("thong tha", "nhe nhang", "thu gian", "chill", "relaxed", "nghi duong")):
+        explicit_pace = "RELAXED"
+    elif any(k in n for k in ("day dac", "nhieu diem", "kham pha nhieu", "packed", "toi da")):
+        explicit_pace = "PACKED"
+
+    # Interests parsing
+    parsed_interests: list[str] = []
+    interest_cues = (
+        ("cloud_hunting", ("san may", "binh minh")),
+        ("nature", ("thien nhien", "rung thong", "thac", "ho ", "nui", "bien")),
+        ("cafe", ("ca phe", "cafe", "coffee", "tiem tra")),
+        ("food", ("am thuc", "an uong", "dac san", "quan ngon", "food tour")),
+        ("checkin", ("chup anh", "check in", "checkin", "song ao")),
+        ("culture", ("van hoa", "lich su", "kien truc", "bao tang", "chua", "di tich")),
+        ("relax", ("thu gian", "nghi duong", "chill", "yen tinh")),
+        ("nightlife", ("cho dem", "pho toi", "ve dem", "bar", "pub")),
+    )
+    for iid, cues in interest_cues:
+        if any(c in n for c in cues):
+            parsed_interests.append(iid)
+
+    # Start date parsing (optional explicit YYYY-MM-DD or DD/MM)
+    start_dt = date.today() + timedelta(days=1)
+    m_iso = re.search(r"\b(20\d{2}-\d{2}-\d{2})\b", n)
+    m_dm = re.search(r"\b(\d{1,2})/(\d{1,2})(?:/(20\d{2}))?\b", n)
+    if m_iso:
+        try:
+            start_dt = date.fromisoformat(m_iso.group(1))
+        except ValueError:
+            pass
+    elif m_dm:
+        try:
+            yr = int(m_dm.group(3)) if m_dm.group(3) else date.today().year
+            cand_dt = date(yr, int(m_dm.group(2)), int(m_dm.group(1)))
+            if cand_dt < date.today() and not m_dm.group(3):
+                cand_dt = date(yr + 1, int(m_dm.group(2)), int(m_dm.group(1)))
+            start_dt = cand_dt
+        except ValueError:
+            pass
+
+    dest = explicit_dest or _detect_mentioned_destination(message, default_dest_id)
+    eff_days = days_count if days_count is not None else 3
+    end_dt = start_dt + timedelta(days=eff_days - 1)
+
+    prof_styles = [
+        ("cafe" if s == "coffee" else s)
+        for s in (profile.get("travel_styles") or ["nature", "food", "cafe"])
+    ]
+    eff_interests = parsed_interests if parsed_interests else list(dict.fromkeys(prof_styles))[:5]
+    eff_group = explicit_group or str(profile.get("default_group") or "SOLO")
+    eff_transport = explicit_transport or str(profile.get("default_transport") or "LOCAL_ONLY")
+    eff_pace = explicit_pace or str(profile.get("preferred_pace") or "BALANCED")
+
+    # Auto-generate directly whenever the prompt gives concrete details (days, budget, group, or named destination)
+    should_auto_generate = bool(
+        days_count is not None
+        or budget_vnd is not None
+        or explicit_group is not None
+        or explicit_dest is not None
+    )
+
+    return {
+        "destination": dest,
+        "days_count": eff_days,
+        "nights": max(0, eff_days - 1),
+        "start_date": start_dt,
+        "end_date": end_dt,
+        "travel_group": eff_group,
+        "transport_mode": eff_transport,
+        "pace": eff_pace,
+        "budget_vnd": budget_vnd,
+        "interests": eff_interests,
+        "should_auto_generate": should_auto_generate,
+        "prefill": {
+            "destination_id": dest["destination_id"],
+            "destination_name": dest["name"],
+            "days_count": eff_days,
+            "start_date": start_dt.isoformat(),
+            "end_date": end_dt.isoformat(),
+            "transport_mode": eff_transport,
+            "travel_group": eff_group,
+            "pace": eff_pace,
+            "budget_vnd": budget_vnd,
+            "interests": eff_interests,
+        },
+    }
 
 
 def _detect_category_hint(message: str) -> str | None:
@@ -466,7 +670,10 @@ def _execute_replan_from_llm(
     if not options:
         return "Mình chưa tìm được phương án phù hợp với giờ mở cửa và các điểm đã khóa.", None, []
 
-    before = [it for it in day["items"] if it["status"] != "SKIPPED"]
+    before = [
+        it for it in day["items"]
+        if it["status"] != "SKIPPED" and not planner.is_return_to_stay_item(it)
+    ]
     before_rows = {it["item_id"]: (it["title"], it["start_time"], it["end_time"]) for it in before}
 
     def describe(entry):
@@ -474,7 +681,10 @@ def _execute_replan_from_llm(
 
     preview_options: list[dict[str, Any]] = []
     for opt in options[:3]:
-        after = [it for it in opt["proposed_items"] if it["status"] != "SKIPPED"]
+        after = [
+            it for it in opt["proposed_items"]
+            if it["status"] != "SKIPPED" and not planner.is_return_to_stay_item(it)
+        ]
         after_rows = {it["item_id"]: (it["title"], it["start_time"], it["end_time"]) for it in after}
         diffs = [
             (before_rows.get(iid), after_rows.get(iid))
@@ -725,14 +935,20 @@ def _chat_replan_preview(
     if not options:
         return "Mình chưa tìm được phương án phù hợp với giờ mở cửa và các điểm đã khóa.", None, []
 
-    before = [it for it in day["items"] if it["status"] != "SKIPPED"]
+    before = [
+        it for it in day["items"]
+        if it["status"] != "SKIPPED" and not planner.is_return_to_stay_item(it)
+    ]
     before_rows = {it["item_id"]: (it["title"], it["start_time"], it["end_time"]) for it in before}
 
     def describe(entry):
         return f"{entry[1]}–{entry[2]} · {entry[0]}" if entry else "—"
 
     def compute_changes(opt_items: list[dict[str, Any]]) -> list[dict[str, str]]:
-        after = [it for it in opt_items if it["status"] != "SKIPPED"]
+        after = [
+            it for it in opt_items
+            if it["status"] != "SKIPPED" and not planner.is_return_to_stay_item(it)
+        ]
         after_rows = {it["item_id"]: (it["title"], it["start_time"], it["end_time"]) for it in after}
         diffs = [
             (before_rows.get(iid), after_rows.get(iid))
@@ -931,6 +1147,117 @@ def chat_with_concierge(
             })
             quick_replies = [f"Lập lịch trình {dest['name']} 3 ngày"]
 
+    # 4b. Direct AI Itinerary Generation from specific natural-language prompts
+    elif (trip_spec := _parse_trip_generation_intent(message, default_dest, profile)) is not None:
+        dest = trip_spec["destination"]
+        if trip_spec["should_auto_generate"]:
+            intent = "TRIP_GENERATED"
+            generated = planner.generate_realistic_trip(
+                user_id=user_id,
+                destination=dest,
+                start_date=trip_spec["start_date"],
+                end_date=trip_spec["end_date"],
+                transport_mode=trip_spec["transport_mode"],
+                travel_group=trip_spec["travel_group"],
+                pace=trip_spec["pace"],
+                interests=trip_spec["interests"],
+                budget_vnd=trip_spec["budget_vnd"],
+                ai_suggested_budget=(trip_spec["budget_vnd"] is None),
+            )
+            saved_trip = tstore.create_trip(
+                user_id,
+                trip_meta=generated["trip_meta"],
+                days=generated["days"],
+                bookings=generated["bookings"],
+                checklist=generated["checklist"],
+                set_active=True,
+            )
+            enriched_trip = planner.enrich_trip(saved_trip, include_weather=False)
+            bsum = enriched_trip.get("budget_summary") or {}
+            total_est = int(bsum.get("total_estimated_vnd") or 0)
+            total_stops = sum(
+                1
+                for d in enriched_trip.get("days") or []
+                for it in d.get("items") or []
+                if it.get("status") != "SKIPPED" and not planner.is_return_to_stay_item(it)
+            )
+            group_vi = {
+                "SOLO": "Đi 1 mình",
+                "COUPLE": "Cặp đôi",
+                "FRIENDS": "Nhóm bạn",
+                "FAMILY": "Gia đình",
+            }.get(trip_spec["travel_group"], "Tự túc")
+            duration_label = (
+                f"{trip_spec['days_count']}N{trip_spec['nights']}Đ"
+                if trip_spec["nights"] > 0
+                else "Trong ngày"
+            )
+            budget_line = (
+                f"Ngân sách mục tiêu: **{trip_spec['budget_vnd']:,}đ** · Dự toán: **{total_est:,}đ**".replace(",", ".")
+                if trip_spec["budget_vnd"]
+                else f"Dự toán AI tối ưu: **{total_est:,}đ**".replace(",", ".")
+            )
+            day_lines: list[str] = []
+            for d in (enriched_trip.get("days") or [])[:5]:
+                highlights = [
+                    it["title"]
+                    for it in d.get("items") or []
+                    if it.get("item_type") not in ("STAY", "TRANSPORT", "NOTE") and it.get("status") != "SKIPPED"
+                ][:3]
+                if highlights:
+                    day_lines.append(f"• **Ngày {d['day_number']}**: {', '.join(highlights)}")
+                else:
+                    day_lines.append(f"• **Ngày {d['day_number']}**: {d.get('title') or dest['name']}")
+
+            reply_text = "\n".join([
+                f"Mình đã lập xong lịch trình **{enriched_trip['title']}** ({duration_label} · {group_vi}) và lưu sẵn vào mục **Lịch trình** của bạn!",
+                budget_line,
+                "",
+                *day_lines,
+                "",
+                "Chạm **«Xem lịch trình ngay»** bên dưới để mở chi tiết từng khung giờ hoặc bấm **«Tùy chỉnh thông số»** nếu bạn muốn đổi ngày, nơi ở hay điểm mong muốn.",
+            ])
+            rich_cards.append({
+                "type": "TRIP_GENERATED",
+                "trip_id": enriched_trip["trip_id"],
+                "title": enriched_trip["title"],
+                "destination_id": dest["destination_id"],
+                "destination_name": dest["name"],
+                "days_count": trip_spec["days_count"],
+                "nights": trip_spec["nights"],
+                "start_date": trip_spec["start_date"].isoformat(),
+                "end_date": trip_spec["end_date"].isoformat(),
+                "travel_group": trip_spec["travel_group"],
+                "transport_mode": trip_spec["transport_mode"],
+                "budget_vnd": trip_spec["budget_vnd"],
+                "estimated_total_vnd": total_est,
+                "stops_count": total_stops,
+                "summary": enriched_trip.get("ai_summary") or "",
+                "prefill": trip_spec["prefill"],
+            })
+            quick_replies = [
+                f"Thời tiết {dest['name']} tuần này",
+                "Trời mưa, đổi lịch ngày 1 sang điểm trong nhà",
+                f"Quán ăn ngon ở {dest['name']}",
+            ]
+        else:
+            intent = "TRIP_WIZARD_PREFILL"
+            reply_text = (
+                f"Mình đã chuẩn bị sẵn trình tạo lịch trình cho **{dest['name']}** với thói quen từ hồ sơ của bạn. "
+                "Chạm nút bên dưới để chọn ngày đi, ngân sách và điểm yêu thích nhé!"
+            )
+            rich_cards.append({
+                "type": "TRIP_WIZARD_CTA",
+                "title": f"Lập lịch trình {dest['name']} thông minh",
+                "subtitle": "Đã điền sẵn phương tiện, nhóm đi & phong cách từ hồ sơ của bạn",
+                "destination_id": dest["destination_id"],
+                "prefill": trip_spec["prefill"],
+            })
+            quick_replies = [
+                f"Lập lịch trình {dest['name']} 3N2Đ, đi 1 mình, ngân sách 3 triệu",
+                f"Lập lịch trình {dest['name']} 4N3Đ, cặp đôi, ngân sách 6 triệu",
+            ]
+
     # 5. Unified LLM-First Concierge (sees full active trip, live weather, multi-category places & history;
     #    decides intelligently between answering, proposing schedule replan, logging expenses, showing weather,
     #    or opening trip wizard. Deterministic synthesis runs ONLY if LLM is offline/unavailable.)
@@ -992,16 +1319,23 @@ def chat_with_concierge(
                 fix_hits = [p for p in candidates if "rescue" in (p.get("interests") or []) or p["place_id"].startswith("UT-FIX")]
                 if fix_hits:
                     candidates = fix_hits
+        # Enforce strict category alignment whenever the user's intent specifies explicit categories
+        allowed_cats = set(cat_hints) if cat_hints else None
+        if allowed_cats:
+            candidates = [p for p in candidates if p.get("category") in allowed_cats]
+
         # If non-curated city (e.g. Đà Nẵng, Phú Quốc, Hà Nội), enrich with live OSM POIs
         if not candidates:
             candidates = ext.fetch_overpass_pois(
                 float(dest["center_lat"]),
                 float(dest["center_lng"]),
-                kind=cat_hint or "SIGHTSEEING",
+                kind=cat_hint or ("SIGHTSEEING" if (allowed_cats and "SIGHTSEEING" in allowed_cats) else "SIGHTSEEING"),
                 destination_id=dest["destination_id"],
                 radius_m=6000,
                 limit=8,
             )
+            if allowed_cats:
+                candidates = [p for p in candidates if p.get("category") in allowed_cats]
 
         # Rank candidates by keyword overlap + rating
         tokens = [t for t in re.findall(r"[a-z0-9]+", n) if len(t) >= 3]
@@ -1130,8 +1464,14 @@ def chat_with_concierge(
                 rich_cards.append({"type": "WEATHER_CARD", "weather": weather_data})
 
             cand_map = {p["place_id"]: p for p in top_cands}
-            valid_ids = [pid for pid in (ai_json.get("suggested_place_ids") or []) if pid in cand_map]
+            valid_ids = [
+                pid
+                for pid in (ai_json.get("suggested_place_ids") or [])
+                if pid in cand_map and (not allowed_cats or cand_map[pid].get("category") in allowed_cats)
+            ]
             suggested = [cand_map[pid] for pid in valid_ids[:4]]
+            if not suggested and allowed_cats and top_cands and action == "ANSWER":
+                suggested = [p for p in top_cands if p.get("category") in allowed_cats][:4]
         else:
             # Grounded deterministic fallback ONLY when LLM is offline or unreachable
             if wants_weather:
@@ -1216,6 +1556,17 @@ def chat_with_concierge(
                 "title": f"Lập lịch trình {dest['name']} thông minh",
                 "subtitle": "Chọn số ngày, phương tiện, ngân sách — AI xếp tuyến hợp lý trong 10 giây",
                 "destination_id": dest["destination_id"],
+                "prefill": {
+                    "destination_id": dest["destination_id"],
+                    "destination_name": dest["name"],
+                    "transport_mode": str(profile.get("default_transport") or "LOCAL_ONLY"),
+                    "travel_group": str(profile.get("default_group") or "SOLO"),
+                    "pace": str(profile.get("preferred_pace") or "BALANCED"),
+                    "interests": [
+                        ("cafe" if s == "coffee" else s)
+                        for s in (profile.get("travel_styles") or ["nature", "food", "cafe"])
+                    ][:5],
+                },
             })
         if not quick_replies:
             quick_replies = [

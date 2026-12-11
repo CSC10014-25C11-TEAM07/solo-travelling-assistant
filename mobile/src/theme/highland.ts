@@ -6,6 +6,7 @@
 
 import {
   darkPalette,
+  displayFonts,
   fonts,
   getCategoryMeta,
   getDifficultyMeta,
@@ -29,6 +30,7 @@ import {
 
 export {
   darkPalette,
+  displayFonts,
   fonts,
   getCategoryMeta,
   getDifficultyMeta,

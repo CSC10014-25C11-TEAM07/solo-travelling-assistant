@@ -35,7 +35,7 @@ const FALLBACK_DALAT: Destination = {
   lng: 108.4583,
   center_lat: 11.9424,
   center_lng: 108.4375,
-  hero_image_url: '/api/v1/places/photos/dl-sg-008.jpg',
+  hero_image_url: '/api/v1/places/photos/dalat-hero-hd.jpg',
   catalog_status: 'CURATED',
 };
 
@@ -53,7 +53,7 @@ type TravelContextValue = {
   setActiveTrip: (t: TripDetailV3 | null) => void;
   selectTrip: (tripId: string) => Promise<TripDetailV3 | null>;
   toggleSavePlace: (place: Partial<PlaceV3> & { place_id: string }) => Promise<boolean>;
-  refreshAll: () => Promise<void>;
+  refreshAll: () => Promise<TravelerProfileV3 | null>;
   refreshTrips: (focusTripId?: string) => Promise<void>;
   refreshSaved: () => Promise<void>;
   resetTravelState: () => void;
@@ -112,7 +112,7 @@ export function TravelProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const refreshAll = useCallback(async () => {
+  const refreshAll = useCallback(async (): Promise<TravelerProfileV3 | null> => {
     setLoading(true);
     try {
       const [prof, dests, saved, tripList] = await Promise.all([
@@ -140,6 +140,7 @@ export function TravelProvider({ children }: { children: ReactNode }) {
           setActiveTrip(null);
         }
       }
+      return prof;
     } finally {
       setLoading(false);
     }

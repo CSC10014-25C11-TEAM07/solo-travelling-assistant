@@ -36,15 +36,15 @@ export type LeafletMapInput = {
 export function buildLeafletHtml(input: LeafletMapInput): string {
   const isDark = Boolean(input.darkMode);
   const safeData = JSON.stringify(input).replace(/</g, '\\u003c');
-  const mapBg = isDark ? '#0B1220' : '#EEF2F7';
+  const mapBg = isDark ? '#0B1220' : '#EFF3FF';
   const popupBg = isDark ? '#131D31' : '#FFFFFF';
-  const popupBorder = isDark ? '#253552' : '#E2E8F0';
-  const popupTitle = isDark ? '#F1F5F9' : '#0F172A';
-  const popupSub = isDark ? '#94A3B8' : '#64748B';
-  const ctrlBg = isDark ? 'rgba(19, 29, 49, 0.94)' : 'rgba(255, 255, 255, 0.95)';
-  const ctrlText = isDark ? '#F1F5F9' : '#0F172A';
-  const routeColor = isDark ? '#3B9EFF' : '#006CE4';
-  const altColor = '#E5484D';
+  const popupBorder = isDark ? '#253552' : '#9ECAE1';
+  const popupTitle = isDark ? '#F1F5F9' : '#072549';
+  const popupSub = isDark ? '#94A3B8' : '#335375';
+  const ctrlBg = isDark ? '#131D31' : '#FFFFFF';
+  const ctrlText = isDark ? '#F1F5F9' : '#072549';
+  const routeColor = isDark ? '#6BAED6' : '#08519C';
+  const altColor = '#3182BD';
   const pinRing = isDark ? '#131D31' : '#FFFFFF';
   const defaultLat = input.center?.lat ?? 11.9424;
   const defaultLng = input.center?.lng ?? 108.4375;
@@ -69,38 +69,35 @@ export function buildLeafletHtml(input: LeafletMapInput): string {
       display: flex; flex-direction: column; gap: 6px;
     }
     .map-fab {
-      display: inline-flex; align-items: center; gap: 5px;
-      padding: 8px 12px; border-radius: 999px;
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 8px 12px; border-radius: 8px;
       background: ${ctrlBg}; color: ${ctrlText};
-      border: 1px solid ${popupBorder};
+      border: 1.5px solid ${popupBorder};
       font-size: 11.5px; font-weight: 700; cursor: pointer;
-      box-shadow: 0 4px 12px rgba(15,23,42,0.18);
     }
-    .map-fab:active { transform: scale(0.96); }
+    .map-fab:active { opacity: 0.84; }
     .map-fab svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
     .pin {
       width: 32px; height: 32px; border-radius: 50%;
       display: flex; align-items: center; justify-content: center;
       color: #fff; font-weight: 800; font-size: 13px;
-      border: 2.5px solid ${pinRing};
-      box-shadow: 0 3px 10px rgba(15,23,42,0.28);
+      border: 2px solid ${pinRing};
       transition: transform 0.15s ease;
     }
     .pin.selected {
       transform: scale(1.22);
-      box-shadow: 0 0 0 4px rgba(0,108,228,0.28), 0 6px 16px rgba(15,23,42,0.35);
+      box-shadow: 0 0 0 4px rgba(49, 130, 189, 0.34);
     }
-    .pin svg { width: 15px; height: 15px; stroke: #fff; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+    .pin svg { width: 15px; height: 15px; stroke: #fff; fill: #fff; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
     .user-wrap { position: relative; width: 36px; height: 36px; }
     .user-pulse {
       position: absolute; inset: 0; border-radius: 50%;
-      background: rgba(0, 108, 228, 0.34);
+      background: rgba(107, 174, 214, 0.42);
       animation: pulse 1.8s infinite;
     }
     .user-core {
       position: absolute; inset: 9px; border-radius: 50%;
-      background: #006CE4; border: 3px solid #FFFFFF;
-      box-shadow: 0 2px 10px rgba(0,108,228,0.55);
+      background: #08519C; border: 3px solid #FFFFFF;
     }
     @keyframes pulse {
       0% { transform: scale(0.8); opacity: 0.9; }
@@ -108,10 +105,10 @@ export function buildLeafletHtml(input: LeafletMapInput): string {
       100% { transform: scale(1.65); opacity: 0; }
     }
     .leaflet-popup-content-wrapper {
-      border-radius: 14px;
+      border-radius: 10px;
       background: ${popupBg};
-      border: 1px solid ${popupBorder};
-      box-shadow: 0 8px 24px rgba(15,23,42,0.18);
+      border: 1.5px solid ${popupBorder};
+      box-shadow: none;
     }
     .leaflet-popup-tip { background: ${popupBg}; }
     .popup-title { font-weight: 700; color: ${popupTitle}; font-size: 13px; margin-bottom: 2px; }
@@ -150,21 +147,21 @@ export function buildLeafletHtml(input: LeafletMapInput): string {
       VISITED: '<svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>',
     };
     const CAT_COLOR = {
-      STAY: '#6D28D9',
-      CAFE: '#9A3412',
-      COFFEE: '#9A3412',
-      FOOD: '#C2410C',
-      SIGHTSEEING: '#006CE4',
-      ACTIVITY: '#0284C7',
-      TRANSPORT: '#475569',
-      REST_STOP: '#0284C7',
-      EN_ROUTE_REST: '#0284C7',
-      EV_CHARGING: '#059669',
-      FUEL: '#D97706',
-      REPAIR: '#475569',
-      MEDICAL: '#DC2626',
-      RENTAL: '#0369A1',
-      UTILITY: '#DC2626',
+      STAY: '#08519C',
+      CAFE: '#1F639B',
+      COFFEE: '#1F639B',
+      FOOD: '#08519C',
+      SIGHTSEEING: '#3182BD',
+      ACTIVITY: '#3182BD',
+      TRANSPORT: '#335375',
+      REST_STOP: '#3182BD',
+      EN_ROUTE_REST: '#3182BD',
+      EV_CHARGING: '#157A3B',
+      FUEL: '#9A4B08',
+      REPAIR: '#1E4068',
+      MEDICAL: '#B91C1C',
+      RENTAL: '#08519C',
+      UTILITY: '#1E4068',
     };
 
     const map = L.map('map', {
@@ -223,7 +220,7 @@ export function buildLeafletHtml(input: LeafletMapInput): string {
     (DATA.markers || []).forEach(m => {
       const isVisited = m.status === 'VISITED' || m.status === 'DONE';
       const isSelected = DATA.selectedId && DATA.selectedId === m.id;
-      const bg = isVisited ? '#0F9D58' : (CAT_COLOR[m.category] || '#006CE4');
+      const bg = isVisited ? '#157A3B' : (CAT_COLOR[m.category] || '#08519C');
       const inner = (typeof m.order === 'number' && m.order > 0)
         ? String(m.order)
         : (isVisited ? ICONS.VISITED : (ICONS[m.category] || ICONS.SIGHTSEEING));

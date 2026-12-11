@@ -7,6 +7,10 @@ import {
   BeVietnamPro_700Bold,
   BeVietnamPro_800ExtraBold,
 } from '@expo-google-fonts/be-vietnam-pro';
+import {
+  DancingScript_600SemiBold,
+  DancingScript_700Bold,
+} from '@expo-google-fonts/dancing-script';
 import { useFonts } from 'expo-font';
 import { Stack, router, useSegments } from 'expo-router';
 import { useEffect, useRef } from 'react';
@@ -19,7 +23,7 @@ import { ThemeProvider, useAppTheme } from '@/theme/ThemeProvider';
 
 function SessionGuard() {
   const segments = useSegments();
-  const { refreshAll } = useTravel();
+  const { refreshAll, profile } = useTravel();
   const hydratedRef = useRef(false);
 
   useEffect(() => {
@@ -36,7 +40,14 @@ function SessionGuard() {
           router.replace('/login');
         } else if (!hydratedRef.current) {
           hydratedRef.current = true;
-          void refreshAll();
+          void refreshAll().then(prof => {
+            if (!active) return;
+            if (prof && prof.onboarding_completed === false && page !== 'onboarding') {
+              router.replace('/onboarding');
+            }
+          });
+        } else if (profile && profile.onboarding_completed === false && page !== 'onboarding') {
+          router.replace('/onboarding');
         }
       })
       .catch(() => {
@@ -45,7 +56,7 @@ function SessionGuard() {
     return () => {
       active = false;
     };
-  }, [segments, refreshAll]);
+  }, [segments, refreshAll, profile]);
 
   return null;
 }
@@ -61,6 +72,7 @@ function ThemedRootStack() {
           contentStyle: { backgroundColor: theme.bg },
         }}
       >
+        <Stack.Screen name="onboarding" options={{ animation: 'fade' }} />
         <Stack.Screen name="search" options={{ animation: 'fade_from_bottom' }} />
       </Stack>
     </>
@@ -74,6 +86,8 @@ export default function Layout() {
     BeVietnamPro_600SemiBold,
     BeVietnamPro_700Bold,
     BeVietnamPro_800ExtraBold,
+    DancingScript_600SemiBold,
+    DancingScript_700Bold,
   });
 
   return (

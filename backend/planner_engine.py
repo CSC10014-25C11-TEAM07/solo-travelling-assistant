@@ -25,7 +25,9 @@ from uuid import uuid4
 
 import ai_planner
 import external_services as ext
+import location_metadata as loc_meta
 import travel_store as tstore
+import upgrade_store as legacy_store
 
 # ==================== CLOCK & HELPERS ====================
 
@@ -62,11 +64,11 @@ def open_close_minutes(place: dict[str, Any]) -> tuple[int, int]:
     open_s = str(hours.get("open") or "07:00")
     close_s = str(hours.get("close") or "21:30")
     if open_s == "00:00" and close_s in ("23:59", "24:00"):
-        return 0, 23 * 60 + 55
+        return 0, 23 * 60 + 59
     om = to_min(open_s)
     cm = to_min(close_s)
     if cm <= om:
-        cm = min(23 * 60 + 55, cm + 24 * 60)
+        cm = min(23 * 60 + 59, cm + 24 * 60)
     return om, cm
 
 
@@ -113,8 +115,10 @@ def _place_to_item(
         else "ACTIVITY" if cat == "EXPERIENCE"
         else "SIGHTSEEING"
     )
-    dur = int(duration_min or place.get("visit_duration_minutes") or (60 if item_type in ("FOOD", "CAFE") else 75))
-    dur = max(1, min(360, dur)) if duration_min is not None else max(25, min(180, dur))
+    if duration_min is not None:
+        dur = max(1, min(360, int(duration_min)))
+    else:
+        dur = ai_planner.estimate_visit_duration_minutes(place)
     return {
         "item_id": str(uuid4()),
         "item_type": item_type,
@@ -186,6 +190,7 @@ def select_stay_for_trip(
     rooms: int = 1,
     budget_tier: str = "MODERATE",
     reserved_non_stay_vnd: int = 0,
+    preferred_stay_style: str = "HOTEL",
 ) -> dict[str, Any] | None:
     if nights <= 0:
         return None
@@ -257,9 +262,29 @@ def select_stay_for_trip(
             budget_tier, 800_000
         )
 
+    style_keywords = {
+        "HOMESTAY": ("homestay", "nhà gỗ", "villa", "garden", "pine", "cabin"),
+        "RESORT": ("resort", "retreat", "villa", "lodge", "spa"),
+        "HOSTEL": ("hostel", "dorm", "backpacker"),
+        "HOTEL": ("hotel", "khách sạn", "boutique", "palace", "plaza"),
+    }.get((preferred_stay_style or "HOTEL").upper(), ())
+
+    def _stay_style_bonus(s: dict[str, Any]) -> float:
+        if not style_keywords:
+            return 0.0
+        hay = f"{s.get('name', '')} {' '.join(s.get('interests') or [])}".lower()
+        return 0.35 if any(k in hay for k in style_keywords) else 0.0
+
     fitting = [s for s in stays if avg_price(s) <= nightly_cap]
     pool = fitting or sorted(stays, key=avg_price)[:4]
-    pool.sort(key=lambda s: (round(float(s.get("rating", 4.5)), 1), -(s.get("distance_km") or 3.0) * 0.1, -avg_price(s)), reverse=True)
+    pool.sort(
+        key=lambda s: (
+            round(float(s.get("rating", 4.5)) + _stay_style_bonus(s), 2),
+            -(s.get("distance_km") or 3.0) * 0.1,
+            -avg_price(s),
+        ),
+        reverse=True,
+    )
     chosen = pool[0]
     return {
         "place_id": chosen["place_id"],
@@ -294,6 +319,14 @@ ZONE_LABELS_VI: dict[str, str] = {
 
 
 def _place_zone_key(place: dict[str, Any], center_lat: float, center_lng: float) -> str:
+    # Honor database `zone_id` directly for accurate geospatial corridor clustering
+    raw_zone = str(place.get("zone_id") or "").strip().lower()
+    if raw_zone:
+        mapped = loc_meta.ZONE_ID_TO_LEGACY_AREA.get(raw_zone)
+        if mapped and mapped != "DALAT_SUBURB":
+            return mapped
+        if raw_zone != "suburb_hills":
+            return raw_zone.upper()
     area = str(place.get("area") or "").upper()
     if area.startswith("DALAT_") and area != "DALAT_SUBURB":
         return area
@@ -373,9 +406,15 @@ def _build_slot_schedule(
     pinned_ids: set[str] | None = None,
     place_notes: dict[str, str] | None = None,
     suggested_durations: dict[str, int] | None = None,
+    min_rest_buffer_min: int = 0,
+    duration_scale: float = 1.0,
+    peak_heat_risk: bool = False,
+    allow_sunrise: bool = True,
+    force_pinned: bool = False,
 ) -> list[dict[str, Any]]:
     """Lay out ordered places + optional fixed check-in/check-out milestones into a
-    strictly non-overlapping, opening-hours-valid timeline with natural gaps (<= 45 min).
+    strictly non-overlapping, opening-hours-valid timeline honoring recommended visit times,
+    midday peak-heat avoidance, and user-profile rest pacing.
     """
     milestones = sorted(copy.deepcopy(pinned_milestones or []), key=lambda x: to_min(x["start_time"]))
     if not ordered_places:
@@ -391,15 +430,23 @@ def _build_slot_schedule(
         coords.append((float(p["lat"]), float(p["lng"])))
     _, dur_mat = ext.fetch_osrm_duration_matrix(coords, transport_mode)
 
-    # Allow dawn sunrise stops to start early even when default full-day start is 08:30
-    first_role = roles_map.get(ordered_places[0].get("place_id", ""), "")
+    # Allow dawn sunrise stops (especially `sunset_sunrise_dependent=True`) to pin strictly to 05:00-06:00
+    first_pid = str(ordered_places[0].get("place_id") or "")
+    first_role = roles_map.get(first_pid, "")
+    first_celestial = ai_planner.celestial_pin_window(ordered_places[0])
     effective_day_start = day_start_m
-    if first_role == "SUNRISE" or (ai_planner.is_sunrise_spot(ordered_places[0]) and day_start_m <= to_min("09:00")):
+    if (allow_sunrise or first_pid in pinned_set) and (
+        first_role == "SUNRISE"
+        or first_celestial == "sunrise"
+        or (ai_planner.is_sunrise_spot(ordered_places[0]) and day_start_m <= to_min("09:30"))
+    ):
         first_open, _ = open_close_minutes(ordered_places[0])
         if first_open <= to_min("06:30"):
-            effective_day_start = min(day_start_m, max(first_open, to_min("05:30")))
+            dawn_target = to_min("05:00") if first_celestial in ("sunrise", "both") else to_min("05:30")
+            effective_day_start = min(day_start_m, max(first_open, dawn_target))
 
     scheduled: list[dict[str, Any]] = []
+    scheduled_nightlife_bars = 0
     cursor = effective_day_start
     prev_idx = 0
     prev_lat, prev_lng = anchor_lat, anchor_lng
@@ -425,54 +472,132 @@ def _build_slot_schedule(
         pid = str(place.get("place_id") or "")
         role = roles_map.get(pid, "")
         is_pinned = pid in pinned_set
+        is_bar = ai_planner.is_nightlife_bar(place)
+        if is_bar:
+            if scheduled_nightlife_bars >= 1:
+                continue
+            role = "LATE_NIGHT"
         open_m, close_m = open_close_minutes(place)
-        default_dur = 75 if place["category"] in ("SIGHTSEEING", "EXPERIENCE") else 65
-        dur = int(dur_map.get(pid) or place.get("visit_duration_minutes") or default_dur)
-        dur = max(40, min(120, dur))
+        dur_prof = ai_planner.classify_duration_profile(place)
+        dur = ai_planner.estimate_visit_duration_minutes(
+            place,
+            duration_scale=(1.0 if force_pinned and is_pinned else duration_scale),
+            suggested_duration_min=dur_map.get(pid),
+        )
 
-        # Compute realistic travel time from previous stop
+        # Compute realistic travel time + profile-calibrated rest buffer between stops
         _, est_t = tstore.estimate_travel_minutes(prev_lat, prev_lng, float(place["lat"]), float(place["lng"]), transport_mode)
         t_min = dur_mat[prev_idx][p_idx] if prev_idx == pos else est_t
         t_min = max(5, min(90, t_min))
+        rest_buf = 0 if (pos == 0 or (force_pinned and is_pinned)) else max(0, min(20, int(min_rest_buffer_min)))
+        leg_lead = t_min + rest_buf
 
         if not role and place["category"] == "FOOD" and not _is_dessert_or_snack(place):
             roles = ai_planner.infer_meal_roles(place)
-            if "BREAKFAST" in roles and cursor + t_min <= to_min("09:00"):
+            if "BREAKFAST" in roles and cursor + leg_lead <= to_min("09:00"):
                 role = "BREAKFAST"
-            elif "LUNCH" in roles and cursor + t_min <= to_min("12:30"):
+            elif "LUNCH" in roles and cursor + leg_lead <= to_min("12:30"):
                 role = "LUNCH"
-            elif "DINNER" in roles:
+            elif "DINNER" in roles and day_end_m >= to_min("19:00"):
                 role = "DINNER"
             elif "LUNCH" in roles:
                 role = "LUNCH"
-        # Set the start window for dining slots, independently of the venue's opening hours.
-        meal_windows = {"BREAKFAST": ("07:00", "09:00"), "LUNCH": ("10:30", "12:30"), "DINNER": ("18:30", "20:00")}
+        elif not role and ai_planner.is_night_spot(place) and day_end_m >= to_min("19:00"):
+            role = "EVENING"
+        elif not role and ai_planner.is_sunset_spot(place) and day_end_m >= to_min("16:30"):
+            role = "SUNSET"
+
+        # Set contextual start floors honoring standard biological meal times, peak-heat avoidance, and night markets
+        meal_windows = {"BREAKFAST": ("07:00", "09:30"), "LUNCH": ("11:15", "13:30"), "DINNER": ("18:00", "20:15")}
         natural_floor = open_m
         is_last = pos == len(ordered_places) - 1
         is_dinner_slot = (
             role == "DINNER"
-            or (not role and place["category"] == "FOOD" and _is_evening_dinner(place) and (is_last or cursor >= to_min("14:30")))
+            or (
+                not role
+                and place["category"] == "FOOD"
+                and _is_evening_dinner(place)
+                and day_end_m >= to_min("19:00")
+                and (is_last or cursor >= to_min("14:30"))
+            )
         )
+        celestial_win = ai_planner.celestial_pin_window(place)
         if role == "SUNRISE":
-            natural_floor = max(open_m, to_min("05:30"))
+            dawn_floor = to_min("05:00") if celestial_win in ("sunrise", "both") else to_min("05:30")
+            natural_floor = max(open_m, dawn_floor)
         elif role == "BREAKFAST":
             natural_floor = max(open_m, to_min("07:00"))
         elif is_dinner_slot:
-            natural_floor = max(open_m, to_min("18:30"), prefer_evening_start_m)
+            natural_floor = max(open_m, to_min("18:00"), prefer_evening_start_m)
             role = "DINNER"
+        elif role == "LATE_NIGHT" or is_bar:
+            role = "LATE_NIGHT"
+            # Cocktail bars / speakeasies / nightlife venues belong strictly in late evening (22:00–00:00)
+            if close_m >= to_min("23:30"):
+                natural_floor = max(open_m, to_min("22:00"))
+            elif close_m >= to_min("22:30"):
+                natural_floor = max(open_m, min(to_min("22:00"), close_m - dur), to_min("21:00"))
+            else:
+                natural_floor = max(open_m, close_m - dur)
         elif role == "EVENING":
-            natural_floor = max(open_m, to_min("19:30"))
+            evening_floor = to_min("19:00") if (day_end_m >= to_min("20:30") and pos > 0) else to_min("18:30")
+            natural_floor = max(open_m, evening_floor)
         elif role == "SUNSET":
-            natural_floor = max(open_m, min(to_min("16:15"), max(to_min("15:15"), cursor + t_min)))
-        elif role == "LUNCH" or (not role and place["category"] == "FOOD" and _is_savory_lunch(place) and to_min("10:00") <= cursor <= to_min("13:15")):
-            natural_floor = max(open_m, to_min("10:30"))
+            if celestial_win in ("sunset", "both") and close_m >= to_min("17:30") and day_end_m >= to_min("17:45"):
+                # Strictly pin sunset-dependent spots to the golden-hour timeframe (16:45-18:00)
+                sunset_start = min(to_min("17:00"), max(open_m, close_m - min(dur, 60)))
+                natural_floor = max(open_m, to_min("16:45"), sunset_start)
+            else:
+                natural_floor = max(open_m, min(to_min("16:15"), max(to_min("15:15"), cursor + leg_lead)))
+        elif role == "MIDDAY_INDOOR":
+            natural_floor = max(open_m, min(to_min("13:15"), max(to_min("11:45"), cursor + leg_lead)))
+        elif role == "LUNCH" or (
+            not role
+            and place["category"] == "FOOD"
+            and _is_savory_lunch(place)
+            and to_min("10:00") <= cursor <= to_min("13:15")
+        ):
+            # Standard biological lunch window: >= 11:30 on normal days (>= 11:15 on tight early departures)
+            lunch_floor = to_min("11:30") if day_end_m >= to_min("13:30") else to_min("11:15")
+            natural_floor = max(open_m, lunch_floor)
             role = "LUNCH"
         elif _is_dessert_or_snack(place):
             natural_floor = max(open_m, to_min("14:30"))
+        elif role == "AFTERNOON_SIGHT":
+            # Avoid 11:30-14:30 peak heat for sun-exposed outdoor sights & early-afternoon dip for HIGH-exertion hikes
+            if (
+                peak_heat_risk
+                and ai_planner.is_heat_sensitive_outdoor(place)
+                and close_m >= to_min("16:00")
+                and day_end_m >= to_min("16:00")
+            ):
+                natural_floor = max(open_m, to_min("14:30"))
+            elif (
+                ai_planner.classify_exertion_level(place) == "HIGH"
+                and cursor >= to_min("12:00")
+                and cursor <= to_min("13:30")
+                and close_m >= to_min("16:30")
+                and day_end_m >= to_min("17:00")
+            ):
+                # Allow a natural post-lunch digestion breather before high-energy physical activity
+                natural_floor = max(open_m, min(to_min("14:15"), cursor + leg_lead + 25))
+            else:
+                natural_floor = max(open_m, to_min("13:30"))
         elif place["category"] in ("SIGHTSEEING", "CAFE") and pos >= 3 and not is_last and cursor < to_min("15:00"):
-            natural_floor = max(open_m, min(to_min("15:30"), cursor + t_min + 25))
+            natural_floor = max(open_m, min(to_min("15:30"), cursor + leg_lead + 20))
 
-        first_arrival = effective_day_start if (pos == 0 and role == "SUNRISE") else (cursor + t_min)
+        # Late-night cocktail bars extend the evening window up to 23:55 (leaving room for flexible return-to-stay)
+        effective_item_day_end = (
+            max(day_end_m, min(close_m, to_min("23:55")))
+            if (role == "LATE_NIGHT" and day_end_m >= to_min("19:00"))
+            else day_end_m
+        )
+
+        # For non-bar pinned stops whose soft role floor would exceed close_m or day_end_m, relax back to real open_m
+        if is_pinned and role != "LATE_NIGHT" and natural_floor + 30 > min(close_m, effective_item_day_end + (30 if force_pinned else 0)):
+            natural_floor = open_m
+
+        first_arrival = effective_day_start if (pos == 0 and role == "SUNRISE") else (cursor + leg_lead)
         prospective_start = round_up_5(max(first_arrival, natural_floor))
         while ms_ptr < len(milestones):
             next_ms_start = to_min(milestones[ms_ptr]["start_time"])
@@ -480,36 +605,58 @@ def _build_slot_schedule(
                 _flush_due_milestones(next_ms_start)
                 _, t_min = tstore.estimate_travel_minutes(prev_lat, prev_lng, float(place["lat"]), float(place["lng"]), transport_mode)
                 t_min = max(5, min(90, t_min))
-                prospective_start = round_up_5(max(cursor + t_min, natural_floor))
+                leg_lead = t_min + rest_buf
+                prospective_start = round_up_5(max(cursor + leg_lead, natural_floor))
             else:
                 break
 
-        # Prevent awkward > 50 min dead gap before non-dinner already-open venues (never pull Dinner earlier than 17:30!)
+        # Prevent awkward > 50 min dead gap before non-dinner/non-evening/non-heat-deferred venues
+        heat_deferred = (
+            peak_heat_risk
+            and ai_planner.is_heat_sensitive_outdoor(place)
+            and role in ("AFTERNOON_SIGHT", "SUNSET")
+            and prospective_start >= to_min("14:30")
+        )
         gap_before = prospective_start - (cursor + t_min)
-        if role not in meal_windows and role not in ("SUNRISE", "SUNSET", "EVENING") and gap_before > 50 and open_m <= cursor + t_min + 35:
-            prospective_start = round_up_5(max(open_m, cursor + t_min + 20))
+        if (
+            role not in meal_windows
+            and role not in ("SUNRISE", "SUNSET", "EVENING", "LATE_NIGHT")
+            and not heat_deferred
+            and gap_before > 50
+            and open_m <= cursor + leg_lead + 35
+        ):
+            prospective_start = round_up_5(max(open_m, cursor + leg_lead + 15))
 
         if role in meal_windows and prospective_start > to_min(meal_windows[role][1]):
             if not is_pinned:
                 continue
-        min_fit = 30 if is_pinned else 40
+
+        is_quick_stop = int(dur_prof["default_min"]) <= 40
+        min_fit = (
+            min(dur, 20) if is_quick_stop
+            else (min(dur, 25) if (force_pinned and is_pinned) else (min(dur, 30) if is_pinned else min(dur, 35)))
+        )
         end_m = prospective_start + dur
         if end_m > close_m:
             if close_m - prospective_start >= min_fit:
                 dur = max(min_fit, round_to_5(close_m - prospective_start))
                 if prospective_start + dur > close_m:
-                    dur = max(25, close_m - prospective_start)
+                    dur = max(min_fit, close_m - prospective_start)
                 end_m = prospective_start + dur
-            elif is_pinned and open_m <= cursor + t_min and close_m - (cursor + t_min) >= 30:
+            elif is_pinned and open_m <= cursor + t_min and close_m - (cursor + t_min) >= min_fit:
                 prospective_start = round_up_5(max(open_m, cursor + t_min))
-                dur = max(30, min(dur, close_m - prospective_start))
+                dur = max(min_fit, min(dur, close_m - prospective_start))
                 end_m = prospective_start + dur
             else:
                 continue
 
-        if end_m > day_end_m:
-            hard_cap = min(close_m, day_end_m + (30 if is_pinned else 0))
+        hard_cap = min(close_m, effective_item_day_end + (0 if role == "LATE_NIGHT" else (30 if is_pinned else 0)))
+        if end_m > effective_item_day_end:
             if hard_cap - prospective_start >= min_fit:
+                dur = max(min_fit, min(dur, hard_cap - prospective_start))
+                end_m = prospective_start + dur
+            elif is_pinned and role != "LATE_NIGHT" and open_m <= cursor + t_min and hard_cap - (cursor + t_min) >= min_fit:
+                prospective_start = round_up_5(max(open_m, cursor + t_min))
                 dur = max(min_fit, min(dur, hard_cap - prospective_start))
                 end_m = prospective_start + dur
             else:
@@ -523,6 +670,8 @@ def _build_slot_schedule(
                 notes=notes_map.get(pid, ""),
             )
         )
+        if is_bar:
+            scheduled_nightlife_bars += 1
         cursor = end_m
         prev_idx = p_idx
         prev_lat, prev_lng = float(place["lat"]), float(place["lng"])
@@ -574,26 +723,44 @@ def _pick_day_places(
     departure_m: int,
     rng: random.Random,
     travel_group: str = "SOLO",
+    temp_max_c: float = 26.0,
+    profile_ctx: dict[str, Any] | None = None,
+    existing_day_pins: list[dict[str, Any]] | None = None,
+    afternoon_rain_risk: bool = False,
 ) -> list[dict[str, Any]]:
-    """Select a realistic, cohesive, non-duplicate set of stops for one day."""
+    """Select a realistic, cohesive, context-aware & profile-feasible set of stops for one day."""
     expanded_interests = ai_planner.expand_interests(interests)
     wants_cafe = bool(expanded_interests & {"cafe", "coffee", "relax", "chill"})
-    wants_sunrise = bool(expanded_interests & {"cloud_hunting", "sunrise"})
+    wants_nightlife = bool(expanded_interests & {"nightlife", "night_market", "street_food"})
+    allow_sunrise = True if not profile_ctx else bool(profile_ctx.get("allow_sunrise", True))
+    allow_late_night = True if not profile_ctx else bool(profile_ctx.get("allow_late_night", True))
+    wants_sunrise = allow_sunrise and bool(expanded_interests & {"cloud_hunting", "sunrise"})
+    peak_heat_risk = temp_max_c >= 29.0
+    max_full = int((profile_ctx or {}).get("max_stops_full_day") or {"RELAXED": 5, "BALANCED": 6, "PACKED": 7}[pace])
+    light_profile = bool(profile_ctx and (profile_ctx.get("fitness_level") == "LIGHT" or profile_ctx.get("children", 0) > 0))
 
     target_count = {
-        "SINGLE": {"RELAXED": 4, "BALANCED": 5, "PACKED": 6}[pace],
-        "FULL": {"RELAXED": 5, "BALANCED": 6, "PACKED": 7}[pace],
-        "ARRIVAL": 2 if arrival_m >= to_min("15:30") else (3 if arrival_m >= to_min("12:30") else 4),
-        "DEPARTURE": 1 if departure_m <= to_min("11:30") else (2 if departure_m <= to_min("14:30") else 3),
+        "SINGLE": max(3, min(max_full, {"RELAXED": 4, "BALANCED": 5, "PACKED": 6}[pace])),
+        "FULL": max_full,
+        "ARRIVAL": (
+            2 if arrival_m >= to_min("15:30")
+            else (3 if (arrival_m >= to_min("12:30") or light_profile) else 4)
+        ),
+        "DEPARTURE": (
+            1 if departure_m <= to_min("11:30")
+            else (2 if (departure_m <= to_min("14:30") or light_profile) else 3)
+        ),
     }[day_kind]
 
+    existing_pins = list(existing_day_pins or [])
     chosen: list[dict[str, Any]] = []
     per_day_budget = (
         int(remaining_activity_budget / max(1, remaining_days))
         if remaining_activity_budget is not None
         else None
     )
-    day_spent = 0
+    day_spent = sum(avg_price(p) for p in existing_pins)
+    pin_slots_taken = len(existing_pins)
 
     # Pull must-includes compatible with this day's zone (force-fit remaining on last day)
     kept_must: list[dict[str, Any]] = []
@@ -602,7 +769,7 @@ def _pick_day_places(
             continue
         mp_zone = _place_zone_key(mp, center_coords[0], center_coords[1])
         can_place = (not _zones_conflict(zone_key, mp_zone)) or remaining_days <= 1
-        if len(chosen) < max(2, target_count - 1) and can_place:
+        if len(chosen) + pin_slots_taken < max(2, target_count - 1) and can_place:
             chosen.append(mp)
             used_ids.add(mp["place_id"])
             day_spent += avg_price(mp)
@@ -613,7 +780,7 @@ def _pick_day_places(
     def take(
         category: str,
         *,
-        slot: str,  # "SUNRISE" | "MORNING" | "LUNCH" | "AFTERNOON" | "DINNER" | "EVENING"
+        slot: str,  # "SUNRISE" | "MORNING" | "LUNCH" | "MIDDAY_INDOOR" | "AFTERNOON" | "SUNSET" | "DINNER" | "EVENING"
         prefer_indoor: bool = False,
         anchor: tuple[float, float] = stay_coords,
     ) -> dict[str, Any] | None:
@@ -624,10 +791,79 @@ def _pick_day_places(
             and p["category"] == category
             and not _zones_conflict(zone_key, _place_zone_key(p, center_coords[0], center_coords[1]))
         ]
+        # Never schedule cocktail bars / late-night venues in daytime slots, and strictly max 1 bar per night
+        day_so_far = [*existing_pins, *chosen]
+        day_has_bar = any(ai_planner.is_nightlife_bar(p) for p in day_so_far)
+        day_cafe_count = sum(
+            1 for p in day_so_far
+            if p.get("category") == "CAFE" and not ai_planner.is_nightlife_bar(p)
+        )
+        # Prevent cafe monotony: cap non-bar cafes to <= 1 per day (<= 2 only on PACKED full days if user wants coffee)
+        max_day_cafes = 2 if (wants_cafe and pace == "PACKED" and day_kind == "FULL") else 1
+        if category == "CAFE" and slot != "LATE_NIGHT" and day_cafe_count >= max_day_cafes:
+            return None
+
+        no_alcohol = bool(profile_ctx and (profile_ctx.get("dietary_flags") or {}).get("no_alcohol"))
+        allow_bar_slot = (
+            slot == "LATE_NIGHT"
+            and allow_late_night
+            and not day_has_bar
+            and not no_alcohol
+            and travel_group != "FAMILY"
+            and day_kind != "DEPARTURE"
+        )
+        if slot == "LATE_NIGHT":
+            if not allow_bar_slot:
+                return None
+            cands = [p for p in cands if ai_planner.is_nightlife_bar(p) and open_close_minutes(p)[1] >= to_min("22:30")]
+        else:
+            cands = [p for p in cands if not ai_planner.is_nightlife_bar(p)]
         if not cands:
             return None
 
-        # Slot-specific opening-hour & circadian filtering
+        # Profile physical feasibility, elevation steepness, rain-friendly & solo night-safety guardrails
+        if profile_ctx or travel_group == "SOLO":
+            safe_cands = list(cands)
+            raw_notes_low = ai_planner._norm_notes(str((profile_ctx or {}).get("raw_notes") or ""))
+            walk_or_cycle = any(k in raw_notes_low for k in ("di bo", "walking", "xe dap", "cycling", "dap xe", "walk"))
+            if profile_ctx and not profile_ctx.get("allow_steep_pass", True):
+                no_steep = [
+                    p for p in safe_cands
+                    if str(p.get("road_difficulty") or "EASY").upper() != "STEEP_PASS"
+                    and ai_planner.elevation_level(p) < 5
+                ]
+                if no_steep:
+                    safe_cands = no_steep
+            if (walk_or_cycle or (profile_ctx and profile_ctx.get("fitness_level") == "LIGHT")):
+                gentle_elev = [p for p in safe_cands if ai_planner.elevation_level(p) <= 3]
+                if gentle_elev:
+                    safe_cands = gentle_elev
+            if profile_ctx and profile_ctx.get("avoid_high_exertion", False):
+                gentle = [p for p in safe_cands if ai_planner.classify_exertion_level(p) != "HIGH"]
+                if gentle:
+                    safe_cands = gentle
+            if slot in ("DINNER", "EVENING", "LATE_NIGHT"):
+                if travel_group == "SOLO":
+                    night_safe = [p for p in safe_cands if ai_planner.night_safety_level(p) >= 3]
+                    if night_safe:
+                        safe_cands = night_safe
+                if profile_ctx and profile_ctx.get("avoid_night_riding", False):
+                    max_ev_km = float(profile_ctx.get("max_evening_radius_km") or 4.0)
+                    near_stay = [
+                        p for p in safe_cands
+                        if tstore.haversine_km(stay_coords[0], stay_coords[1], float(p["lat"]), float(p["lng"])) <= max_ev_km
+                    ]
+                    if near_stay:
+                        safe_cands = near_stay
+            cands = safe_cands
+
+        # Automatic forecast afternoon-rain pivot: prefer rain_friendly=True venues in rainy afternoon slots
+        if (afternoon_rain_risk or rain_risk) and slot in ("AFTERNOON_DIP", "MIDDAY_INDOOR", "AFTERNOON", "SUNSET"):
+            rf_cands = [p for p in cands if ai_planner.is_rain_friendly(p)]
+            if rf_cands:
+                cands = rf_cands
+
+        # Slot-specific opening-hour, heat-avoidance, biological dip & circadian filtering
         if slot == "SUNRISE":
             filtered = [p for p in cands if ai_planner.is_sunrise_spot(p) and open_close_minutes(p)[0] <= to_min("06:30")]
         elif slot == "MORNING":
@@ -641,6 +877,63 @@ def _pick_day_places(
             ]
         elif slot == "LUNCH":
             filtered = [p for p in cands if _is_savory_lunch(p)]
+        elif slot == "AFTERNOON_DIP":
+            # Natural post-lunch energy dip (13:00–15:15): prioritize light, restorative, non-strenuous stops
+            filtered = [
+                p for p in cands
+                if open_close_minutes(p)[0] <= to_min("13:30")
+                and open_close_minutes(p)[1] >= to_min("15:00")
+                and ai_planner.classify_exertion_level(p) == "LOW"
+                and not ai_planner.is_night_spot(p)
+                and not ai_planner.is_sunrise_spot(p)
+                and not _is_evening_dinner(p)
+                and (not peak_heat_risk or p.get("environment") == "INDOOR" or not ai_planner.is_heat_sensitive_outdoor(p))
+            ]
+            if not filtered:
+                filtered = [
+                    p for p in cands
+                    if open_close_minutes(p)[0] <= to_min("13:30")
+                    and open_close_minutes(p)[1] >= to_min("15:00")
+                    and ai_planner.classify_exertion_level(p) != "HIGH"
+                    and not ai_planner.is_night_spot(p)
+                    and not ai_planner.is_sunrise_spot(p)
+                ]
+        elif slot == "MIDDAY_INDOOR":
+            filtered = [
+                p for p in cands
+                if open_close_minutes(p)[0] <= to_min("13:00")
+                and open_close_minutes(p)[1] >= to_min("15:00")
+                and p.get("environment") == "INDOOR"
+                and ai_planner.classify_exertion_level(p) != "HIGH"
+                and not ai_planner.is_night_spot(p)
+                and not ai_planner.is_sunrise_spot(p)
+                and not _is_evening_dinner(p)
+            ]
+            if not filtered:
+                filtered = [
+                    p for p in cands
+                    if open_close_minutes(p)[0] <= to_min("13:00")
+                    and open_close_minutes(p)[1] >= to_min("15:00")
+                    and not ai_planner.is_heat_sensitive_outdoor(p)
+                    and not ai_planner.is_night_spot(p)
+                ]
+        elif slot == "SUNSET":
+            filtered = [
+                p for p in cands
+                if open_close_minutes(p)[0] <= to_min("16:00")
+                and open_close_minutes(p)[1] >= to_min("17:30")
+                and not ai_planner.is_nightlife_bar(p)
+                and (ai_planner.is_sunset_spot(p) or "SUNSET" in ai_planner.infer_ideal_slots(p))
+            ]
+            if not filtered:
+                filtered = [
+                    p for p in cands
+                    if open_close_minutes(p)[0] <= to_min("15:30")
+                    and open_close_minutes(p)[1] >= to_min("17:30")
+                    and not _is_evening_dinner(p)
+                    and not ai_planner.is_sunrise_spot(p)
+                    and not ai_planner.is_nightlife_bar(p)
+                ]
         elif slot == "AFTERNOON":
             filtered = [
                 p for p in cands
@@ -648,25 +941,46 @@ def _pick_day_places(
                 and open_close_minutes(p)[1] >= to_min("16:30")
                 and not _is_evening_dinner(p)
                 and not ai_planner.is_sunrise_spot(p)
+                and not ai_planner.is_night_spot(p)
             ]
         elif slot == "DINNER":
             filtered = [p for p in cands if _is_evening_dinner(p)]
-        else:
+        elif slot == "LATE_NIGHT":
+            filtered = [p for p in cands if ai_planner.is_nightlife_bar(p) and open_close_minutes(p)[1] >= to_min("22:30")]
+        else:  # EVENING
             filtered = [
                 p for p in cands
                 if open_close_minutes(p)[1] >= to_min("20:30")
+                and not ai_planner.is_nightlife_bar(p)
+                and (ai_planner.is_night_spot(p) or "NIGHT" in ai_planner.infer_ideal_slots(p))
             ]
+            if not filtered:
+                filtered = [
+                    p for p in cands
+                    if open_close_minutes(p)[1] >= to_min("20:30")
+                    and not ai_planner.is_sunrise_spot(p)
+                    and not ai_planner.is_nightlife_bar(p)
+                ]
         cands = filtered or cands
 
+        remaining_slots = max(1, target_count - (len(chosen) + pin_slots_taken))
         slot_cap = (
-            max(60_000, int((per_day_budget - day_spent) / max(1, target_count - len(chosen)) * 1.4))
+            max(60_000, int((per_day_budget - day_spent) / remaining_slots * 1.4))
             if per_day_budget is not None
             else None
         )
+        already_high_exertion = sum(
+            1 for p in day_so_far if ai_planner.classify_exertion_level(p) == "HIGH"
+        )
+        arch_counts: dict[str, int] = {}
+        for p_done in day_so_far:
+            a_done = ai_planner.classify_activity_archetype(p_done)
+            arch_counts[a_done] = arch_counts.get(a_done, 0) + 1
+        last_arch = ai_planner.classify_activity_archetype(day_so_far[-1]) if day_so_far else ""
 
         def score(p: dict[str, Any]) -> tuple[int, int, int, float]:
             pz = _place_zone_key(p, center_coords[0], center_coords[1])
-            same_zone = 1 if (pz == zone_key or (slot == "DINNER" and pz in ("DALAT_CENTER", "CENTER"))) else 0
+            same_zone = 1 if (pz == zone_key or (slot in ("DINNER", "EVENING") and pz in ("DALAT_CENTER", "CENTER"))) else 0
             fits_budget = 1 if (slot_cap is None or avg_price(p) <= slot_cap) else 0
             indoor_hit = 1 if (prefer_indoor and p.get("environment") == "INDOOR") else 0
             place_tags = {str(x).lower() for x in (p.get("interests") or [])} | {
@@ -674,6 +988,54 @@ def _pick_day_places(
             }
             interest_hits = len(expanded_interests.intersection(place_tags))
             group_bonus = ai_planner.group_affinity_score(p, travel_group)
+            profile_bonus = ai_planner.profile_place_affinity(p, profile_ctx, stay_coords=stay_coords)
+            # Context-aware recommended visit-time & rain-tolerance bonus
+            visit_bonus = 0.0
+            r_tol = ai_planner.rain_tolerance(p)
+            if (afternoon_rain_risk or rain_risk) and slot in ("AFTERNOON_DIP", "MIDDAY_INDOOR", "AFTERNOON", "SUNSET"):
+                visit_bonus += (r_tol - 0.45) * 1.4
+            if slot == "MORNING" and peak_heat_risk and ai_planner.is_heat_sensitive_outdoor(p):
+                visit_bonus += 0.45
+            elif slot == "MIDDAY_INDOOR" and (p.get("environment") == "INDOOR" or ai_planner.is_rain_friendly(p)):
+                visit_bonus += 0.75
+            elif slot == "MIDDAY_INDOOR" and ai_planner.is_heat_sensitive_outdoor(p):
+                visit_bonus -= 1.2
+            elif slot == "SUNSET" and ai_planner.is_sunset_spot(p):
+                visit_bonus += 0.7
+            elif slot == "EVENING" and ai_planner.is_night_spot(p):
+                visit_bonus += 0.9
+
+            # Activity Variation: reward fresh archetypes & penalize repeating the same experience type in one day
+            p_arch = ai_planner.classify_activity_archetype(p)
+            diversity_delta = 0.0
+            if p_arch != "DINING":
+                seen_n = arch_counts.get(p_arch, 0)
+                if seen_n == 0:
+                    diversity_delta += 0.65
+                elif seen_n == 1:
+                    diversity_delta -= 1.35
+                else:
+                    diversity_delta -= 3.20
+                if last_arch and p_arch == last_arch:
+                    diversity_delta -= 0.85
+
+            # Human Biological Rhythms: energy alternation & early-afternoon post-lunch dip
+            p_exert = ai_planner.classify_exertion_level(p)
+            p_relax = ai_planner.is_relaxing_recovery_stop(p)
+            bio_delta = 0.0
+            if slot in ("AFTERNOON_DIP", "MIDDAY_INDOOR"):
+                if p_exert == "LOW" or p_relax:
+                    bio_delta += 1.05
+                elif p_exert == "HIGH":
+                    bio_delta -= 2.60
+            elif slot == "MORNING" and not rain_risk and not (profile_ctx and profile_ctx.get("avoid_high_exertion")):
+                if already_high_exertion == 0 and p_exert == "HIGH":
+                    bio_delta += 0.30
+            if already_high_exertion >= 1 and p_exert == "HIGH":
+                bio_delta -= 1.85 if already_high_exertion == 1 else 3.60
+            elif already_high_exertion >= 1 and p_relax and slot not in ("LUNCH", "DINNER"):
+                bio_delta += 0.55
+
             dist_km = tstore.haversine_km(anchor[0], anchor[1], float(p["lat"]), float(p["lng"]))
             return (
                 fits_budget,
@@ -682,6 +1044,10 @@ def _pick_day_places(
                 float(p.get("rating", 4.5))
                 + interest_hits * 0.55
                 + group_bonus
+                + profile_bonus
+                + visit_bonus
+                + diversity_delta
+                + bio_delta
                 - dist_km * 0.08
                 - avg_price(p) / 400_000.0,
             )
@@ -693,25 +1059,46 @@ def _pick_day_places(
         day_spent += avg_price(pick)
         return pick
 
-    # Determine adaptive slot blueprint based on day kind, arrival/departure & interests
+    # Determine adaptive slot blueprint honoring activity variation, natural post-lunch dip & climate
+    existing_all = [*existing_pins, *chosen]
+    have_lunch = any(_is_savory_lunch(p) for p in existing_all)
+    have_dinner = any(_is_evening_dinner(p) for p in existing_all)
+    have_evening = any(ai_planner.is_night_spot(p) and not ai_planner.is_nightlife_bar(p) for p in existing_all)
+    have_bar = any(ai_planner.is_nightlife_bar(p) for p in existing_all)
+    have_cafe = any(p.get("category") == "CAFE" and not ai_planner.is_nightlife_bar(p) for p in existing_all)
+
+    # Early-afternoon biological dip (13:00–15:15): restorative cafe / wellness / calm indoor cultural stop
+    eff_pm_rain = afternoon_rain_risk or rain_risk
+    midday_dip_slot = (
+        ("SIGHTSEEING", "MIDDAY_INDOOR", True)
+        if (peak_heat_risk or eff_pm_rain)
+        else (("SIGHTSEEING", "AFTERNOON_DIP", False) if have_cafe else ("CAFE", "AFTERNOON_DIP", False))
+    )
+    # Late-afternoon second wind (15:15–17:45): contrasting scenic/sunset sightseeing (rain-friendly if afternoon rains!)
+    late_afternoon_slot = (
+        ("SIGHTSEEING", "SUNSET", False)
+        if not eff_pm_rain
+        else ("SIGHTSEEING", "MIDDAY_INDOOR", True)
+    )
+
     if day_kind == "ARRIVAL":
         if arrival_m <= to_min("12:00"):
             blueprint = [
                 ("FOOD", "LUNCH", False),
-                ("SIGHTSEEING", "AFTERNOON", rain_risk),
-                ("CAFE" if wants_cafe else "SIGHTSEEING", "AFTERNOON", rain_risk),
+                midday_dip_slot,
+                late_afternoon_slot,
                 ("FOOD", "DINNER", True),
             ]
         elif arrival_m <= to_min("15:30"):
             blueprint = [
-                ("SIGHTSEEING", "AFTERNOON", rain_risk),
-                ("CAFE", "AFTERNOON", rain_risk),
+                late_afternoon_slot,
+                ("CAFE", "AFTERNOON_DIP", rain_risk),
                 ("FOOD", "DINNER", True),
             ]
         else:
             blueprint = [
-                ("CAFE", "EVENING", True),
                 ("FOOD", "DINNER", True),
+                ("SIGHTSEEING" if (wants_nightlife and allow_late_night) else "CAFE", "EVENING", True),
             ]
     elif day_kind == "DEPARTURE":
         if departure_m <= to_min("11:30"):
@@ -725,57 +1112,91 @@ def _pick_day_places(
             blueprint = [
                 ("SIGHTSEEING", "MORNING", False),
                 ("FOOD", "LUNCH", False),
-                ("CAFE", "AFTERNOON", rain_risk),
+                ("CAFE", "MIDDAY_INDOOR" if (peak_heat_risk or rain_risk) else "AFTERNOON_DIP", rain_risk or peak_heat_risk),
             ]
     else:
-        # FULL or SINGLE day — adaptive cadence honoring interests (never force 2 cafes if user doesn't want cafe)
-        morning_second = ("CAFE", "MORNING", False) if wants_cafe else ("SIGHTSEEING", "MORNING", False)
-        first_slot = ("SIGHTSEEING", "SUNRISE", False) if (wants_sunrise and not rain_risk and day_kind == "FULL") else ("SIGHTSEEING", "MORNING", False)
-        if pace == "RELAXED":
+        # FULL or SINGLE day — biologically paced cadence:
+        # Morning Peak -> Biological Lunch -> Restorative Afternoon Dip -> Late-Afternoon Second Wind -> Dinner -> Optional Evening
+        first_slot = (
+            ("SIGHTSEEING", "SUNRISE", False)
+            if (wants_sunrise and not rain_risk and day_kind == "FULL")
+            else ("SIGHTSEEING", "MORNING", False)
+        )
+        evening_slot = ("SIGHTSEEING", "EVENING", False) if (wants_nightlife and allow_late_night) else None
+
+        if pace == "RELAXED" or max_full <= 4:
             blueprint = [
                 first_slot,
                 ("FOOD", "LUNCH", False),
-                ("SIGHTSEEING", "AFTERNOON", rain_risk),
-                ("CAFE", "AFTERNOON", rain_risk),
+                midday_dip_slot,
+                late_afternoon_slot,
                 ("FOOD", "DINNER", True),
             ]
-        elif pace == "PACKED":
+        elif pace == "PACKED" and max_full >= 7:
             blueprint = [
                 first_slot,
                 ("FOOD", "MORNING", False),
-                morning_second,
+                ("SIGHTSEEING", "MORNING", False),
                 ("FOOD", "LUNCH", False),
-                ("SIGHTSEEING", "AFTERNOON", rain_risk),
-                ("CAFE", "AFTERNOON", rain_risk),
+                midday_dip_slot,
+                late_afternoon_slot,
                 ("FOOD", "DINNER", True),
             ]
+            if evening_slot:
+                blueprint.append(evening_slot)
         else:
-            blueprint = [
-                first_slot,
-                morning_second,
-                ("FOOD", "LUNCH", False),
-                ("SIGHTSEEING", "AFTERNOON", rain_risk),
-                ("CAFE", "AFTERNOON", rain_risk),
-                ("FOOD", "DINNER", True),
-            ]
-
-    have_lunch = any(_is_savory_lunch(p) for p in chosen)
-    have_dinner = any(_is_evening_dinner(p) for p in chosen)
+            if evening_slot and max_full >= 6:
+                blueprint = [
+                    first_slot,
+                    ("FOOD", "LUNCH", False),
+                    midday_dip_slot,
+                    late_afternoon_slot,
+                    ("FOOD", "DINNER", True),
+                    evening_slot,
+                ]
+            else:
+                # Pair morning peak with a contrasting cultural/scenic stop, then lunch + post-lunch restorative dip
+                blueprint = [
+                    first_slot,
+                    ("SIGHTSEEING", "MORNING", False),
+                    ("FOOD", "LUNCH", False),
+                    midday_dip_slot,
+                    late_afternoon_slot,
+                    ("FOOD", "DINNER", True),
+                ]
 
     for cat, slot, pref_indoor in blueprint:
-        if len(chosen) >= target_count:
+        if len(chosen) + pin_slots_taken >= target_count:
             break
         if slot == "LUNCH" and have_lunch:
             continue
         if slot == "DINNER" and have_dinner:
             continue
+        if slot == "EVENING" and (have_evening or not allow_late_night):
+            continue
+        if slot == "LATE_NIGHT" and (have_bar or not allow_late_night):
+            continue
         anchor = (float(chosen[-1]["lat"]), float(chosen[-1]["lng"])) if chosen else stay_coords
         picked = take(cat, slot=slot, prefer_indoor=pref_indoor, anchor=anchor)
+        if not picked and slot == "AFTERNOON_DIP":
+            picked = (
+                take("SIGHTSEEING", slot="AFTERNOON_DIP", prefer_indoor=pref_indoor, anchor=anchor)
+                or take("EXPERIENCE", slot="AFTERNOON_DIP", prefer_indoor=pref_indoor, anchor=anchor)
+                or take("CAFE", slot="AFTERNOON_DIP", prefer_indoor=pref_indoor, anchor=anchor)
+            )
+        if not picked and slot == "EVENING" and wants_nightlife and allow_late_night and not have_bar:
+            picked = take("CAFE", slot="LATE_NIGHT", prefer_indoor=True, anchor=anchor)
         if not picked and slot == "SUNRISE":
             picked = take("SIGHTSEEING", slot="MORNING", prefer_indoor=pref_indoor, anchor=anchor)
+        if not picked and slot == "MIDDAY_INDOOR":
+            picked = (
+                take("SIGHTSEEING", slot="AFTERNOON_DIP", prefer_indoor=True, anchor=anchor)
+                or take("EXPERIENCE", slot="MIDDAY_INDOOR", prefer_indoor=True, anchor=anchor)
+                or take("CAFE", slot="MIDDAY_INDOOR", prefer_indoor=True, anchor=anchor)
+            )
         if not picked and cat == "SIGHTSEEING":
-            picked = take("CAFE", slot=slot, prefer_indoor=pref_indoor, anchor=anchor)
-        if not picked and cat == "CAFE":
+            picked = take("EXPERIENCE", slot=slot, prefer_indoor=pref_indoor, anchor=anchor)
+        if not picked and cat == "CAFE" and slot != "LATE_NIGHT":
             picked = take("SIGHTSEEING", slot=slot, prefer_indoor=pref_indoor, anchor=anchor)
         if picked:
             chosen.append(picked)
@@ -783,49 +1204,14 @@ def _pick_day_places(
                 have_lunch = True
             if slot == "DINNER":
                 have_dinner = True
+            if ai_planner.is_nightlife_bar(picked):
+                have_bar = True
+            elif slot == "EVENING":
+                have_evening = True
+            elif picked.get("category") == "CAFE":
+                have_cafe = True
 
-    # Order logically: Sunrise -> Morning -> Lunch -> Afternoon (2-opt preserved!) -> Dinner
-    sunrise_group: list[dict[str, Any]] = []
-    morning_group: list[dict[str, Any]] = []
-    lunch_group: list[dict[str, Any]] = []
-    afternoon_group: list[dict[str, Any]] = []
-    dinner_group: list[dict[str, Any]] = []
-
-    needs_lunch = day_kind in ("FULL", "SINGLE", "DEPARTURE") or (
-        day_kind == "ARRIVAL" and arrival_m <= to_min("12:00")
-    )
-    needs_dinner = day_kind != "DEPARTURE"
-
-    for p in chosen:
-        if ai_planner.is_sunrise_spot(p) and day_kind == "FULL" and not sunrise_group:
-            sunrise_group.append(p)
-        elif p["category"] == "FOOD" and needs_lunch and not lunch_group and _is_savory_lunch(p):
-            lunch_group.append(p)
-        elif p["category"] == "FOOD" and needs_dinner and not dinner_group and _is_evening_dinner(p):
-            dinner_group.append(p)
-        elif _is_dessert_or_snack(p) or (day_kind == "ARRIVAL" and arrival_m >= to_min("12:30")):
-            afternoon_group.append(p)
-        elif len(morning_group) < 2 and day_kind != "ARRIVAL":
-            morning_group.append(p)
-        else:
-            afternoon_group.append(p)
-
-    # Geographic 2-opt ordering inside morning & afternoon groups (without breaking 2-opt afterward!)
-    def geo_order(start_pt: tuple[float, float], items: list[dict[str, Any]], end_pt: tuple[float, float]) -> list[dict[str, Any]]:
-        if len(items) <= 1:
-            return items
-        pts = [start_pt, *[(float(x["lat"]), float(x["lng"])) for x in items], end_pt]
-        _, mat = ext.fetch_osrm_duration_matrix(pts)
-        idx_order = _two_opt_indices(0, list(range(1, len(items) + 1)), len(pts) - 1, mat)
-        return [items[i - 1] for i in idx_order]
-
-    lunch_pt = (float(lunch_group[0]["lat"]), float(lunch_group[0]["lng"])) if lunch_group else stay_coords
-    dinner_pt = (float(dinner_group[0]["lat"]), float(dinner_group[0]["lng"])) if dinner_group else stay_coords
-    m_start = (float(sunrise_group[-1]["lat"]), float(sunrise_group[-1]["lng"])) if sunrise_group else stay_coords
-    m_ord = geo_order(m_start, morning_group, lunch_pt)
-    a_start = lunch_pt if lunch_group else ((float(m_ord[-1]["lat"]), float(m_ord[-1]["lng"])) if m_ord else m_start)
-    a_ord = geo_order(a_start, afternoon_group, dinner_pt)
-    return [*sunrise_group, *m_ord, *lunch_group, *a_ord, *dinner_group]
+    return chosen
 
 
 # ==================== MAIN TRIP GENERATOR ====================
@@ -1002,6 +1388,7 @@ def estimate_trip_budget(
     stay_place_id: str | None = None,
     custom_stay: dict[str, Any] | None = None,
     must_include_place_ids: list[str] | None = None,
+    must_include_places: list[dict[str, Any]] | None = None,
     origin: dict[str, Any] | None = None,
     allow_llm_call: bool = True,
 ) -> dict[str, Any]:
@@ -1040,6 +1427,7 @@ def estimate_trip_budget(
         rooms=quantities["rooms"],
         budget_tier=budget_tier,
         reserved_non_stay_vnd=transport_vnd + int(days_count * 260_000 * quantities["food_units"]),
+        preferred_stay_style=str(profile.get("preferred_stay_style") or "HOTEL"),
     )
     if recommended_stay and nights > 0:
         nightly_rate = int(recommended_stay.get("price_per_night_vnd") or 0)
@@ -1100,13 +1488,18 @@ def estimate_trip_budget(
     pinned_food_count = 0
     pinned_act_sum = 0
     pinned_names: list[dict[str, Any]] = []
-    if must_include_place_ids:
-        cat_map = tstore.catalog_by_id(user_id, include_en_route=False)
+    if must_include_place_ids or must_include_places:
+        cat_map = tstore.catalog_by_id(user_id, include_en_route=True)
+        snap_map: dict[str, dict[str, Any]] = {}
+        for raw in must_include_places or []:
+            if isinstance(raw, dict) and raw.get("place_id") and raw.get("name"):
+                snap_map[str(raw["place_id"])] = raw
+        all_pin_ids = list(dict.fromkeys([*(must_include_place_ids or []), *snap_map.keys()]))
         seen_pins: set[str] = set()
-        for pid in must_include_place_ids:
+        for pid in all_pin_ids:
             if not pid or pid in seen_pins:
                 continue
-            place = cat_map.get(pid)
+            place = cat_map.get(pid) or snap_map.get(pid)
             if not place:
                 continue
             seen_pins.add(pid)
@@ -1275,29 +1668,1587 @@ _SLOT_ROLE_RANK: dict[str, int] = {
     "BREAKFAST": 1,
     "MORNING_SIGHT": 2,
     "LUNCH": 3,
-    "AFTERNOON_SIGHT": 4,
+    "MIDDAY_INDOOR": 4,
     "CAFE": 5,
-    "SUNSET": 6,
-    "DINNER": 7,
-    "EVENING": 8,
+    "AFTERNOON_SIGHT": 6,
+    "SUNSET": 7,
+    "DINNER": 8,
+    "EVENING": 9,
+    "LATE_NIGHT": 10,
 }
 
 
-def _infer_default_slot_role(place: dict[str, Any]) -> str:
+def _day_allows_nightlife_bar(df: dict[str, Any]) -> bool:
+    """True when a day has an evening/overnight stay window able to host a late-night cocktail bar (22:00–00:00)."""
+    if df.get("day_kind") == "DEPARTURE":
+        return int(df.get("day_end_m") or 0) >= to_min("22:00")
+    return int(df.get("day_end_m") or 0) >= to_min("19:00")
+
+
+def _infer_default_slot_role(
+    place: dict[str, Any],
+    *,
+    temp_max_c: float = 26.0,
+    rain_prob_pct: int = 20,
+    day_frame: dict[str, Any] | None = None,
+) -> str:
+    """Infer the most realistic contextual visit-time slot for a place on a given day."""
+    if ai_planner.is_nightlife_bar(place):
+        return "LATE_NIGHT"
+    role = ai_planner.recommended_visit_slot(
+        place,
+        temp_max_c=temp_max_c,
+        rain_prob_pct=rain_prob_pct,
+    )
+    if day_frame:
+        day_kind = day_frame.get("day_kind", "FULL")
+        day_start_m = int(day_frame.get("day_start_m", to_min("08:30")))
+        day_end_m = int(day_frame.get("day_end_m", to_min("21:30")))
+        # Adapt role to the day's real arrival/departure boundaries without ever making a stop unschedulable
+        if role == "SUNRISE" and (day_kind == "ARRIVAL" or day_start_m > to_min("09:30")):
+            role = "MORNING_SIGHT" if day_start_m <= to_min("11:30") else "AFTERNOON_SIGHT"
+        if role == "BREAKFAST" and day_start_m > to_min("10:00"):
+            role = "LUNCH" if day_start_m <= to_min("13:00") else "AFTERNOON_SIGHT"
+        if role == "MORNING_SIGHT" and day_start_m >= to_min("12:30"):
+            role = "MIDDAY_INDOOR" if (place.get("environment") == "INDOOR" and temp_max_c >= 29.0) else "AFTERNOON_SIGHT"
+        if role == "DINNER" and day_end_m < to_min("18:30"):
+            role = "LUNCH" if day_end_m >= to_min("11:30") else "BREAKFAST"
+        if role == "EVENING" and day_end_m < to_min("18:30"):
+            open_m, _ = open_close_minutes(place)
+            if open_m < to_min("16:30"):
+                role = "AFTERNOON_SIGHT" if day_end_m >= to_min("14:30") else "MORNING_SIGHT"
+        if role == "SUNSET" and day_end_m < to_min("16:00"):
+            role = "MORNING_SIGHT" if day_start_m <= to_min("11:00") else "AFTERNOON_SIGHT"
+    return role
+
+
+def _resolve_pinned_places(
+    *,
+    user_id: str,
+    dest_id: str,
+    all_candidates: list[dict[str, Any]],
+    must_include_place_ids: list[str] | None,
+    must_include_places: list[dict[str, Any]] | None,
+) -> tuple[dict[str, dict[str, Any]], set[str], list[dict[str, Any]]]:
+    """Guarantee every user-selected desired location resolves (catalog, >600, EN_ROUTE, saved, or live OSM)."""
+    cand_by_id: dict[str, dict[str, Any]] = {p["place_id"]: p for p in all_candidates}
+    full_catalog: dict[str, dict[str, Any]] | None = None
+
+    snapshot_by_id: dict[str, dict[str, Any]] = {}
+    ordered_ids: list[str] = []
+    for pid in must_include_place_ids or []:
+        clean = str(pid or "").strip()
+        if clean and clean not in ordered_ids:
+            ordered_ids.append(clean)
+    for raw in must_include_places or []:
+        if not isinstance(raw, dict):
+            continue
+        pid = str(raw.get("place_id") or "").strip()
+        if not pid:
+            continue
+        if pid not in ordered_ids:
+            ordered_ids.append(pid)
+        if raw.get("name") and raw.get("lat") is not None and raw.get("lng") is not None:
+            try:
+                snapshot_by_id[pid] = tstore._normalize_place(raw, default_destination_id=dest_id)
+            except Exception:
+                pass
+
+    must_queue: list[dict[str, Any]] = []
+    pinned_ids: set[str] = set()
+    for pid in ordered_ids:
+        resolved = cand_by_id.get(pid)
+        if resolved is None:
+            if full_catalog is None:
+                full_catalog = tstore.catalog_by_id(user_id, include_en_route=True)
+            resolved = full_catalog.get(pid)
+        if resolved is None:
+            resolved = snapshot_by_id.get(pid)
+        if resolved is None:
+            continue
+        if pid not in cand_by_id:
+            cand_by_id[pid] = resolved
+            all_candidates.append(resolved)
+        if pid not in pinned_ids:
+            pinned_ids.add(pid)
+            must_queue.append(resolved)
+
+    return cand_by_id, pinned_ids, must_queue
+
+
+def _place_fits_day_window(place: dict[str, Any], df: dict[str, Any]) -> bool:
+    """Check whether `place`'s real opening hours overlap `df`'s schedulable window by >= 30 minutes."""
+    open_m, close_m = open_close_minutes(place)
+    if ai_planner.is_nightlife_bar(place):
+        if not _day_allows_nightlife_bar(df):
+            return False
+        return close_m >= to_min("22:30") and min(close_m, to_min("23:55")) - max(open_m, to_min("21:30")) >= 60
+    eff_start = int(df["day_start_m"])
+    if ai_planner.is_sunrise_spot(place) and df["day_kind"] in ("FULL", "SINGLE") and open_m <= to_min("06:30"):
+        eff_start = min(eff_start, max(open_m, to_min("05:30")))
+    grace = 0 if df["day_kind"] == "DEPARTURE" else 30
+    eff_end = min(to_min("23:30"), int(df["day_end_m"]) + grace)
+    return min(close_m, eff_end) - max(open_m, eff_start) >= 30
+
+
+def _day_visit_time_penalty(place: dict[str, Any], df: dict[str, Any]) -> int:
+    """Lower is better: measure how well `df` supports `place`'s optimal visit time of day."""
+    open_m, close_m = open_close_minutes(place)
+    day_kind = df["day_kind"]
+    day_start = int(df["day_start_m"])
+    day_end = int(df["day_end_m"])
+
+    if ai_planner.is_nightlife_bar(place):
+        return 0 if _day_allows_nightlife_bar(df) else 12
+    if ai_planner.is_night_spot(place) or open_m >= to_min("16:30"):
+        if day_end >= to_min("20:00"):
+            return 0
+        return 3 if day_end >= to_min("18:30") else 10
     if ai_planner.is_sunrise_spot(place):
-        return "SUNRISE"
-    if place["category"] == "FOOD":
-        roles = ai_planner.infer_meal_roles(place)
-        if "LUNCH" in roles:
-            return "LUNCH"
-        if "DINNER" in roles:
-            return "DINNER"
-        if "BREAKFAST" in roles:
-            return "BREAKFAST"
-        return "AFTERNOON_SIGHT"
-    if place["category"] == "CAFE":
-        return "CAFE"
-    return "MORNING_SIGHT"
+        if day_kind == "FULL":
+            return 0
+        return 1 if (day_kind == "SINGLE" and day_start <= to_min("09:00")) else 4
+    if close_m <= to_min("13:00"):
+        return 0 if day_start <= to_min("09:30") else 6
+    if ai_planner.is_sunset_spot(place):
+        return 0 if day_end >= to_min("17:30") and day_start <= to_min("16:00") else 3
+    if place.get("category") == "FOOD" and _is_evening_dinner(place) and not _is_savory_lunch(place):
+        return 0 if day_end >= to_min("19:30") else 6
+    return 0
+
+
+TIGHT_MICRO_CLUSTER_KM = 2.2
+MAX_MICRO_CLUSTER_DIAMETER_KM = 3.0
+
+
+def _places_distance_km(a: dict[str, Any], b: dict[str, Any]) -> float:
+    return tstore.haversine_km(float(a["lat"]), float(a["lng"]), float(b["lat"]), float(b["lng"]))
+
+
+def _pins_share_exclusive_slot(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    """Prevent forcing two mutually-exclusive circadian anchors (e.g. 2 cocktail bars, 2 sunrises or 2 dinners) into one cluster."""
+    if ai_planner.is_nightlife_bar(a) and ai_planner.is_nightlife_bar(b):
+        return True
+    if ai_planner.is_sunrise_spot(a) and ai_planner.is_sunrise_spot(b):
+        return True
+    if ai_planner.is_night_spot(a) and ai_planner.is_night_spot(b):
+        return True
+    if a.get("category") == "FOOD" and b.get("category") == "FOOD":
+        if _is_evening_dinner(a) and _is_evening_dinner(b):
+            return True
+        if _is_morning_breakfast(a) and _is_morning_breakfast(b):
+            return True
+    return False
+
+
+def _cluster_pinned_places_by_proximity(
+    auto_places: list[dict[str, Any]],
+    *,
+    max_cluster_size: int,
+    max_cluster_dur_min: int = 220,
+    duration_scale: float = 1.0,
+) -> list[list[dict[str, Any]]]:
+    """Group user-selected desired locations ONLY when they lie in the exact same immediate area
+    (<= 2.2 km nearest-neighbor & <= 3.0 km diameter) without slot conflict or duration overload.
+    Spread-out places remain singleton clusters so they distribute sensibly across the entire trip.
+    """
+    if len(auto_places) <= 1 or max_cluster_size <= 1:
+        return [[p] for p in auto_places]
+
+    def _constraint_priority(p: dict[str, Any]) -> tuple[int, int]:
+        om, cm = open_close_minutes(p)
+        span = max(0, cm - om)
+        special = 0 if (ai_planner.is_night_spot(p) or ai_planner.is_sunrise_spot(p) or om >= to_min("16:00") or cm <= to_min("13:00")) else 1
+        return (special, span)
+
+    ordered = sorted(auto_places, key=_constraint_priority)
+    clusters: list[list[dict[str, Any]]] = []
+    cluster_durs: list[int] = []
+
+    for place in ordered:
+        p_dur = ai_planner.estimate_visit_duration_minutes(place, duration_scale=duration_scale)
+        best_idx: int | None = None
+        best_dist = TIGHT_MICRO_CLUSTER_KM + 1.0
+
+        for idx, cl in enumerate(clusters):
+            if len(cl) >= max_cluster_size:
+                continue
+            if cluster_durs[idx] + p_dur > max_cluster_dur_min:
+                continue
+            if any(_pins_share_exclusive_slot(place, m) for m in cl):
+                continue
+            dists = [_places_distance_km(place, m) for m in cl]
+            min_d = min(dists)
+            max_d = max(dists)
+            if min_d <= TIGHT_MICRO_CLUSTER_KM and max_d <= MAX_MICRO_CLUSTER_DIAMETER_KM and min_d < best_dist:
+                best_dist = min_d
+                best_idx = idx
+
+        if best_idx is not None:
+            clusters[best_idx].append(place)
+            cluster_durs[best_idx] += p_dur
+        else:
+            clusters.append([place])
+            cluster_durs.append(p_dur)
+
+    # Assign larger/more time-constrained clusters first so full days receive them cleanly
+    def _cluster_sort_key(cl: list[dict[str, Any]]) -> tuple[int, int, int]:
+        min_special = min(_constraint_priority(p)[0] for p in cl)
+        min_span = min(_constraint_priority(p)[1] for p in cl)
+        return (min_special, -len(cl), min_span)
+
+    clusters.sort(key=_cluster_sort_key)
+    return clusters
+
+
+def _assign_pinned_places_to_days(
+    *,
+    must_queue: list[dict[str, Any]],
+    day_frames: list[dict[str, Any]],
+    explicit_days: dict[str, int],
+    center_coords: tuple[float, float],
+    profile_ctx: dict[str, Any] | None = None,
+) -> dict[int, list[dict[str, Any]]]:
+    """Sensibly distribute user-selected desired locations across the entire trip.
+
+    Rules:
+    - Explicitly day-locked pins (`explicit_days`) always stay on their requested day.
+    - Remaining pins are NOT crammed into one day: load balance strictly outranks broad zone matching.
+    - Pins in the exact same tight area (<= 2.2 km, compatible slots & comfortable duration) stay
+      logically grouped together on the same day so the traveler avoids backtracking.
+    - Full days align their `zone_key` to outer-zone pins assigned to them so filler stops stay cohesive.
+    """
+    by_day: dict[int, list[dict[str, Any]]] = {df["day_number"]: [] for df in day_frames}
+    auto_places: list[dict[str, Any]] = []
+    for place in must_queue:
+        pid = place["place_id"]
+        if pid in explicit_days:
+            by_day[explicit_days[pid]].append(place)
+        else:
+            auto_places.append(place)
+
+    if not auto_places:
+        return by_day
+
+    dur_scale = float((profile_ctx or {}).get("duration_scale") or 1.0)
+    eligible_days = [df for df in day_frames if (df["day_end_m"] - df["day_start_m"]) >= 180]
+    eff_day_count = max(1, len(eligible_days))
+    total_pins = len(must_queue)
+    target_per_day = max(1, math.ceil(total_pins / eff_day_count))
+    max_cluster_size = (
+        len(auto_places)
+        if len(day_frames) <= 1
+        else min(3, max(2, target_per_day))
+    )
+
+    clusters = _cluster_pinned_places_by_proximity(
+        auto_places,
+        max_cluster_size=max_cluster_size,
+        max_cluster_dur_min=220,
+        duration_scale=dur_scale,
+    )
+
+    def _day_pin_minutes(day_num: int) -> int:
+        return sum(
+            ai_planner.estimate_visit_duration_minutes(p, duration_scale=dur_scale)
+            for p in by_day[day_num]
+        )
+
+    def _day_pin_cap(df: dict[str, Any]) -> int:
+        window_m = max(60, int(df["day_end_m"]) - int(df["day_start_m"]))
+        if df["day_kind"] in ("FULL", "SINGLE") or window_m >= 480:
+            return max(2, target_per_day)
+        if window_m >= 240:
+            return max(1, min(2, target_per_day))
+        return 1
+
+    for cl in clusters:
+        cl_dur = sum(ai_planner.estimate_visit_duration_minutes(p, duration_scale=dur_scale) for p in cl)
+        cl_zones = [_place_zone_key(p, center_coords[0], center_coords[1]) for p in cl]
+        primary_zone = cl_zones[0]
+        cl_has_bar = any(ai_planner.is_nightlife_bar(p) for p in cl)
+
+        # Enforce hard max 1 nightlife bar per night across the entire trip
+        if cl_has_bar:
+            bar_free_days = [
+                df for df in day_frames
+                if _day_allows_nightlife_bar(df)
+                and not any(ai_planner.is_nightlife_bar(e) for e in by_day[df["day_number"]])
+            ]
+            if not bar_free_days:
+                # No night left without a bar: skip assigning an extra bar to avoid >1 bar/night
+                continue
+            target_pool = bar_free_days
+        else:
+            target_pool = day_frames
+
+        def _day_score(df: dict[str, Any]) -> tuple[int, int, int, int, int, int, int, int, int]:
+            dnum = df["day_number"]
+            existing = by_day[dnum]
+            fits = 0 if all(_place_fits_day_window(p, df) for p in cl) else 1
+            time_pen = sum(_day_visit_time_penalty(p, df) for p in cl)
+            bar_conflict = 1 if (cl_has_bar and any(ai_planner.is_nightlife_bar(e) for e in existing)) else 0
+
+            # Check if this cluster is genuinely co-located (<= 2.2 km) with an existing pin on this day
+            tightly_colocated = bool(
+                existing
+                and any(_places_distance_km(p, e) <= TIGHT_MICRO_CLUSTER_KM for p in cl for e in existing)
+                and not any(_pins_share_exclusive_slot(p, e) for p in cl for e in existing)
+            )
+            window_m = max(90, int(df["day_end_m"]) - int(df["day_start_m"]))
+            proj_count = len(existing) + len(cl)
+            proj_dur = _day_pin_minutes(dnum) + cl_dur
+            comfortable_dur_budget = int(window_m * 0.65)
+            cap = _day_pin_cap(df)
+
+            if proj_count <= cap and proj_dur <= comfortable_dur_budget:
+                cram_pen = 0
+            elif tightly_colocated and proj_count <= min(3, cap + 1) and proj_dur <= int(window_m * 0.78):
+                cram_pen = 0
+            else:
+                cram_pen = 1 + max(0, proj_count - cap)
+
+            # Distribute pins across empty/lighter days FIRST; only co-locate on a loaded day if genuinely same exact area
+            effective_load = len(existing) if not tightly_colocated else max(0, len(existing) - 1)
+            slot_conflict = 1 if any(_pins_share_exclusive_slot(p, e) for p in cl for e in existing) else 0
+            z_pen = 0 if df["zone_key"] == primary_zone else (1 if not _zones_conflict(df["zone_key"], primary_zone) else 2)
+            kind_pen = 0 if df["day_kind"] in ("FULL", "SINGLE") else (1 if df["day_kind"] == "ARRIVAL" else 2)
+            return (bar_conflict, fits, time_pen, cram_pen, slot_conflict, effective_load, proj_dur, z_pen, kind_pen)
+
+        best_df = min(target_pool, key=_day_score)
+        by_day[best_df["day_number"]].extend(cl)
+
+    # Align FULL day zone_keys with outer-zone pins assigned to them so surrounding filler stops stay geographically cohesive
+    center_zones = {"DALAT_CENTER", "CENTER"}
+    for df in day_frames:
+        if df["day_kind"] != "FULL":
+            continue
+        assigned = by_day[df["day_number"]]
+        outer_pin_zones = [
+            _place_zone_key(p, center_coords[0], center_coords[1])
+            for p in assigned
+            if _place_zone_key(p, center_coords[0], center_coords[1]) not in center_zones
+        ]
+        if outer_pin_zones:
+            dom_zone = max(set(outer_pin_zones), key=outer_pin_zones.count)
+            df["zone_key"] = dom_zone
+
+    return by_day
+
+
+def _rebalance_crammed_pins_in_staged_days(
+    *,
+    staged_days: list[dict[str, Any]],
+    pinned_ids: set[str],
+    explicit_days: dict[str, int],
+    center_coords: tuple[float, float],
+    profile_ctx: dict[str, Any] | None = None,
+) -> None:
+    """Prevent Stage-1 AI curation from cramming spread-out un-day-locked desired locations into 1 day
+    when other window-compatible days have spare capacity. Genuinely co-located pins (<= 2.2 km) stay grouped.
+    """
+    if len(staged_days) <= 1 or len(pinned_ids) <= 1:
+        return
+
+    dur_scale = float((profile_ctx or {}).get("duration_scale") or 1.0)
+    eligible = [s for s in staged_days if (s["frame"]["day_end_m"] - s["frame"]["day_start_m"]) >= 180]
+    if len(eligible) <= 1:
+        return
+
+    def _unlocked_pins(stage: dict[str, Any]) -> list[dict[str, Any]]:
+        return [p for p in stage["picks"] if p["place_id"] in pinned_ids and p["place_id"] not in explicit_days]
+
+    def _all_pins(stage: dict[str, Any]) -> list[dict[str, Any]]:
+        return [p for p in stage["picks"] if p["place_id"] in pinned_ids]
+
+    total_unlocked = sum(len(_unlocked_pins(s)) for s in staged_days)
+    if total_unlocked <= 1:
+        return
+    soft_target = max(1, math.ceil(total_unlocked / len(eligible)))
+
+    for _ in range(total_unlocked * 2):
+        # Find the most pin-heavy day that has >= 2 unlocked pins exceeding fair share
+        overloaded = sorted(
+            [
+                s for s in staged_days
+                if len(_unlocked_pins(s)) >= 2
+                and (
+                    len(_all_pins(s)) > max(2, soft_target)
+                    or (len(_all_pins(s)) >= 2 and any(len(_all_pins(other)) == 0 for other in eligible))
+                )
+            ],
+            key=lambda s: len(_all_pins(s)),
+            reverse=True,
+        )
+        if not overloaded:
+            break
+
+        moved_any = False
+        for src in overloaded:
+            src_pins = _all_pins(src)
+            src_unlocked = _unlocked_pins(src)
+
+            # Only move a pin that is NOT tightly co-located (<= 2.2 km) with another pin on src
+            movable: list[tuple[float, dict[str, Any]]] = []
+            for p in src_unlocked:
+                others = [o for o in src_pins if o["place_id"] != p["place_id"]]
+                if not others:
+                    continue
+                min_d = min(_places_distance_km(p, o) for o in others)
+                if min_d > TIGHT_MICRO_CLUSTER_KM:
+                    movable.append((min_d, p))
+            if not movable:
+                continue
+
+            # Move the farthest spread-out pin first
+            movable.sort(key=lambda pair: pair[0], reverse=True)
+            for _, cand in movable:
+                src_time_pen = _day_visit_time_penalty(cand, src["frame"])
+                cand_dur = ai_planner.estimate_visit_duration_minutes(cand, duration_scale=dur_scale)
+                c_zone = _place_zone_key(cand, center_coords[0], center_coords[1])
+
+                dest_candidates = [
+                    dst for dst in staged_days
+                    if dst is not src
+                    and len(_all_pins(dst)) + 1 < len(src_pins)
+                    and _place_fits_day_window(cand, dst["frame"])
+                    and _day_visit_time_penalty(cand, dst["frame"]) <= src_time_pen + 1
+                    and not any(_pins_share_exclusive_slot(cand, e) for e in _all_pins(dst))
+                ]
+                if not dest_candidates:
+                    continue
+
+                def _dst_key(dst: dict[str, Any]) -> tuple[int, int, int, int, int]:
+                    dst_pins = _all_pins(dst)
+                    coloc = 0 if (dst_pins and any(_places_distance_km(cand, e) <= TIGHT_MICRO_CLUSTER_KM for e in dst_pins)) else 1
+                    dst_pin_min = sum(
+                        ai_planner.estimate_visit_duration_minutes(e, duration_scale=dur_scale)
+                        for e in dst_pins
+                    )
+                    z_pen = 0 if dst["frame"]["zone_key"] == c_zone else (1 if not _zones_conflict(dst["frame"]["zone_key"], c_zone) else 2)
+                    return (
+                        len(dst_pins),
+                        coloc,
+                        _day_visit_time_penalty(cand, dst["frame"]),
+                        dst_pin_min + cand_dur,
+                        z_pen,
+                    )
+
+                best_dst = min(dest_candidates, key=_dst_key)
+                pid = cand["place_id"]
+                src["picks"] = [p for p in src["picks"] if p["place_id"] != pid]
+                best_dst["picks"].append(cand)
+                note = src["place_notes"].pop(pid, None)
+                if note:
+                    best_dst["place_notes"][pid] = note
+                s_dur = src["suggested_durations"].pop(pid, None)
+                if s_dur:
+                    best_dst["suggested_durations"][pid] = s_dur
+                src["slot_roles"].pop(pid, None)
+                best_dst["slot_roles"][pid] = _infer_default_slot_role(
+                    cand,
+                    temp_max_c=float(best_dst["frame"].get("temp_max_c") or 26.0),
+                    rain_prob_pct=int(best_dst["frame"].get("rain_prob_pct") or 20),
+                    day_frame=best_dst["frame"],
+                )
+                moved_any = True
+                break
+            if moved_any:
+                break
+
+        if not moved_any:
+            break
+
+
+def _enforce_max_one_bar_per_night_in_staged_days(
+    *,
+    staged_days: list[dict[str, Any]],
+    pinned_ids: set[str],
+) -> None:
+    """Enforce hard nightlife realism across Stage-1 AI days:
+    - Every nightlife bar/cocktail bar gets `slot_role = 'LATE_NIGHT'`.
+    - No nightlife bar sits on an early departure day (relocated to a bar-free night if available).
+    - Strictly MAXIMUM 1 nightlife bar per night across the entire trip (excess bars relocated to
+      another bar-free eligible night, or dropped if every eligible night already has 1 bar).
+    """
+    def _bars_on(stage: dict[str, Any]) -> list[dict[str, Any]]:
+        return [p for p in stage["picks"] if ai_planner.is_nightlife_bar(p)]
+
+    def _find_bar_free_night(exclude_stage: dict[str, Any]) -> dict[str, Any] | None:
+        cands = [
+            s for s in staged_days
+            if s is not exclude_stage
+            and _day_allows_nightlife_bar(s["frame"])
+            and not _bars_on(s)
+        ]
+        if not cands:
+            return None
+        cands.sort(key=lambda s: (0 if s["frame"]["day_kind"] in ("FULL", "SINGLE") else 1, len(s["picks"])))
+        return cands[0]
+
+    # 1. Relocate any bar placed on an ineligible departure day
+    for stage in staged_days:
+        if _day_allows_nightlife_bar(stage["frame"]):
+            continue
+        for bar in list(_bars_on(stage)):
+            pid = bar["place_id"]
+            stage["picks"] = [p for p in stage["picks"] if p["place_id"] != pid]
+            note = stage["place_notes"].pop(pid, None)
+            s_dur = stage["suggested_durations"].pop(pid, None)
+            stage["slot_roles"].pop(pid, None)
+            dst = _find_bar_free_night(stage)
+            if dst is not None and pid in pinned_ids:
+                dst["picks"].append(bar)
+                dst["slot_roles"][pid] = "LATE_NIGHT"
+                if note:
+                    dst["place_notes"][pid] = note
+                if s_dur:
+                    dst["suggested_durations"][pid] = s_dur
+
+    # 2. Cap every night strictly to max 1 nightlife bar (pinned preferred over unpinned)
+    for stage in staged_days:
+        bars = _bars_on(stage)
+        if len(bars) <= 1:
+            for b in bars:
+                stage["slot_roles"][b["place_id"]] = "LATE_NIGHT"
+            continue
+        bars_sorted = sorted(bars, key=lambda b: (0 if b["place_id"] in pinned_ids else 1))
+        keeper = bars_sorted[0]
+        stage["slot_roles"][keeper["place_id"]] = "LATE_NIGHT"
+        for extra in bars_sorted[1:]:
+            pid = extra["place_id"]
+            stage["picks"] = [p for p in stage["picks"] if p["place_id"] != pid]
+            note = stage["place_notes"].pop(pid, None)
+            s_dur = stage["suggested_durations"].pop(pid, None)
+            stage["slot_roles"].pop(pid, None)
+            dst = _find_bar_free_night(stage)
+            if dst is not None and pid in pinned_ids:
+                dst["picks"].append(extra)
+                dst["slot_roles"][pid] = "LATE_NIGHT"
+                if note:
+                    dst["place_notes"][pid] = note
+                if s_dur:
+                    dst["suggested_durations"][pid] = s_dur
+
+
+def _enforce_activity_variation_in_staged_days(
+    *,
+    staged_days: list[dict[str, Any]],
+    all_candidates: list[dict[str, Any]],
+    used_ids: set[str],
+    pinned_ids: set[str],
+    stay_coords: tuple[float, float],
+    center_coords: tuple[float, float],
+    profile_ctx: dict[str, Any] | None = None,
+) -> None:
+    """Prevent monotonous Stage-1 LLM days (e.g., 2–3 unpinned cafes in one day, or 3+ identical-archetype
+    unpinned sightseeing stops) by swapping excess unpinned duplicates for a contrasting archetype.
+    Never modifies or drops user-pinned places.
+    """
+    for stage in staged_days:
+        df = stage["frame"]
+        picks = stage["picks"]
+        if len(picks) <= 2:
+            continue
+
+        # 1. Cap unpinned non-bar cafes to <= 1 per day (pinned cafes always preserved)
+        day_cafes = [p for p in picks if p.get("category") == "CAFE" and not ai_planner.is_nightlife_bar(p)]
+        if len(day_cafes) > 1:
+            pinned_cafes = [p for p in day_cafes if p["place_id"] in pinned_ids]
+            unpinned_cafes = [p for p in day_cafes if p["place_id"] not in pinned_ids]
+            keep_unpinned = max(0, 1 - len(pinned_cafes))
+            excess_cafes = unpinned_cafes[keep_unpinned:]
+            if excess_cafes:
+                existing_archs = {ai_planner.classify_activity_archetype(p) for p in picks}
+                for exc in excess_cafes:
+                    epid = exc["place_id"]
+                    stage["picks"] = [p for p in stage["picks"] if p["place_id"] != epid]
+                    stage["slot_roles"].pop(epid, None)
+                    stage["place_notes"].pop(epid, None)
+                    stage["suggested_durations"].pop(epid, None)
+                    # Try replacing with a contrasting sightseeing/cultural/scenic stop in a compatible zone
+                    rep = next(
+                        (
+                            c for c in all_candidates
+                            if c["place_id"] not in used_ids
+                            and c.get("category") in ("SIGHTSEEING", "EXPERIENCE")
+                            and not ai_planner.is_nightlife_bar(c)
+                            and not ai_planner.is_night_spot(c)
+                            and not ai_planner.is_sunrise_spot(c)
+                            and ai_planner.classify_activity_archetype(c) not in existing_archs
+                            and not _zones_conflict(df["zone_key"], _place_zone_key(c, center_coords[0], center_coords[1]))
+                            and _place_fits_day_window(c, df)
+                            and (not (profile_ctx and profile_ctx.get("avoid_high_exertion")) or ai_planner.classify_exertion_level(c) != "HIGH")
+                        ),
+                        None,
+                    )
+                    if rep is not None:
+                        rpid = rep["place_id"]
+                        used_ids.add(rpid)
+                        existing_archs.add(ai_planner.classify_activity_archetype(rep))
+                        stage["picks"].append(rep)
+                        stage["slot_roles"][rpid] = _infer_default_slot_role(
+                            rep,
+                            temp_max_c=float(df.get("temp_max_c") or 26.0),
+                            rain_prob_pct=int(df.get("rain_prob_pct") or 20),
+                            day_frame=df,
+                        )
+                        stage["place_notes"][rpid] = "Bổ sung điểm trải nghiệm đa dạng giúp lịch trình cân bằng nhịp độ."
+
+        # 2. Prevent 3+ unpinned stops of the exact same sightseeing archetype on one day
+        by_arch: dict[str, list[dict[str, Any]]] = {}
+        for p in stage["picks"]:
+            arch = ai_planner.classify_activity_archetype(p)
+            if arch in ("DINING", "NIGHTLIFE_BAR"):
+                continue
+            by_arch.setdefault(arch, []).append(p)
+        for arch, group in by_arch.items():
+            if len(group) <= 2:
+                continue
+            unpinned_extra = [p for p in group if p["place_id"] not in pinned_ids][1:]
+            present_archs = {ai_planner.classify_activity_archetype(p) for p in stage["picks"]}
+            for exc in unpinned_extra:
+                if sum(1 for p in stage["picks"] if ai_planner.classify_activity_archetype(p) == arch) <= 2:
+                    break
+                epid = exc["place_id"]
+                rep = next(
+                    (
+                        c for c in all_candidates
+                        if c["place_id"] not in used_ids
+                        and c.get("category") in ("SIGHTSEEING", "EXPERIENCE", "CAFE")
+                        and not ai_planner.is_nightlife_bar(c)
+                        and ai_planner.classify_activity_archetype(c) not in present_archs
+                        and not _zones_conflict(df["zone_key"], _place_zone_key(c, center_coords[0], center_coords[1]))
+                        and _place_fits_day_window(c, df)
+                    ),
+                    None,
+                )
+                stage["picks"] = [p for p in stage["picks"] if p["place_id"] != epid]
+                stage["slot_roles"].pop(epid, None)
+                stage["place_notes"].pop(epid, None)
+                stage["suggested_durations"].pop(epid, None)
+                if rep is not None:
+                    rpid = rep["place_id"]
+                    used_ids.add(rpid)
+                    present_archs.add(ai_planner.classify_activity_archetype(rep))
+                    stage["picks"].append(rep)
+                    stage["slot_roles"][rpid] = _infer_default_slot_role(
+                        rep,
+                        temp_max_c=float(df.get("temp_max_c") or 26.0),
+                        rain_prob_pct=int(df.get("rain_prob_pct") or 20),
+                        day_frame=df,
+                    )
+
+
+def _pivot_rainy_afternoon_outdoor_stops_in_staged_days(
+    *,
+    staged_days: list[dict[str, Any]],
+    all_candidates: list[dict[str, Any]],
+    used_ids: set[str],
+    pinned_ids: set[str],
+    center_coords: tuple[float, float],
+) -> None:
+    """When afternoon rain is forecasted (`afternoon_rain_prob_pct >= 55`), automatically swap unpinned
+    afternoon `outdoor` (`rain_friendly == False`) stops for `rain_friendly == True` (`rain_tolerance_score >= 0.70`)
+    venues (art museums, pottery workshops, indoor cafes) in a compatible zone.
+    """
+    for stage in staged_days:
+        df = stage["frame"]
+        if int(df.get("afternoon_rain_prob_pct") or 0) < 55:
+            continue
+        for idx, p in enumerate(list(stage["picks"])):
+            pid = p["place_id"]
+            if pid in pinned_ids:
+                continue
+            role = stage["slot_roles"].get(pid, "")
+            if role not in ("AFTERNOON_SIGHT", "MIDDAY_INDOOR", "SUNSET", "CAFE"):
+                continue
+            if ai_planner.is_rain_friendly(p):
+                continue
+            # Find closest high rain-tolerance venue matching compatible zone & afternoon hours
+            cands = [
+                c for c in all_candidates
+                if c["place_id"] not in used_ids
+                and c.get("category") in ("SIGHTSEEING", "EXPERIENCE", "CAFE")
+                and not ai_planner.is_nightlife_bar(c)
+                and not ai_planner.is_night_spot(c)
+                and ai_planner.is_rain_friendly(c)
+                and ai_planner.rain_tolerance(c) >= 0.70
+                and not _zones_conflict(df["zone_key"], _place_zone_key(c, center_coords[0], center_coords[1]))
+                and open_close_minutes(c)[0] <= to_min("14:00")
+                and open_close_minutes(c)[1] >= to_min("16:30")
+            ]
+            if not cands:
+                continue
+            cands.sort(
+                key=lambda c: (
+                    0 if _place_zone_key(c, center_coords[0], center_coords[1]) == df["zone_key"] else 1,
+                    0 if c.get("category") == p.get("category") else 1,
+                    -ai_planner.rain_tolerance(c),
+                    tstore.haversine_km(float(p["lat"]), float(p["lng"]), float(c["lat"]), float(c["lng"])),
+                )
+            )
+            rep = cands[0]
+            rpid = rep["place_id"]
+            used_ids.add(rpid)
+            stage["picks"][idx] = rep
+            stage["slot_roles"].pop(pid, None)
+            stage["place_notes"].pop(pid, None)
+            stage["suggested_durations"].pop(pid, None)
+            stage["slot_roles"][rpid] = "MIDDAY_INDOOR" if rep.get("category") != "CAFE" else "CAFE"
+            stage["place_notes"][rpid] = "Tự động chuyển sang điểm trong nhà phù hợp trời mưa buổi chiều."
+
+
+def _extract_day_weather_windows(day_frame: dict[str, Any] | None) -> dict[str, float | int]:
+    """Normalize diurnal weather periods (morning/midday/afternoon/evening rain & midday peak heat)."""
+    df = day_frame or {}
+    rain_max = int(df.get("rain_prob_pct") or 20)
+    temp_max = float(df.get("temp_max_c") or 26.0)
+    return {
+        "rain_prob_pct": rain_max,
+        "morning_rain_prob_pct": int(
+            df["morning_rain_prob_pct"]
+            if df.get("morning_rain_prob_pct") is not None
+            else max(10, int(round(rain_max * 0.50)))
+        ),
+        "midday_rain_prob_pct": int(
+            df["midday_rain_prob_pct"]
+            if df.get("midday_rain_prob_pct") is not None
+            else max(10, int(round(rain_max * 0.70)))
+        ),
+        "afternoon_rain_prob_pct": int(
+            df["afternoon_rain_prob_pct"]
+            if df.get("afternoon_rain_prob_pct") is not None
+            else rain_max
+        ),
+        "evening_rain_prob_pct": int(
+            df["evening_rain_prob_pct"]
+            if df.get("evening_rain_prob_pct") is not None
+            else max(10, int(round(rain_max * 0.65)))
+        ),
+        "temp_max_c": temp_max,
+        "midday_temp_c": float(df.get("midday_temp_c") or temp_max),
+    }
+
+
+def evaluate_adjacent_sequence(
+    *,
+    sequence: list[dict[str, Any]],
+    start_pt: tuple[float, float],
+    end_pt: tuple[float, float],
+    dur_mat: list[list[int]],
+    idx_by_pid: dict[str, int],
+    end_idx: int,
+    day_start_m: int,
+    day_end_m: int,
+    roles_map: dict[str, str],
+    weather_windows: dict[str, float | int],
+    profile_ctx: dict[str, Any] | None = None,
+) -> dict[str, float]:
+    """Holistically score a day's adjacent stop sequence across all 6 coupled quality pillars:
+    1. Time (opening/closing feasibility, realistic duration, standard biological meal windows & spacing)
+    2. Distance (real pairwise transit minutes + anti-zig-zag backtracking penalty)
+    3. Weather (diurnal rain probability & midday peak heat vs indoor/outdoor & exertion)
+    4. Activity Variation (anti-monotony: no back-to-back cafes, no clustering identical archetypes)
+    5. Human Biological Rhythms (energy alternation HIGH <-> LOW, early-afternoon post-lunch dip, morning peak)
+    6. User Profile (fitness, travel pace, family/demographic constraints, interest match)
+    Lower total score is strictly better.
+    """
+    if not sequence:
+        return {
+            "total": 0.0,
+            "time": 0.0,
+            "distance": 0.0,
+            "weather": 0.0,
+            "profile": 0.0,
+            "variation": 0.0,
+            "biorhythm": 0.0,
+        }
+
+    prof = profile_ctx or {}
+    fitness = str(prof.get("fitness_level") or "MODERATE").upper()
+    pace = str(prof.get("preferred_pace") or "BALANCED").upper()
+    children = int(prof.get("children") or 0)
+    travel_group = str(prof.get("travel_group") or "SOLO").upper()
+    light_or_family = fitness == "LIGHT" or children > 0 or travel_group == "FAMILY"
+    dur_scale = float(prof.get("duration_scale") or 1.0)
+    rest_buf = max(0, min(20, int(prof.get("min_rest_buffer_min") or 10)))
+    combined_interests = prof.get("combined_interests") or set()
+
+    dist_weight = 1.45 if light_or_family else (1.15 if pace == "RELAXED" else 1.0)
+    m_rain = int(weather_windows.get("morning_rain_prob_pct") or 20)
+    md_rain = int(weather_windows.get("midday_rain_prob_pct") or 20)
+    af_rain = int(weather_windows.get("afternoon_rain_prob_pct") or 20)
+    ev_rain = int(weather_windows.get("evening_rain_prob_pct") or 20)
+    midday_temp = float(weather_windows.get("midday_temp_c") or 26.0)
+    rainy_morning_only = m_rain >= 55 and af_rain < 45
+
+    def _rain_at(minute_val: int) -> int:
+        if minute_val < 12 * 60:
+            return m_rain
+        if minute_val < 15 * 60:
+            return md_rain
+        if minute_val < 19 * 60:
+            return af_rain
+        return ev_rain
+
+    time_cost = 0.0
+    distance_cost = 0.0
+    weather_cost = 0.0
+    profile_cost = 0.0
+    variation_cost = 0.0
+    biorhythm_cost = 0.0
+
+    cursor = day_start_m
+    prev_idx = 0
+    prev_pt: tuple[float, float] = start_pt
+    prev_prev_pt: tuple[float, float] | None = None
+    prev_place: dict[str, Any] | None = None
+    prev_exertion: str | None = None
+    prev_archetype: str | None = None
+    prev_role: str = ""
+    prev_zone_id: str | None = None
+    closed_corridor_zones: set[str] = set()
+    consec_same_arch = 0
+    consec_sightseeing = 0
+    consec_active_exert = 0
+    last_savory_meal_end: int | None = None
+
+    for pos, place in enumerate(sequence):
+        pid = str(place.get("place_id") or f"idx-{pos}")
+        c_idx = idx_by_pid[pid]
+        c_pt = (float(place["lat"]), float(place["lng"]))
+        role = roles_map.get(pid, "")
+        cat = str(place.get("category") or "SIGHTSEEING").upper()
+        env = str(place.get("environment") or "MIXED").upper()
+        zone_id = str(place.get("zone_id") or "").strip().lower()
+        celestial_win = ai_planner.celestial_pin_window(place)
+        rain_tol = ai_planner.rain_tolerance(place)
+        night_safe = ai_planner.night_safety_level(place)
+        exertion = ai_planner.classify_exertion_level(place)
+        archetype = ai_planner.classify_activity_archetype(place)
+        is_relaxing = ai_planner.is_relaxing_recovery_stop(place)
+        heat_sens = ai_planner.is_heat_sensitive_outdoor(place)
+        is_bar = ai_planner.is_nightlife_bar(place)
+        is_sunset = ai_planner.is_sunset_spot(place)
+        is_night = ai_planner.is_night_spot(place)
+        open_m, close_m = open_close_minutes(place)
+        dur_m = (
+            int(place["duration_minutes"])
+            if place.get("duration_minutes") and not place.get("visit_duration_minutes")
+            else ai_planner.estimate_visit_duration_minutes(place, duration_scale=dur_scale)
+        )
+
+        # ---- 1. DISTANCE, GEOSPATIAL ZONE CLUSTERING & ANTI-ZIG-ZAG ----
+        t_min = max(5, min(90, int(dur_mat[prev_idx][c_idx])))
+        distance_cost += t_min * dist_weight
+        if light_or_family and t_min > 28:
+            distance_cost += (t_min - 28) * 0.85
+
+        if zone_id and prev_zone_id:
+            if zone_id == prev_zone_id:
+                distance_cost -= 9.0 if zone_id != "city_center" else 3.5
+            else:
+                if prev_zone_id != "city_center":
+                    closed_corridor_zones.add(prev_zone_id)
+                if zone_id in closed_corridor_zones:
+                    # Penalize leaving a corridor zone and zig-zagging back into it later
+                    distance_cost += 18.0 * dist_weight
+
+        if prev_prev_pt is not None:
+            d_ab = tstore.haversine_km(prev_prev_pt[0], prev_prev_pt[1], prev_pt[0], prev_pt[1])
+            d_bc = tstore.haversine_km(prev_pt[0], prev_pt[1], c_pt[0], c_pt[1])
+            d_ac = tstore.haversine_km(prev_prev_pt[0], prev_prev_pt[1], c_pt[0], c_pt[1])
+            # Penalize clear geographic backtracking (A -> far B -> back near A)
+            if d_ab >= 2.0 and d_bc >= 2.0 and (d_ab + d_bc - d_ac) >= 3.2 and (d_ab + d_bc) / max(0.5, d_ac) >= 2.1:
+                distance_cost += 16.0 * dist_weight
+
+        # ---- 2. SIMULATED CLOCK, CELESTIAL PINNING & STANDARD BIOLOGICAL MEAL TIMES ----
+        lead = t_min + (0 if pos == 0 else rest_buf)
+        arr = cursor + lead
+        soft_floor = open_m
+        if role == "SUNRISE":
+            dawn_t = to_min("05:00") if celestial_win in ("sunrise", "both") else to_min("05:30")
+            soft_floor = max(open_m, dawn_t)
+            if pos == 0 and open_m <= to_min("06:30"):
+                arr = min(arr, max(open_m, dawn_t))
+        elif role == "BREAKFAST":
+            soft_floor = max(open_m, to_min("07:00"))
+        elif role == "LUNCH":
+            lunch_floor = to_min("11:30") if day_end_m >= to_min("13:30") else to_min("11:15")
+            soft_floor = max(open_m, lunch_floor)
+        elif role == "SUNSET" and celestial_win in ("sunset", "both") and close_m >= to_min("17:30"):
+            soft_floor = max(open_m, to_min("16:45"))
+        elif role == "DINNER":
+            soft_floor = max(open_m, to_min("18:00"))
+        elif role == "EVENING":
+            soft_floor = max(open_m, to_min("18:30"))
+        elif role == "LATE_NIGHT" or is_bar:
+            soft_floor = max(open_m, to_min("22:00")) if close_m >= to_min("23:30") else max(open_m, close_m - dur_m)
+
+        start = max(arr, soft_floor)
+        end = start + dur_m
+        eff_day_end = max(day_end_m, min(close_m, to_min("23:55"))) if (role == "LATE_NIGHT" or is_bar) else day_end_m
+
+        if end > close_m:
+            time_cost += 260.0 + (end - close_m) * 4.0
+        if end > eff_day_end:
+            time_cost += 180.0 + (end - eff_day_end) * 3.0
+        if role not in ("DINNER", "EVENING", "LATE_NIGHT", "SUNSET") and (open_m - arr) > 45:
+            time_cost += (open_m - arr - 45) * 0.9
+
+        if role == "BREAKFAST":
+            if start > to_min("09:45"):
+                time_cost += 130.0
+            elif to_min("07:00") <= start <= to_min("09:30"):
+                time_cost -= 12.0
+        elif role == "LUNCH":
+            if start < to_min("11:15") or start > to_min("13:45"):
+                time_cost += 150.0
+            elif to_min("11:30") <= start <= to_min("13:15"):
+                time_cost -= 16.0
+        elif role == "DINNER":
+            if start < to_min("17:30"):
+                time_cost += 170.0
+            elif start > to_min("20:45"):
+                time_cost += 115.0
+            elif to_min("18:00") <= start <= to_min("19:45"):
+                time_cost -= 16.0
+        elif is_bar or role == "LATE_NIGHT":
+            if start < to_min("21:30"):
+                time_cost += 300.0
+        elif is_night or role == "EVENING":
+            if start < to_min("18:00"):
+                time_cost += 200.0
+        elif celestial_win == "sunrise":
+            if to_min("05:00") <= start <= to_min("06:00"):
+                time_cost -= 28.0
+            elif start > to_min("06:30"):
+                time_cost += 115.0
+        elif celestial_win == "sunset":
+            if to_min("16:45") <= start <= to_min("17:45"):
+                time_cost -= 28.0
+            elif start < to_min("16:00") or start > to_min("18:15"):
+                time_cost += 115.0
+        elif is_sunset or role == "SUNSET":
+            if to_min("15:15") <= start <= to_min("17:45"):
+                time_cost -= 18.0
+            elif start < to_min("14:00"):
+                time_cost += 26.0
+
+        # Biological meal spacing: savory main meals must be spaced by >= 2h45m (165 min)
+        if role in ("BREAKFAST", "LUNCH", "DINNER") and archetype == "DINING":
+            if last_savory_meal_end is not None and (start - last_savory_meal_end) < 165:
+                time_cost += 145.0
+            last_savory_meal_end = end
+
+        # ---- 3. ACTIVITY VARIATION (PREVENTING MONOTONY) ----
+        if prev_archetype is not None and prev_archetype == archetype:
+            consec_same_arch += 1
+        else:
+            consec_same_arch = 1
+
+        if prev_place is not None:
+            if archetype == "DINING" and prev_archetype == "DINING":
+                variation_cost += 150.0
+            elif archetype == "CAFE_RELAX" and prev_archetype == "CAFE_RELAX":
+                # Never cluster 2+ cafes back-to-back (and severely penalize 3 in a row)
+                variation_cost += 145.0 if consec_same_arch == 2 else 220.0
+            elif archetype == "NATURE_ACTIVE" and prev_archetype == "NATURE_ACTIVE":
+                variation_cost += 64.0
+            elif archetype == "CULTURE_HERITAGE" and prev_archetype == "CULTURE_HERITAGE":
+                variation_cost += 36.0 if consec_same_arch == 2 else 72.0
+            elif archetype == "NATURE_SCENIC" and prev_archetype == "NATURE_SCENIC":
+                variation_cost += 28.0 if consec_same_arch == 2 else 60.0
+            elif archetype == "WELLNESS_RELAX" and prev_archetype == "WELLNESS_RELAX":
+                variation_cost += 52.0
+            elif prev_archetype == archetype and archetype not in ("DINING", "NIGHTLIFE_BAR"):
+                variation_cost += 32.0
+            elif prev_archetype != archetype and archetype != "DINING" and prev_archetype != "DINING":
+                # Gentle reward for fresh experiential variety across adjacent stops
+                variation_cost -= 6.0
+
+        if cat in ("SIGHTSEEING", "EXPERIENCE"):
+            consec_sightseeing += 1
+            if consec_sightseeing >= 3:
+                variation_cost += 46.0 if (light_or_family or pace == "RELAXED") else (32.0 if pace == "BALANCED" else 20.0)
+        else:
+            consec_sightseeing = 0
+
+        # ---- 4. WEATHER FIT AT SIMULATED VISIT TIME ----
+        mid_m = (start + end) // 2
+        rain_mid = _rain_at(mid_m)
+        rain_peak = max(_rain_at(start), rain_mid, _rain_at(max(start, end - 1)))
+        eff_rain = int(round(rain_mid * 0.65 + rain_peak * 0.35))
+
+        if eff_rain >= 55:
+            rain_scale = min(1.8, (eff_rain - 40) / 30.0)
+            if rain_tol < 0.65:
+                exposure = 1.0 - rain_tol
+                base_pen = 85.0 if exertion == "HIGH" else 56.0
+                weather_cost += base_pen * exposure * rain_scale
+            else:
+                # Continuous rain-tolerance reward (indoor museums/workshops 0.95 > covered patios 0.70)
+                weather_cost -= 26.0 * ((rain_tol - 0.50) / 0.50)
+        elif eff_rain <= 30 and env == "OUTDOOR" and exertion == "HIGH":
+            weather_cost -= 8.0
+
+        # Midday peak-heat protection (11:30–14:30 on hot days >= 29°C)
+        midday_overlap = max(0, min(end, to_min("14:30")) - max(start, to_min("11:30")))
+        if midday_temp >= 29.0 and midday_overlap > 0:
+            cov = min(1.0, midday_overlap / max(45.0, float(dur_m)))
+            if heat_sens and exertion == "HIGH":
+                weather_cost += 68.0 * (0.55 + 0.45 * cov)
+            elif heat_sens:
+                weather_cost += 42.0 * (0.55 + 0.45 * cov)
+            elif env == "INDOOR" and cat in ("SIGHTSEEING", "EXPERIENCE"):
+                weather_cost -= 24.0 * cov
+                if to_min("11:30") <= start <= to_min("13:30"):
+                    weather_cost -= 12.0
+            elif env == "INDOOR" or cat in ("FOOD", "CAFE"):
+                weather_cost -= 10.0 * cov
+
+        # ---- 5. HUMAN BIOLOGICAL RHYTHMS (ENERGY ALTERNATION & NATURAL DIPS) ----
+        if prev_exertion is not None:
+            if prev_exertion == "HIGH" and exertion == "HIGH":
+                biorhythm_cost += 82.0 if light_or_family else (64.0 if (pace == "RELAXED" or fitness == "MODERATE") else 48.0)
+            elif prev_exertion == "HIGH" and (exertion == "LOW" or is_relaxing):
+                biorhythm_cost -= 26.0 if (light_or_family or pace == "RELAXED") else 18.0
+            elif prev_exertion == "MODERATE" and archetype in ("CAFE_RELAX", "WELLNESS_RELAX"):
+                biorhythm_cost -= 8.0
+
+        # Track cumulative active-exertion streak without a LOW/relaxing recovery breather
+        if exertion in ("HIGH", "MODERATE") and not is_relaxing:
+            consec_active_exert += 1
+            if consec_active_exert >= 3:
+                biorhythm_cost += 40.0 if (light_or_family or pace == "RELAXED") else (28.0 if pace == "BALANCED" else 16.0)
+        else:
+            consec_active_exert = 0
+
+        # Morning biological energy peak (08:00–11:30): favor dry HIGH-exertion activities while fresh
+        if exertion == "HIGH" and m_rain < 50:
+            if start < to_min("11:30"):
+                biorhythm_cost -= 14.0
+            elif start >= to_min("15:30"):
+                biorhythm_cost += 10.0
+
+        # Natural early-afternoon post-lunch energy dip (13:00–15:15):
+        # Penalize strenuous HIGH-exertion activities right after lunch; reward restorative cafe/spa/calm stops
+        dip_overlap = max(0, min(end, to_min("15:15")) - max(start, to_min("13:00")))
+        if exertion == "HIGH" and (
+            to_min("12:45") <= start < to_min("15:00")
+            or (prev_role == "LUNCH" and start < to_min("15:15"))
+        ):
+            dip_pen = 29.0 if (rainy_morning_only and env == "OUTDOOR") else 58.0
+            biorhythm_cost += dip_pen
+        elif (
+            is_relaxing
+            and archetype != "DINING"
+            and not is_bar
+            and dip_overlap >= 25
+            and to_min("12:30") <= start <= to_min("14:45")
+        ):
+            biorhythm_cost -= 24.0
+            if prev_role == "LUNCH":
+                biorhythm_cost -= 8.0
+
+        # Late-afternoon second wind (15:00–17:45): gentle scenic/cultural rebound
+        if exertion == "MODERATE" and to_min("15:00") <= start <= to_min("17:45"):
+            biorhythm_cost -= 8.0
+
+        # ---- 6. USER PROFILE, SOLO NIGHT SAFETY & DEMOGRAPHIC FIT ----
+        if (travel_group == "SOLO" or prof.get("avoid_night_riding", False)) and not is_bar:
+            if night_safe == 1 and (start >= to_min("17:15") or end > to_min("17:45")):
+                # Very low night safety (dark mountain pass): must finish and depart before sunset (17:45)
+                profile_cost += 165.0
+            elif night_safe == 2 and (start >= to_min("17:45") or end > to_min("18:00")):
+                # Low night safety (dim suburb/remote corridor): avoid post-sunset for solo travelers
+                profile_cost += 105.0
+
+        if light_or_family and not is_bar and end > to_min("20:45"):
+            profile_cost += (end - to_min("20:45")) * 0.6
+
+        if pos == 0 and combined_interests:
+            if ai_planner._place_tokens(place) & combined_interests:
+                profile_cost -= 3.0
+
+        cursor = end
+        prev_prev_pt = prev_pt
+        prev_pt = c_pt
+        prev_idx = c_idx
+        prev_place = place
+        prev_exertion = exertion
+        prev_archetype = archetype
+        prev_role = role
+        if zone_id:
+            prev_zone_id = zone_id
+
+    # Return leg toward end anchor (hotel/stay)
+    distance_cost += max(5, min(90, int(dur_mat[prev_idx][end_idx]))) * 0.65 * dist_weight
+
+    total = time_cost + distance_cost + weather_cost + profile_cost + variation_cost + biorhythm_cost
+    return {
+        "total": round(total, 2),
+        "time": round(time_cost, 2),
+        "distance": round(distance_cost, 2),
+        "weather": round(weather_cost, 2),
+        "profile": round(profile_cost, 2),
+        "variation": round(variation_cost, 2),
+        "biorhythm": round(biorhythm_cost, 2),
+    }
+
+
+def _optimize_sequence_holistically(
+    *,
+    prefix: list[dict[str, Any]],
+    core_places: list[dict[str, Any]],
+    suffix: list[dict[str, Any]],
+    start_pt: tuple[float, float],
+    end_pt: tuple[float, float],
+    day_start_m: int,
+    day_end_m: int,
+    roles_map: dict[str, str],
+    weather_windows: dict[str, float | int],
+    transport_mode: str = "LOCAL_ONLY",
+    profile_ctx: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Find the globally optimal ordering of `core_places` between fixed `prefix` & `suffix`
+    evaluating Time, Distance, Weather, and User Profile simultaneously.
+    Exact search for <= 6 core stops (<= 720 perms, < 2ms); greedy + 2-opt/swap/relocate for >= 7.
+    """
+    if len(core_places) <= 1:
+        return [*prefix, *core_places, *suffix]
+
+    all_items = [*prefix, *core_places, *suffix]
+    pts = [start_pt, *[(float(x["lat"]), float(x["lng"])) for x in all_items], end_pt]
+    _, dur_mat = ext.fetch_osrm_duration_matrix(pts, transport_mode)
+    idx_by_pid: dict[str, int] = {}
+    for pos, p in enumerate(all_items):
+        idx_by_pid[str(p.get("place_id") or f"idx-{pos}")] = pos + 1
+    end_idx = len(pts) - 1
+
+    def _cost(core_seq: list[dict[str, Any]]) -> float:
+        return evaluate_adjacent_sequence(
+            sequence=[*prefix, *core_seq, *suffix],
+            start_pt=start_pt,
+            end_pt=end_pt,
+            dur_mat=dur_mat,
+            idx_by_pid=idx_by_pid,
+            end_idx=end_idx,
+            day_start_m=day_start_m,
+            day_end_m=day_end_m,
+            roles_map=roles_map,
+            weather_windows=weather_windows,
+            profile_ctx=profile_ctx,
+        )["total"]
+
+    if len(core_places) <= 6:
+        best_core = min(itertools.permutations(core_places), key=lambda perm: _cost(list(perm)))
+        return [*prefix, *list(best_core), *suffix]
+
+    # For larger days (>= 7 core stops): seed by role rank + local swap/relocate/2-opt refinement
+    best_seq = sorted(core_places, key=lambda p: _SLOT_ROLE_RANK.get(roles_map.get(str(p.get("place_id") or ""), "MORNING_SIGHT"), 5))
+    best_score = _cost(best_seq)
+
+    improved = True
+    passes = 0
+    while improved and passes < 8:
+        improved = False
+        passes += 1
+        n = len(best_seq)
+        # Try pairwise swaps
+        for i in range(n - 1):
+            for j in range(i + 1, n):
+                cand = list(best_seq)
+                cand[i], cand[j] = cand[j], cand[i]
+                sc = _cost(cand)
+                if sc + 0.1 < best_score:
+                    best_seq = cand
+                    best_score = sc
+                    improved = True
+        # Try single-element relocations
+        for i in range(n):
+            for j in range(n):
+                if i == j:
+                    continue
+                cand = list(best_seq)
+                item = cand.pop(i)
+                cand.insert(j, item)
+                sc = _cost(cand)
+                if sc + 0.1 < best_score:
+                    best_seq = cand
+                    best_score = sc
+                    improved = True
+
+    return [*prefix, *best_seq, *suffix]
+
+
+def _order_day_places_contextually(
+    *,
+    places: list[dict[str, Any]],
+    day_frame: dict[str, Any],
+    stay_coords: tuple[float, float],
+    pinned_ids: set[str],
+    explicit_roles: dict[str, str] | None = None,
+    profile_ctx: dict[str, Any] | None = None,
+    transport_mode: str = "LOCAL_ONLY",
+) -> tuple[list[dict[str, Any]], dict[str, str]]:
+    """Holistically order all stops on a day (pinned + unpinned) evaluating:
+    1. Time (opening hours, realistic durations, meals, sunset, night markets, late-night bars)
+    2. Distance (OSRM pairwise transit minutes & anti-zig-zag backtracking minimization)
+    3. Weather (diurnal rain windows & midday peak-heat avoidance for outdoor hikes)
+    4. User Profile (exertion recovery transitions, travel pace, family/fitness constraints)
+    """
+    if not places:
+        return [], {}
+
+    day_kind = day_frame["day_kind"]
+    day_start_m = int(day_frame["day_start_m"])
+    day_end_m = int(day_frame["day_end_m"])
+    weather_windows = _extract_day_weather_windows(day_frame)
+    temp_max_c = float(weather_windows["temp_max_c"])
+    midday_temp_c = float(weather_windows["midday_temp_c"])
+    rain_prob_pct = int(weather_windows["rain_prob_pct"])
+    morning_rain = int(weather_windows["morning_rain_prob_pct"])
+    afternoon_rain = int(weather_windows["afternoon_rain_prob_pct"])
+    peak_heat_risk = bool(day_frame.get("peak_heat_risk", midday_temp_c >= 29.0))
+    allow_sunrise = True if not profile_ctx else bool(profile_ctx.get("allow_sunrise", True))
+
+    raw_roles = dict(explicit_roles or {})
+    resolved_roles: dict[str, str] = {}
+
+    needs_lunch = day_kind in ("FULL", "SINGLE", "DEPARTURE") or (
+        day_kind == "ARRIVAL" and day_start_m <= to_min("12:00")
+    )
+    needs_dinner = day_end_m >= to_min("19:00")
+    has_lunch_assigned = False
+    has_dinner_assigned = False
+
+    # First pass: honor unmistakable circadian anchors (Nightlife bars, Night markets, Sunrise, Meals)
+    for p in places:
+        pid = p["place_id"]
+        role = raw_roles.get(pid, "")
+        if role not in _SLOT_ROLE_RANK:
+            role = ""
+
+        if ai_planner.is_nightlife_bar(p):
+            role = "LATE_NIGHT"
+        elif ai_planner.is_night_spot(p) and day_end_m >= to_min("18:30"):
+            role = "EVENING"
+        elif ai_planner.is_sunrise_spot(p) and (allow_sunrise or pid in pinned_ids) and day_kind in ("FULL", "SINGLE") and day_start_m <= to_min("09:30"):
+            role = "SUNRISE"
+        elif p["category"] == "FOOD":
+            if not role:
+                if _is_dessert_or_snack(p):
+                    role = "AFTERNOON_SIGHT" if day_end_m >= to_min("14:30") else "MORNING_SIGHT"
+                else:
+                    m_roles = ai_planner.infer_meal_roles(p)
+                    if m_roles == ["DINNER"] and needs_dinner:
+                        role = "DINNER"
+                    elif m_roles == ["BREAKFAST"] and day_start_m <= to_min("09:30"):
+                        role = "BREAKFAST"
+                    elif needs_lunch and not has_lunch_assigned and _is_savory_lunch(p):
+                        role = "LUNCH"
+                    elif needs_dinner and not has_dinner_assigned and _is_evening_dinner(p):
+                        role = "DINNER"
+                    elif day_start_m <= to_min("09:30") and _is_morning_breakfast(p):
+                        role = "BREAKFAST"
+                    else:
+                        role = _infer_default_slot_role(p, temp_max_c=temp_max_c, rain_prob_pct=rain_prob_pct, day_frame=day_frame)
+            if role == "DINNER" and not needs_dinner:
+                role = "LUNCH" if day_end_m >= to_min("11:30") else "BREAKFAST"
+            if role == "BREAKFAST" and day_start_m > to_min("10:00"):
+                role = "LUNCH" if day_start_m <= to_min("13:00") else "AFTERNOON_SIGHT"
+            if role == "LUNCH":
+                has_lunch_assigned = True
+            elif role == "DINNER":
+                has_dinner_assigned = True
+        elif not role:
+            role = _infer_default_slot_role(
+                p,
+                temp_max_c=temp_max_c,
+                rain_prob_pct=rain_prob_pct,
+                day_frame=day_frame,
+            )
+
+        # Weather-guided initial hints: adapt indoor/outdoor role to diurnal rain & peak heat
+        env = str(p.get("environment") or "MIXED").upper()
+        if morning_rain >= 55 and afternoon_rain < 45 and day_kind in ("FULL", "SINGLE"):
+            if role == "MORNING_SIGHT" and env == "OUTDOOR":
+                role = "AFTERNOON_SIGHT"
+            elif role == "AFTERNOON_SIGHT" and env == "INDOOR":
+                role = "MORNING_SIGHT"
+        elif afternoon_rain >= 55 and morning_rain < 45 and day_kind in ("FULL", "SINGLE"):
+            if role == "AFTERNOON_SIGHT" and env == "OUTDOOR" and not ai_planner.is_sunset_spot(p):
+                role = "MORNING_SIGHT"
+            elif role == "MORNING_SIGHT" and env == "INDOOR":
+                role = "AFTERNOON_SIGHT"
+
+        if peak_heat_risk and day_kind in ("FULL", "SINGLE"):
+            if role in ("MORNING_SIGHT", "AFTERNOON_SIGHT", "CAFE") and env == "INDOOR":
+                if not any(r == "MIDDAY_INDOOR" for r in resolved_roles.values()):
+                    role = "MIDDAY_INDOOR"
+            elif role == "MIDDAY_INDOOR" and ai_planner.is_heat_sensitive_outdoor(p):
+                role = "MORNING_SIGHT" if day_start_m <= to_min("10:30") else "AFTERNOON_SIGHT"
+
+        resolved_roles[pid] = role
+
+    # Partition hard start/end anchors from the flexible daytime/evening core so holistic optimization
+    # optimizes across ALL adjacent daytime stops (including Lunch, Sights, Cafes, Sunset & Dinner!)
+    sunrise_b = [p for p in places if resolved_roles[p["place_id"]] == "SUNRISE"]
+    breakfast_b = [p for p in places if resolved_roles[p["place_id"]] == "BREAKFAST"]
+    evening_b = [p for p in places if resolved_roles[p["place_id"]] == "EVENING"]
+    late_night_raw = sorted(
+        [p for p in places if resolved_roles[p["place_id"]] == "LATE_NIGHT"],
+        key=lambda p: (0 if p["place_id"] in pinned_ids else 1),
+    )
+    late_night_b = late_night_raw[:1] if _day_allows_nightlife_bar(day_frame) else []
+
+    fixed_pids = {p["place_id"] for p in [*sunrise_b, *breakfast_b, *evening_b, *late_night_raw]}
+    core_places = [p for p in places if p["place_id"] not in fixed_pids]
+
+    prefix = [*sunrise_b, *breakfast_b]
+    suffix = [*evening_b, *late_night_b]
+
+    ordered_all = _optimize_sequence_holistically(
+        prefix=prefix,
+        core_places=core_places,
+        suffix=suffix,
+        start_pt=stay_coords,
+        end_pt=stay_coords,
+        day_start_m=day_start_m,
+        day_end_m=day_end_m,
+        roles_map=resolved_roles,
+        weather_windows=weather_windows,
+        transport_mode=transport_mode,
+        profile_ctx=profile_ctx,
+    )
+
+    # Re-synchronize flexible sightseeing roles with their holistically chosen chronological position
+    # so `_build_slot_schedule` preserves the holistic sequence without imposing stale pre-opt floors!
+    lunch_pos = next((i for i, p in enumerate(ordered_all) if resolved_roles.get(p["place_id"]) == "LUNCH"), None)
+    for pos, p in enumerate(ordered_all):
+        pid = p["place_id"]
+        role = resolved_roles.get(pid, "")
+        if role in ("SUNRISE", "BREAKFAST", "LUNCH", "DINNER", "EVENING", "LATE_NIGHT", "SUNSET", "CAFE"):
+            continue
+        if lunch_pos is not None:
+            if pos < lunch_pos:
+                resolved_roles[pid] = "MORNING_SIGHT"
+            elif peak_heat_risk and p.get("environment") == "INDOOR" and pos == lunch_pos + 1:
+                resolved_roles[pid] = "MIDDAY_INDOOR"
+            else:
+                resolved_roles[pid] = "AFTERNOON_SIGHT"
+
+    return ordered_all, resolved_roles
+
+
+def _ensure_all_pinned_places_scheduled(
+    *,
+    days_out: list[dict[str, Any]],
+    day_frames: list[dict[str, Any]],
+    must_queue: list[dict[str, Any]],
+    explicit_days: dict[str, int],
+    cand_by_id: dict[str, dict[str, Any]],
+    pinned_ids: set[str],
+    stay_coords: tuple[float, float],
+    center_coords: tuple[float, float],
+    transport_mode: str,
+    profile_ctx: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Final hard guarantee pass: verify 100% of user-selected desired locations appear in `days_out`,
+    rescuing any dropped pins onto a compatible day (evicting lower-priority unpinned filler if needed).
+    """
+    if not must_queue:
+        return days_out
+
+    min_buf = int((profile_ctx or {}).get("min_rest_buffer_min") or 0)
+    dur_scale = float((profile_ctx or {}).get("duration_scale") or 1.0)
+    allow_sunrise = bool((profile_ctx or {}).get("allow_sunrise", True))
+
+    def _scheduled_ids_on_day(day: dict[str, Any]) -> set[str]:
+        return {
+            str(it.get("place_id"))
+            for it in day["items"]
+            if it.get("place_id") and it.get("item_type") not in ("STAY", "TRANSPORT", "NOTE")
+        }
+
+    def _all_scheduled_ids() -> set[str]:
+        out: set[str] = set()
+        for d in days_out:
+            out.update(_scheduled_ids_on_day(d))
+        return out
+
+    def _day_places_and_notes(day: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, str]]:
+        places: list[dict[str, Any]] = []
+        notes: dict[str, str] = {}
+        seen: set[str] = set()
+        for it in day["items"]:
+            if it.get("item_type") in ("STAY", "TRANSPORT", "NOTE"):
+                continue
+            pid = str(it.get("place_id") or "")
+            if pid and pid in cand_by_id and pid not in seen:
+                places.append(cand_by_id[pid])
+                seen.add(pid)
+                if it.get("notes"):
+                    notes[pid] = str(it["notes"])
+        return places, notes
+
+    # First ensure explicitly day-locked pins are on their exact requested day (not on another day)
+    for pid, req_day in explicit_days.items():
+        if pid not in cand_by_id:
+            continue
+        for idx, d in enumerate(days_out):
+            if d["day_number"] != req_day and pid in _scheduled_ids_on_day(d):
+                d_places, d_notes = _day_places_and_notes(d)
+                d_places = [p for p in d_places if p["place_id"] != pid]
+                df = day_frames[idx]
+                ordered, roles = _order_day_places_contextually(
+                    places=d_places,
+                    day_frame=df,
+                    stay_coords=stay_coords,
+                    pinned_ids=pinned_ids,
+                    profile_ctx=profile_ctx,
+                    transport_mode=transport_mode,
+                )
+                d["items"] = _build_slot_schedule(
+                    ordered_places=ordered,
+                    anchor_lat=stay_coords[0],
+                    anchor_lng=stay_coords[1],
+                    day_start_m=df["day_start_m"],
+                    day_end_m=df["day_end_m"],
+                    transport_mode=transport_mode,
+                    pinned_milestones=df["milestones"],
+                    slot_roles=roles,
+                    pinned_ids=pinned_ids,
+                    place_notes=d_notes,
+                    min_rest_buffer_min=min_buf,
+                    duration_scale=dur_scale,
+                    peak_heat_risk=bool(df.get("peak_heat_risk", False)),
+                    allow_sunrise=allow_sunrise,
+                )
+
+    for pin_place in must_queue:
+        pid = pin_place["place_id"]
+        pin_is_bar = ai_planner.is_nightlife_bar(pin_place)
+        if pid in explicit_days:
+            target_day_num = explicit_days[pid]
+            if pid in _scheduled_ids_on_day(days_out[target_day_num - 1]):
+                continue
+            if pin_is_bar:
+                # Respect hard max 1 nightlife bar per night even on explicit day locks
+                if any(
+                    ai_planner.is_nightlife_bar(cand_by_id[x])
+                    for x in _scheduled_ids_on_day(days_out[target_day_num - 1])
+                    if x in cand_by_id
+                ):
+                    continue
+            candidate_indices = [target_day_num - 1]
+        else:
+            if pid in _all_scheduled_ids():
+                continue
+            p_zone = _place_zone_key(pin_place, center_coords[0], center_coords[1])
+
+            def _rescue_day_key(i: int) -> tuple[int, int, int, int, int]:
+                day_pins = [
+                    cand_by_id[x]
+                    for x in _scheduled_ids_on_day(days_out[i])
+                    if x in pinned_ids and x in cand_by_id
+                ]
+                coloc = bool(day_pins and any(_places_distance_km(pin_place, dp) <= TIGHT_MICRO_CLUSTER_KM for dp in day_pins))
+                eff_pin_load = max(0, len(day_pins) - 1) if (coloc and len(day_pins) < 3) else len(day_pins)
+                z_pen = 0 if day_frames[i]["zone_key"] == p_zone else (1 if not _zones_conflict(day_frames[i]["zone_key"], p_zone) else 2)
+                return (
+                    0 if _place_fits_day_window(pin_place, day_frames[i]) else 1,
+                    _day_visit_time_penalty(pin_place, day_frames[i]),
+                    eff_pin_load,
+                    z_pen,
+                    len(_scheduled_ids_on_day(days_out[i])),
+                )
+
+            if pin_is_bar:
+                eligible_indices = [
+                    i for i in range(len(day_frames))
+                    if _day_allows_nightlife_bar(day_frames[i])
+                    and not any(
+                        ai_planner.is_nightlife_bar(cand_by_id[x])
+                        for x in _scheduled_ids_on_day(days_out[i])
+                        if x in cand_by_id
+                    )
+                ]
+                candidate_indices = sorted(eligible_indices, key=_rescue_day_key)
+            else:
+                candidate_indices = sorted(range(len(day_frames)), key=_rescue_day_key)
+
+        rescued = False
+        for d_idx in candidate_indices:
+            df = day_frames[d_idx]
+            day = days_out[d_idx]
+            existing_places, existing_notes = _day_places_and_notes(day)
+            existing_pins_on_day = {p["place_id"] for p in existing_places if p["place_id"] in pinned_ids}
+            working_places = [p for p in existing_places if p["place_id"] != pid] + [pin_place]
+            existing_notes.setdefault(pid, "Địa điểm mong muốn bạn đã chọn.")
+
+            # Try fitting directly; if full, iteratively evict lowest-priority unpinned filler (never another pin!)
+            evictable = [p for p in working_places if p["place_id"] not in pinned_ids]
+            # Prefer evicting extra cafes/sights before main meals
+            evictable.sort(key=lambda p: (1 if p["category"] == "FOOD" else 0, float(p.get("rating") or 4.5)))
+
+            while True:
+                ordered, roles = _order_day_places_contextually(
+                    places=working_places,
+                    day_frame=df,
+                    stay_coords=stay_coords,
+                    pinned_ids=pinned_ids,
+                    profile_ctx=profile_ctx,
+                    transport_mode=transport_mode,
+                )
+                try:
+                    trial_items = _build_slot_schedule(
+                        ordered_places=ordered,
+                        anchor_lat=stay_coords[0],
+                        anchor_lng=stay_coords[1],
+                        day_start_m=df["day_start_m"],
+                        day_end_m=df["day_end_m"],
+                        transport_mode=transport_mode,
+                        pinned_milestones=df["milestones"],
+                        slot_roles=roles,
+                        pinned_ids=pinned_ids,
+                        place_notes=existing_notes,
+                        min_rest_buffer_min=min_buf,
+                        duration_scale=dur_scale,
+                        peak_heat_risk=bool(df.get("peak_heat_risk", False)),
+                        allow_sunrise=allow_sunrise,
+                        force_pinned=True,
+                    )
+                except ScheduleConflict:
+                    trial_items = []
+
+                trial_ids = {
+                    str(it.get("place_id"))
+                    for it in trial_items
+                    if it.get("place_id") and it.get("item_type") not in ("STAY", "TRANSPORT", "NOTE")
+                }
+                if pid in trial_ids and existing_pins_on_day.issubset(trial_ids):
+                    day["items"] = trial_items
+                    rescued = True
+                    break
+
+                if not evictable:
+                    break
+                drop_place = evictable.pop(0)
+                working_places = [p for p in working_places if p["place_id"] != drop_place["place_id"]]
+
+            if rescued:
+                break
+
+        if not rescued and pid in explicit_days:
+            req_d = explicit_days[pid]
+            raise ScheduleConflict(
+                f"Ngày {req_d} không đủ khung giờ mở cửa phù hợp cho «{pin_place['name']}». Hãy chọn ngày khác hoặc để AI tự xếp ngày."
+            )
+
+    return days_out
 
 
 def _materialize_ai_trip_days(
@@ -1307,6 +3258,8 @@ def _materialize_ai_trip_days(
     cand_by_id: dict[str, dict[str, Any]],
     all_candidates: list[dict[str, Any]],
     pinned_ids: set[str],
+    must_queue: list[dict[str, Any]],
+    explicit_days: dict[str, int],
     destination_name: str,
     stay_coords: tuple[float, float],
     center_coords: tuple[float, float],
@@ -1317,8 +3270,9 @@ def _materialize_ai_trip_days(
     remaining_act_budget: int | None,
     departure_m: int,
     rng: random.Random,
+    profile_ctx: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]] | None:
-    """Validate, ground, schedule (OSRM + opening hours), and auto-repair an AI-curated plan."""
+    """Validate, ground, context-order, schedule (OSRM + opening hours + heat/profile), and auto-repair an AI plan."""
     ai_days_by_num: dict[int, dict[str, Any]] = {}
     for entry in ai_plan.get("days") or []:
         if isinstance(entry, dict) and isinstance(entry.get("day_number"), int):
@@ -1341,6 +3295,9 @@ def _materialize_ai_trip_days(
             pid = str(st.get("place_id") or "").strip()
             if not pid or pid in used_ids or pid not in cand_by_id:
                 continue
+            # If user explicitly locked this pin to a different day, skip it here so it gets placed on its locked day
+            if pid in explicit_days and explicit_days[pid] != df["day_number"]:
+                continue
             place = cand_by_id[pid]
             used_ids.add(pid)
             picks.append(place)
@@ -1352,7 +3309,7 @@ def _materialize_ai_trip_days(
                 place_notes[pid] = reason
             try:
                 s_dur = int(st.get("suggested_duration_min") or 0)
-                if 30 <= s_dur <= 150:
+                if 20 <= s_dur <= 210:
                     suggested_durations[pid] = s_dur
             except Exception:
                 pass
@@ -1366,25 +3323,80 @@ def _materialize_ai_trip_days(
             "suggested_durations": suggested_durations,
         })
 
-    # Guarantee 100% retention of user-pinned `must_include_place_ids`
-    for pid in pinned_ids:
+    # Inject any user-pinned locations missed by the LLM into their explicit or best window-compatible day
+    for place in must_queue:
+        pid = place["place_id"]
         if pid in used_ids or pid not in cand_by_id:
             continue
-        place = cand_by_id[pid]
-        p_zone = _place_zone_key(place, center_coords[0], center_coords[1])
-        # Pick the best matching day (prefer same zone or non-conflicting FULL/SINGLE day)
-        best_stage = min(
-            staged_days,
-            key=lambda s: (
-                0 if s["frame"]["zone_key"] == p_zone else (1 if not _zones_conflict(s["frame"]["zone_key"], p_zone) else 2),
-                0 if s["frame"]["day_kind"] in ("FULL", "SINGLE") else 1,
-                len(s["picks"]),
-            ),
-        )
+        if pid in explicit_days:
+            best_stage = staged_days[explicit_days[pid] - 1]
+        else:
+            p_zone = _place_zone_key(place, center_coords[0], center_coords[1])
+
+            def _inject_stage_key(s: dict[str, Any]) -> tuple[int, int, int, int, int, int]:
+                s_pins = [p for p in s["picks"] if p["place_id"] in pinned_ids]
+                coloc = bool(s_pins and any(_places_distance_km(place, sp) <= TIGHT_MICRO_CLUSTER_KM for sp in s_pins))
+                eff_pin_load = max(0, len(s_pins) - 1) if (coloc and len(s_pins) < 3) else len(s_pins)
+                z_pen = 0 if s["frame"]["zone_key"] == p_zone else (1 if not _zones_conflict(s["frame"]["zone_key"], p_zone) else 2)
+                return (
+                    0 if _place_fits_day_window(place, s["frame"]) else 1,
+                    _day_visit_time_penalty(place, s["frame"]),
+                    eff_pin_load,
+                    z_pen,
+                    0 if s["frame"]["day_kind"] in ("FULL", "SINGLE") else 1,
+                    len(s["picks"]),
+                )
+
+            best_stage = min(staged_days, key=_inject_stage_key)
         best_stage["picks"].append(place)
-        best_stage["slot_roles"][pid] = _infer_default_slot_role(place)
-        best_stage["place_notes"].setdefault(pid, "Địa điểm ưu tiên bạn đã chọn.")
+        best_stage["slot_roles"][pid] = _infer_default_slot_role(
+            place,
+            temp_max_c=float(best_stage["frame"].get("temp_max_c") or 26.0),
+            rain_prob_pct=int(best_stage["frame"].get("rain_prob_pct") or 20),
+            day_frame=best_stage["frame"],
+        )
+        best_stage["place_notes"].setdefault(pid, "Địa điểm mong muốn bạn đã chọn.")
         used_ids.add(pid)
+
+    # Guard against AI cramming spread-out un-day-locked desired locations into a single day
+    _rebalance_crammed_pins_in_staged_days(
+        staged_days=staged_days,
+        pinned_ids=pinned_ids,
+        explicit_days=explicit_days,
+        center_coords=center_coords,
+        profile_ctx=profile_ctx,
+    )
+
+    # Enforce strict late-night placement & max 1 nightlife bar per night across Stage-1 AI days
+    _enforce_max_one_bar_per_night_in_staged_days(
+        staged_days=staged_days,
+        pinned_ids=pinned_ids,
+    )
+
+    # Prevent monotonous Stage-1 AI days (excess unpinned cafes or 3+ identical sightseeing archetypes)
+    _enforce_activity_variation_in_staged_days(
+        staged_days=staged_days,
+        all_candidates=all_candidates,
+        used_ids=used_ids,
+        pinned_ids=pinned_ids,
+        stay_coords=stay_coords,
+        center_coords=center_coords,
+        profile_ctx=profile_ctx,
+    )
+
+    # Automatically swap unpinned afternoon outdoor stops with rain_friendly=True venues when afternoon rain >= 55%
+    _pivot_rainy_afternoon_outdoor_stops_in_staged_days(
+        staged_days=staged_days,
+        all_candidates=all_candidates,
+        used_ids=used_ids,
+        pinned_ids=pinned_ids,
+        center_coords=center_coords,
+    )
+
+    min_buf = int((profile_ctx or {}).get("min_rest_buffer_min") or 0)
+    dur_scale = float((profile_ctx or {}).get("duration_scale") or 1.0)
+    allow_sunrise = bool((profile_ctx or {}).get("allow_sunrise", True))
+    max_stops_cap = int((profile_ctx or {}).get("max_stops_full_day") or 6)
 
     total_valid_stops = 0
     days_out: list[dict[str, Any]] = []
@@ -1397,30 +3409,42 @@ def _materialize_ai_trip_days(
         place_notes = stage["place_notes"]
         suggested_durations = stage["suggested_durations"]
 
-        # Sort stops monotonically by their circadian slot_role while keeping AI order inside same role
-        picks.sort(key=lambda p: _SLOT_ROLE_RANK.get(slot_roles.get(p["place_id"], ""), 4))
-
-        # Respect late arrival (>= 19:00): keep dinner + pinned only
+        # Respect late arrival (>= 19:00) WITHOUT ever dropping user-pinned places
         if df["day_kind"] == "ARRIVAL" and df["day_start_m"] >= to_min("19:00"):
-            picks = [
+            pinned_here = [p for p in picks if p["place_id"] in pinned_ids]
+            unpinned_ev = [
                 p for p in picks
-                if slot_roles.get(p["place_id"]) in ("DINNER", "EVENING")
-                or _is_evening_dinner(p)
-                or p["place_id"] in pinned_ids
-            ][:2]
+                if p["place_id"] not in pinned_ids
+                and (slot_roles.get(p["place_id"]) in ("DINNER", "EVENING") or _is_evening_dinner(p) or ai_planner.is_night_spot(p))
+            ]
+            picks = [*pinned_here, *unpinned_ev[:max(0, 2 - len(pinned_here))]]
+
+        ordered_picks, resolved_roles = _order_day_places_contextually(
+            places=picks,
+            day_frame=df,
+            stay_coords=stay_coords,
+            pinned_ids=pinned_ids,
+            explicit_roles=slot_roles,
+            profile_ctx=profile_ctx,
+            transport_mode=transport_mode,
+        )
 
         items = _build_slot_schedule(
-            ordered_places=picks,
+            ordered_places=ordered_picks,
             anchor_lat=stay_coords[0],
             anchor_lng=stay_coords[1],
             day_start_m=df["day_start_m"],
             day_end_m=df["day_end_m"],
             transport_mode=transport_mode,
             pinned_milestones=df["milestones"],
-            slot_roles=slot_roles,
+            slot_roles=resolved_roles,
             pinned_ids=pinned_ids,
             place_notes=place_notes,
             suggested_durations=suggested_durations,
+            min_rest_buffer_min=min_buf,
+            duration_scale=dur_scale,
+            peak_heat_risk=bool(df.get("peak_heat_risk", False)),
+            allow_sunrise=allow_sunrise,
         )
 
         # Auto-repair under-populated FULL / SINGLE days (e.g., if AI selected venues that missed opening hours)
@@ -1444,27 +3468,41 @@ def _materialize_ai_trip_days(
                 departure_m=departure_m,
                 rng=rng,
                 travel_group=travel_group,
+                temp_max_c=float(df.get("temp_max_c") or 26.0),
+                profile_ctx=profile_ctx,
+                existing_day_pins=picks,
             )
             merged_places = list(picks)
             seen_local = {p["place_id"] for p in merged_places}
             for rp in repair_picks:
-                if rp["place_id"] not in seen_local and len(merged_places) < 6:
+                if rp["place_id"] not in seen_local and len(merged_places) < max(len(picks), max_stops_cap):
                     merged_places.append(rp)
                     seen_local.add(rp["place_id"])
-                    slot_roles.setdefault(rp["place_id"], _infer_default_slot_role(rp))
-            merged_places.sort(key=lambda p: _SLOT_ROLE_RANK.get(slot_roles.get(p["place_id"], ""), 4))
+            ordered_merged, merged_roles = _order_day_places_contextually(
+                places=merged_places,
+                day_frame=df,
+                stay_coords=stay_coords,
+                pinned_ids=pinned_ids,
+                explicit_roles=slot_roles,
+                profile_ctx=profile_ctx,
+                transport_mode=transport_mode,
+            )
             items = _build_slot_schedule(
-                ordered_places=merged_places,
+                ordered_places=ordered_merged,
                 anchor_lat=stay_coords[0],
                 anchor_lng=stay_coords[1],
                 day_start_m=df["day_start_m"],
                 day_end_m=df["day_end_m"],
                 transport_mode=transport_mode,
                 pinned_milestones=df["milestones"],
-                slot_roles=slot_roles,
+                slot_roles=merged_roles,
                 pinned_ids=pinned_ids,
                 place_notes=place_notes,
                 suggested_durations=suggested_durations,
+                min_rest_buffer_min=min_buf,
+                duration_scale=dur_scale,
+                peak_heat_risk=bool(df.get("peak_heat_risk", False)),
+                allow_sunrise=allow_sunrise,
             )
             non_ms = [it for it in items if it["item_type"] not in ("STAY", "TRANSPORT", "NOTE")]
 
@@ -1480,8 +3518,21 @@ def _materialize_ai_trip_days(
             "items": items,
         })
 
-    if total_valid_stops == 0:
+    if total_valid_stops == 0 and not must_queue:
         return None
+
+    days_out = _ensure_all_pinned_places_scheduled(
+        days_out=days_out,
+        day_frames=day_frames,
+        must_queue=must_queue,
+        explicit_days=explicit_days,
+        cand_by_id=cand_by_id,
+        pinned_ids=pinned_ids,
+        stay_coords=stay_coords,
+        center_coords=center_coords,
+        transport_mode=transport_mode,
+        profile_ctx=profile_ctx,
+    )
     return days_out
 
 
@@ -1710,6 +3761,7 @@ def generate_realistic_trip(
     stay_place_id: str | None = None,
     custom_stay: dict[str, Any] | None = None,
     must_include_place_ids: list[str] | None = None,
+    must_include_places: list[dict[str, Any]] | None = None,
     origin: dict[str, Any] | None = None,
     must_visit_days: dict[str, int] | None = None,
     stay_hours: dict[str, str | None] | None = None,
@@ -1718,15 +3770,30 @@ def generate_realistic_trip(
     prefer_ev_charging: bool = False,
     title: str | None = None,
 ) -> dict[str, Any]:
-    """Generate a complete, constraint-validated, realistic multi-day trip payload ready to persist."""
+    """Generate a complete, constraint-validated, context-aware & profile-personalized multi-day trip."""
     days_count = (end_date - start_date).days + 1
     nights = max(0, days_count - 1)
     dest_id = destination["destination_id"]
     center_lat = float(destination.get("center_lat") or destination["lat"])
     center_lng = float(destination.get("center_lng") or destination["lng"])
-    interest_set = set(interests or ["nature", "food", "coffee"])
 
+    profile = tstore.get_traveler_profile(user_id)
+    try:
+        rider_profile = legacy_store.get_rider_profile(user_id)
+    except Exception:
+        rider_profile = None
+
+    interest_set = set(interests or profile.get("travel_styles") or ["nature", "food", "coffee"])
     party = normalize_party(travel_group, party)
+    profile_ctx = ai_planner.analyze_traveler_profile_context(
+        profile=profile,
+        rider_profile=rider_profile,
+        travel_group=travel_group,
+        party=party,
+        pace=pace,
+        transport_mode=transport_mode,
+        trip_interests=interest_set,
+    )
     quantities = budget_quantities(travel_group, party, transport_mode)
     estimated_stay: dict[str, Any] | None = None
     if ai_suggested_budget or budget_vnd is None:
@@ -1744,13 +3811,13 @@ def generate_realistic_trip(
             stay_place_id=stay_place_id,
             custom_stay=custom_stay,
             must_include_place_ids=must_include_place_ids,
+            must_include_places=must_include_places,
             origin=origin,
             allow_llm_call=False,
         )
         budget_vnd = est["recommended_budget_vnd"]
         estimated_stay = est.get("recommended_stay")
 
-    profile = tstore.get_traveler_profile(user_id)
     budget_tier = profile.get("budget_tier", "MODERATE")
     if budget_vnd:
         per_day = budget_vnd / max(1.0, days_count * max(1.0, float(quantities["food_units"])))
@@ -1784,13 +3851,14 @@ def generate_realistic_trip(
             rooms=quantities["rooms"],
             budget_tier=budget_tier,
             reserved_non_stay_vnd=reserved_non_stay,
+            preferred_stay_style=str(profile.get("preferred_stay_style") or "HOTEL"),
         )
     stay_coords = (float(stay["lat"]), float(stay["lng"])) if stay else (center_lat, center_lng)
 
-    # Gather ALL destination candidate POIs (no center-biased 200 cap; Overpass fallback for non-curated cities)
+    # Gather ALL destination candidate POIs (no artificial 600 cap; Overpass fallback for non-curated cities)
     all_candidates = [
         p for p in tstore.query_places(
-            user_id=user_id, destination_id=dest_id, limit=600
+            user_id=user_id, destination_id=dest_id, limit=2000
         )
         if p["category"] in ("SIGHTSEEING", "FOOD", "CAFE", "EXPERIENCE")
     ]
@@ -1802,29 +3870,23 @@ def generate_realistic_trip(
             existing_ids = {x["place_id"] for x in all_candidates}
             all_candidates.extend([p for p in live_batch if p["place_id"] not in existing_ids])
 
-    allow_revisit = set(must_include_place_ids or [])
-    visited = tstore.visited_place_ids(user_id) - allow_revisit
+    requested_pin_ids = set(must_include_place_ids or []) | {
+        str(x.get("place_id")) for x in (must_include_places or []) if isinstance(x, dict) and x.get("place_id")
+    }
+    visited = tstore.visited_place_ids(user_id) - requested_pin_ids
     all_candidates = [p for p in all_candidates if p["place_id"] not in visited]
-    cand_by_id = {p["place_id"]: p for p in all_candidates}
-    pinned_ids = {pid for pid in (must_include_place_ids or []) if pid in cand_by_id}
-    must_queue = [cand_by_id[pid] for pid in (must_include_place_ids or []) if pid in cand_by_id]
+
+    # Resolve 100% of user-selected desired locations (catalog, >600, EN_ROUTE, saved, or live OSM snapshots)
+    cand_by_id, pinned_ids, must_queue = _resolve_pinned_places(
+        user_id=user_id,
+        dest_id=dest_id,
+        all_candidates=all_candidates,
+        must_include_place_ids=must_include_place_ids,
+        must_include_places=must_include_places,
+    )
     explicit_days = must_visit_days or {}
     if any(pid not in pinned_ids or not 1 <= number <= days_count for pid, number in explicit_days.items()):
         raise ScheduleConflict("Hãy chọn ngày hợp lệ cho từng địa điểm ưu tiên.")
-    by_day: dict[int, list[dict[str, Any]]] = {n: [] for n in range(1, days_count + 1)}
-    auto_places = []
-    for chosen in must_queue:
-        pid = chosen["place_id"]
-        if pid in explicit_days:
-            by_day[explicit_days[pid]].append(chosen)
-        else:
-            auto_places.append(chosen)
-    # Prefer the full days for round-robin distribution, with arrival/departure available.
-    day_preference = sorted(by_day, key=lambda n: (n in (1, days_count), n == days_count, n))
-    for chosen in auto_places:
-        target = min(day_preference, key=lambda n: len(by_day[n]))
-        by_day[target].append(chosen)
-
 
     # Budget left after stay & estimated transport
     stay_total_est = (stay["price_per_night_vnd"] * nights * quantities["rooms"]) if (stay and nights > 0) else 0
@@ -1837,17 +3899,22 @@ def generate_realistic_trip(
     def _zone_of(p: dict[str, Any]) -> str:
         return _place_zone_key(p, center_lat, center_lng)
 
-    # Determine distinct geographic zones for full days (prefer richer corridors first)
+    # Determine distinct geographic zones for full days (prioritize outer zones containing user-pinned places!)
     zone_counts: dict[str, int] = {}
     for p in all_candidates:
         z = _zone_of(p)
         zone_counts[z] = zone_counts.get(z, 0) + 1
     available_zones = sorted(zone_counts.keys(), key=lambda z: zone_counts[z], reverse=True) or ["CENTER"]
 
-    # Prefer Center first on Arrival/Departure, scenic outer zones on middle days
+    # Prefer Center first on Arrival/Departure, scenic outer zones (especially pinned ones) on middle days
     center_zone = "DALAT_CENTER" if "DALAT_CENTER" in available_zones else ("CENTER" if "CENTER" in available_zones else available_zones[0])
-    outer_zones = [z for z in available_zones if z != center_zone and zone_counts.get(z, 0) >= 2]
-    explore_zones = outer_zones + [center_zone]
+    pinned_outer_zones = list(
+        dict.fromkeys(_zone_of(p) for p in must_queue if _zone_of(p) != center_zone)
+    )
+    other_outer_zones = [
+        z for z in available_zones if z != center_zone and z not in pinned_outer_zones and zone_counts.get(z, 0) >= 2
+    ]
+    explore_zones = [*pinned_outer_zones, *other_outer_zones, center_zone]
 
     arrival_m = to_min(arrival_time)
     departure_m = to_min(departure_time)
@@ -1865,17 +3932,41 @@ def generate_realistic_trip(
     origin_name = str((origin or {}).get("name") or "Điểm xuất phát").strip()
     origin_dep_m = to_min(origin_departure_time or "06:00")
 
-    # Build day skeletons (windows, milestones, weather & default zone) shared by AI & deterministic paths
+    # Build day skeletons (profile-calibrated windows, milestones, climate/heat & default zone)
     day_frames: list[dict[str, Any]] = []
     for d_idx in range(1, days_count + 1):
         day_date = (start_date + timedelta(days=d_idx - 1)).isoformat()
         day_weather = weather["daily"][d_idx - 1] if d_idx - 1 < len(weather.get("daily") or []) else weather
         rain_prob_pct = int(day_weather.get("rain_prob_pct") or 30)
+        temp_max_c = float(day_weather.get("temp_max_c") or weather.get("temp_max_c") or 26.0)
+        temp_min_c = float(day_weather.get("temp_min_c") or weather.get("temp_min_c") or 18.0)
+        midday_temp_c = float(day_weather.get("midday_temp_c") or temp_max_c)
+        morning_rain_prob_pct = int(
+            day_weather["morning_rain_prob_pct"]
+            if day_weather.get("morning_rain_prob_pct") is not None
+            else max(10, int(round(rain_prob_pct * 0.50)))
+        )
+        midday_rain_prob_pct = int(
+            day_weather["midday_rain_prob_pct"]
+            if day_weather.get("midday_rain_prob_pct") is not None
+            else max(10, int(round(rain_prob_pct * 0.70)))
+        )
+        afternoon_rain_prob_pct = int(
+            day_weather["afternoon_rain_prob_pct"]
+            if day_weather.get("afternoon_rain_prob_pct") is not None
+            else rain_prob_pct
+        )
+        evening_rain_prob_pct = int(
+            day_weather["evening_rain_prob_pct"]
+            if day_weather.get("evening_rain_prob_pct") is not None
+            else max(10, int(round(rain_prob_pct * 0.65)))
+        )
         day_rain = rain_prob_pct >= 50
+        peak_heat_risk = midday_temp_c >= 29.0 or temp_max_c >= 29.0
 
         if days_count == 1:
             day_kind = "SINGLE"
-            zone_key = center_zone
+            zone_key = pinned_outer_zones[0] if (pinned_outer_zones and len(must_queue) == len([p for p in must_queue if _zone_of(p) == pinned_outer_zones[0]])) else center_zone
             milestones: list[dict[str, Any]] = []
             if has_long_origin and origin:
                 corridor_ms, arrive_dest_m, c_ids = _build_corridor_leg_milestones(
@@ -1902,12 +3993,13 @@ def generate_realistic_trip(
                     day_end_m = max(arrive_dest_m + 45, return_start - 10)
                 except ScheduleConflict:
                     # For long 1-day corridors (e.g. TP.HCM -> Da Lat), keep outbound + destination exploration cleanly
-                    day_end_m = to_min("21:00")
+                    day_end_m = min(to_min("21:00"), profile_ctx["full_day_end_m"])
                 day_start_m = arrive_dest_m
                 day_title = f"{origin_name} → {destination['name']} · Dừng chân dọc tuyến & Khám phá"
             else:
-                day_start_m = min(arrival_m, to_min("09:00")) if arrival_time == "11:00" else arrival_m
-                day_end_m = max(departure_m, to_min("20:30")) if departure_time == "16:00" else departure_m
+                default_single_start = min(to_min("09:30"), profile_ctx["full_day_start_m"])
+                day_start_m = min(arrival_m, default_single_start) if arrival_time == "11:00" else arrival_m
+                day_end_m = max(departure_m, min(to_min("21:00"), profile_ctx["full_day_end_m"])) if departure_time == "16:00" else departure_m
                 day_title = f"Khám phá trọn ngày tại {destination['name']}"
         elif d_idx == 1:
             day_kind = "ARRIVAL"
@@ -1952,7 +4044,7 @@ def generate_realistic_trip(
                     )
                 )
             day_start_m = effective_arr
-            day_end_m = to_min("21:30")
+            day_end_m = profile_ctx["full_day_end_m"]
             day_title = (
                 f"{origin_name} → {destination['name']} · Dừng chân dọc tuyến & Nhận phòng"
                 if has_long_origin
@@ -2004,13 +4096,13 @@ def generate_realistic_trip(
             else:
                 day_end_m = max(to_min("11:30"), departure_m - 15)
                 day_title = f"Buổi sáng thảnh thơi & Rời {destination['name']}"
-            day_start_m = to_min("08:00")
+            day_start_m = min(to_min("09:00"), max(to_min("08:00"), profile_ctx["full_day_start_m"]))
         else:
             day_kind = "FULL"
             zone_key = explore_zones[(d_idx - 2) % len(explore_zones)]
             milestones = []
-            day_start_m = to_min("08:30") if pace != "PACKED" else to_min("08:00")
-            day_end_m = to_min("21:30")
+            day_start_m = profile_ctx["full_day_start_m"]
+            day_end_m = profile_ctx["full_day_end_m"]
             day_title = f"{ZONE_LABELS_VI.get(zone_key, destination['name'])}"
 
         day_frames.append({
@@ -2023,8 +4115,31 @@ def generate_realistic_trip(
             "milestones": milestones,
             "day_title": day_title,
             "rain_prob_pct": rain_prob_pct,
+            "morning_rain_prob_pct": morning_rain_prob_pct,
+            "midday_rain_prob_pct": midday_rain_prob_pct,
+            "afternoon_rain_prob_pct": afternoon_rain_prob_pct,
+            "evening_rain_prob_pct": evening_rain_prob_pct,
+            "temp_max_c": temp_max_c,
+            "midday_temp_c": midday_temp_c,
+            "temp_min_c": temp_min_c,
             "day_rain": day_rain,
+            "peak_heat_risk": peak_heat_risk,
         })
+
+    # Assign pinned places AFTER day_frames are built so opening hours, proximity clustering & multi-day distribution are respected
+    by_day = _assign_pinned_places_to_days(
+        must_queue=must_queue,
+        day_frames=day_frames,
+        explicit_days=explicit_days,
+        center_coords=(center_lat, center_lng),
+        profile_ctx=profile_ctx,
+    )
+    suggested_pin_days = {
+        p["place_id"]: dnum
+        for dnum, plist in by_day.items()
+        for p in plist
+        if p["place_id"] not in explicit_days
+    }
 
     # === STAGE 1: Hybrid AI Curation (`gpt-6.2-sol` -> Gemini -> deterministic fallback) ===
     rng = random.SystemRandom()
@@ -2041,6 +4156,7 @@ def generate_realistic_trip(
             travel_group=travel_group,
             must_include_ids=pinned_ids,
             days_count=days_count,
+            profile_ctx=profile_ctx,
         )
         day_specs = [
             {
@@ -2051,6 +4167,12 @@ def generate_realistic_trip(
                 "window_start": to_clock(df["day_start_m"]),
                 "window_end": to_clock(df["day_end_m"]),
                 "rain_prob_pct": df["rain_prob_pct"],
+                "morning_rain_prob_pct": df["morning_rain_prob_pct"],
+                "midday_rain_prob_pct": df["midday_rain_prob_pct"],
+                "afternoon_rain_prob_pct": df["afternoon_rain_prob_pct"],
+                "temp_max_c": df["temp_max_c"],
+                "midday_temp_c": df["midday_temp_c"],
+                "peak_heat_risk": df["peak_heat_risk"],
             }
             for df in day_frames
         ]
@@ -2069,6 +4191,9 @@ def generate_realistic_trip(
             remaining_activity_budget_vnd=remaining_act_budget,
             must_include_ids=pinned_ids,
             traveler_notes=str(profile.get("dietary_notes") or ""),
+            explicit_day_pins=explicit_days,
+            suggested_pin_days=suggested_pin_days,
+            profile_ctx=profile_ctx,
         )
         if ai_plan and isinstance(ai_plan.get("days"), list) and ai_plan["days"]:
             materialized = _materialize_ai_trip_days(
@@ -2077,6 +4202,8 @@ def generate_realistic_trip(
                 cand_by_id=cand_by_id,
                 all_candidates=all_candidates,
                 pinned_ids=pinned_ids,
+                must_queue=must_queue,
+                explicit_days=explicit_days,
                 destination_name=destination["name"],
                 stay_coords=stay_coords,
                 center_coords=(center_lat, center_lng),
@@ -2087,14 +4214,27 @@ def generate_realistic_trip(
                 remaining_act_budget=remaining_act_budget,
                 departure_m=departure_m,
                 rng=rng,
+                profile_ctx=profile_ctx,
             )
             if materialized is not None:
                 all_materialized_ids = {
                     it.get("place_id") for d in materialized for it in d["items"] if it.get("place_id")
                 }
-                if (pinned_ids - all_materialized_ids) or any(
-                    not any(it.get("place_id") == pid for it in materialized[number - 1]["items"])
-                    for pid, number in explicit_days.items()
+                non_bar_pinned_ids = {
+                    pid for pid in pinned_ids if pid in cand_by_id and not ai_planner.is_nightlife_bar(cand_by_id[pid])
+                }
+                bar_pinned_ids = pinned_ids - non_bar_pinned_ids
+                max_bar_nights = sum(1 for df in day_frames if _day_allows_nightlife_bar(df))
+                scheduled_bar_pins = len(bar_pinned_ids & all_materialized_ids)
+                expected_bar_pins = min(len(bar_pinned_ids), max_bar_nights)
+                if (
+                    (non_bar_pinned_ids - all_materialized_ids)
+                    or scheduled_bar_pins < expected_bar_pins
+                    or any(
+                        not any(it.get("place_id") == pid for it in materialized[number - 1]["items"])
+                        for pid, number in explicit_days.items()
+                        if pid in non_bar_pinned_ids
+                    )
                 ):
                     materialized = None
             if materialized is not None:
@@ -2104,15 +4244,19 @@ def generate_realistic_trip(
                 if cand_sum:
                     ai_summary_text = cand_sum
 
-    # === STAGE 2: Deterministic Upgraded Multi-Zone Fallback (if AI offline or unusable) ===
+    # === STAGE 2: Deterministic Upgraded Context-Aware Fallback (if AI offline or unusable) ===
     if days_out is None:
         used_ids: set[str] = set()
         days_out = []
         pinned_place_ids = {p["place_id"] for p in must_queue}
         unpinned_candidates = [p for p in all_candidates if p["place_id"] not in pinned_place_ids]
+        min_buf = int(profile_ctx["min_rest_buffer_min"])
+        dur_scale = float(profile_ctx["duration_scale"])
+        allow_sunrise = bool(profile_ctx["allow_sunrise"])
+
         for idx_pos, df in enumerate(day_frames):
             day_pins = by_day[df["day_number"]]
-            picks = _pick_day_places(
+            filler_picks = _pick_day_places(
                 day_kind=df["day_kind"],
                 zone_key=df["zone_key"],
                 pool=unpinned_candidates,
@@ -2123,48 +4267,111 @@ def generate_realistic_trip(
                 center_coords=(center_lat, center_lng),
                 pace=pace,
                 rain_risk=df["day_rain"],
+                afternoon_rain_risk=int(df.get("afternoon_rain_prob_pct") or 0) >= 55,
                 remaining_activity_budget=remaining_act_budget,
                 remaining_days=max(1, days_count - idx_pos),
                 arrival_m=df["day_start_m"],
                 departure_m=departure_m,
                 rng=rng,
                 travel_group=travel_group,
+                temp_max_c=float(df["temp_max_c"]),
+                profile_ctx=profile_ctx,
+                existing_day_pins=day_pins,
             )
 
-            picks = [*day_pins, *picks[:max(0, len(picks) - len(day_pins))]]
+            combined = [*day_pins, *filler_picks]
 
-            # If arrival is very late (>= 19:00), keep only check-in + dinner
+            # Respect late arrival (>= 19:00) WITHOUT ever dropping user-pinned places
             if df["day_kind"] == "ARRIVAL" and df["day_start_m"] >= to_min("19:00"):
-                picks = [p for p in picks if _is_evening_dinner(p) or p["place_id"] in pinned_ids][:1]
+                pinned_here = [p for p in combined if p["place_id"] in pinned_ids]
+                unpinned_ev = [
+                    p for p in combined
+                    if p["place_id"] not in pinned_ids and (_is_evening_dinner(p) or ai_planner.is_night_spot(p))
+                ]
+                combined = [*pinned_here, *unpinned_ev[:max(0, 2 - len(pinned_here))]]
+
+            ordered_places, resolved_roles = _order_day_places_contextually(
+                places=combined,
+                day_frame=df,
+                stay_coords=stay_coords,
+                pinned_ids=pinned_ids,
+                profile_ctx=profile_ctx,
+                transport_mode=transport_mode,
+            )
+            pin_notes = {
+                p["place_id"]: (p.get("tips") or "Địa điểm mong muốn bạn đã chọn.")
+                for p in day_pins
+            }
 
             items = _build_slot_schedule(
-                ordered_places=picks,
+                ordered_places=ordered_places,
                 anchor_lat=stay_coords[0],
                 anchor_lng=stay_coords[1],
                 day_start_m=df["day_start_m"],
                 day_end_m=df["day_end_m"],
                 transport_mode=transport_mode,
                 pinned_milestones=df["milestones"],
+                slot_roles=resolved_roles,
                 pinned_ids=pinned_ids,
+                place_notes=pin_notes,
+                min_rest_buffer_min=min_buf,
+                duration_scale=dur_scale,
+                peak_heat_risk=bool(df["peak_heat_risk"]),
+                allow_sunrise=allow_sunrise,
             )
-
-            scheduled = {it.get("place_id") for it in items}
-            missing = [p["name"] for p in day_pins if p["place_id"] in explicit_days and p["place_id"] not in scheduled]
-            if missing:
-                raise ScheduleConflict(f"Ngày {df['day_number']} thiếu thời gian cho {', '.join(missing)}. Hãy chọn ngày khác.")
-            missing_auto = [p["name"] for p in day_pins if p["place_id"] not in scheduled]
 
             days_out.append({
                 "day_number": df["day_number"],
                 "date": df["date"],
                 "title": df["day_title"],
                 "zone_label": ZONE_LABELS_VI.get(df["zone_key"], destination["name"]),
-                "notes": ("Chưa xếp được các điểm ưu tiên " + ", ".join(missing_auto) + ". Hãy thử chuyển ngày.") if missing_auto else "",
+                "notes": "",
                 "items": items,
             })
 
+        # Guarantee 100% inclusion of ALL feasible user-selected desired locations across all days
+        days_out = _ensure_all_pinned_places_scheduled(
+            days_out=days_out,
+            day_frames=day_frames,
+            must_queue=must_queue,
+            explicit_days=explicit_days,
+            cand_by_id=cand_by_id,
+            pinned_ids=pinned_ids,
+            stay_coords=stay_coords,
+            center_coords=(center_lat, center_lng),
+            transport_mode=transport_mode,
+            profile_ctx=profile_ctx,
+        )
+
+        # If any auto-assigned pin was still physically impossible across all days' opening hours, note transparently
+        final_scheduled_ids = {
+            str(it.get("place_id"))
+            for d in days_out
+            for it in d["items"]
+            if it.get("place_id") and it.get("item_type") not in ("STAY", "TRANSPORT", "NOTE")
+        }
+        still_missing_bars = [
+            p["name"] for p in must_queue
+            if p["place_id"] not in final_scheduled_ids and ai_planner.is_nightlife_bar(p)
+        ]
+        still_missing_other = [
+            p["name"] for p in must_queue
+            if p["place_id"] not in final_scheduled_ids and not ai_planner.is_nightlife_bar(p)
+        ]
+        extra_notes: list[str] = []
+        if still_missing_bars:
+            extra_notes.append(
+                f"Mỗi đêm chỉ xếp tối đa 1 quán bar/nightlife để lịch trình thực tế nên chưa ghép thêm: {', '.join(still_missing_bars)}."
+            )
+        if still_missing_other:
+            extra_notes.append(
+                f"Một số điểm ưu tiên ({', '.join(still_missing_other)}) nằm ngoài khung giờ mở cửa của khung ngày đi/về."
+            )
+        if extra_notes and days_out:
+            days_out[0]["notes"] = " ".join(filter(None, (days_out[0].get("notes"), *extra_notes)))
+
     for day, frame in zip(days_out, day_frames):
-        meals = (("bữa sáng", "07:00", "09:00"), ("bữa trưa", "10:30", "12:30"), ("bữa tối", "18:30", "20:00"))
+        meals = (("bữa sáng", "07:00", "09:30"), ("bữa trưa", "10:30", "13:00"), ("bữa tối", "18:00", "20:15"))
         missing_meals = [label for label, start, end in meals
                          if frame["day_start_m"] <= to_min(start) and frame["day_end_m"] >= to_min(end)
                          and not any(it["item_type"] == "FOOD" and start <= it["start_time"] <= end for it in day["items"])]
@@ -2173,40 +4380,21 @@ def generate_realistic_trip(
 
     if stay:
         stay.update({key: value for key, value in (stay_hours or {}).items() if value})
-        for day in days_out[:-1]:
-            items = day["items"]
-            last = next((it for it in reversed(items) if it.get("lat") is not None and it.get("lng") is not None), None)
-            if last is None or (last["lat"], last["lng"]) == stay_coords:
-                continue
-            dist_m, dur_m, routed_m = ext.fetch_route_matrix([(last["lat"], last["lng"]), stay_coords], transport_mode)
-            returns_at = to_min(last["end_time"]) + dur_m[0][1]
-            if returns_at + 15 <= to_min("23:59"):
-                ret_item = _milestone_item(
-                    item_type="STAY", title=f"Về nơi lưu trú · {stay['name']}",
-                    address=stay.get("address") or destination["name"], lat=stay_coords[0], lng=stay_coords[1],
-                    start_m=returns_at, duration_min=15, place_id=stay.get("place_id"),
-                )
-                ret_item["leg_from_prev"] = {
-                    "distance_km": dist_m[0][1],
-                    "duration_minutes": dur_m[0][1],
-                    "source": "OSRM_LIVE" if routed_m[0][1] else "ESTIMATED",
-                }
-                items.append(ret_item)
-            else:
-                day["notes"] = " ".join(
-                    filter(
-                        None,
-                        (
-                            day.get("notes"),
-                            "Tuyến về nơi lưu trú dự kiến qua nửa đêm. Hãy điều chỉnh giờ các điểm cuối ngày.",
-                        ),
-                    )
-                )
+        for day_idx, day in enumerate(days_out):
+            is_final = day_idx == len(days_out) - 1
+            day["items"] = ensure_return_to_stay_pinned(
+                day["items"],
+                stay=stay,
+                is_final_day=is_final,
+                transport_mode=transport_mode,
+                destination_name=destination["name"],
+            )
     trip_title = (title or "").strip() or f"{destination['name']} {days_count}N{nights}Đ"
     group_label = {"SOLO": "tự túc", "COUPLE": "cặp đôi", "FRIENDS": "nhóm bạn", "FAMILY": "gia đình"}.get(travel_group, "")
+    pin_summary = f" giữ đủ {len(must_queue)} điểm mong muốn," if must_queue else ""
     ai_summary = ai_summary_text or (
-        f"Lịch trình {days_count} ngày {nights} đêm tại {destination['name']} ({group_label}), "
-        f"đã gom cụm theo khu vực địa lý, kiểm tra giờ mở cửa thực tế và tính thời gian di chuyển theo tuyến đường."
+        f"Lịch trình {days_count} ngày {nights} đêm tại {destination['name']} ({group_label}; {profile_ctx['summary_vi']}): "
+        f"đã tối ưu khung giờ tham quan theo thời tiết & đặc thù điểm đến,{pin_summary} gom cụm khu vực và kiểm tra giờ mở cửa thực tế."
     )
 
     bookings: list[dict[str, Any]] = []
@@ -2368,6 +4556,105 @@ def _estimate_transport_cost_for_party(
 # ==================== ENRICHMENT, TRANSIT CONNECTORS & QUALITY VALIDATION ====================
 
 
+def is_return_to_stay_item(item: dict[str, Any] | None) -> bool:
+    """Return True if an item is the flexible end-of-day 'Về nơi lưu trú' pin."""
+    if not item or item.get("item_type") != "STAY":
+        return False
+    title = str(item.get("title") or "").strip().lower()
+    return title.startswith("về nơi lưu trú") or title.startswith("ve noi luu tru")
+
+
+def is_checkin_checkout_item(item: dict[str, Any] | None) -> bool:
+    """Return True if an item is a fixed Check-in or Check-out accommodation milestone."""
+    if not item or item.get("item_type") != "STAY":
+        return False
+    return not is_return_to_stay_item(item)
+
+
+def ensure_return_to_stay_pinned(
+    items: list[dict[str, Any]],
+    *,
+    stay: dict[str, Any] | None,
+    is_final_day: bool,
+    transport_mode: str = "LOCAL_ONLY",
+    destination_name: str = "",
+) -> list[dict[str, Any]]:
+    """Pin 'Về nơi lưu trú' as the final flexible node of every non-checkout day.
+
+    - On the final checkout day (or when no stay is configured), any return-to-stay node is omitted.
+    - On all other days with a stay, preserves its existing item_id (if any), removes duplicates,
+      and appends it strictly at the very end with a valid non-overlapping time window so DB
+      invariants stay clean while UI displays it as flexible end-of-day (un-clickable/un-editable).
+    """
+    existing_ret = next((it for it in items if is_return_to_stay_item(it)), None)
+    regular = [copy.deepcopy(it) for it in items if not is_return_to_stay_item(it)]
+
+    if is_final_day or not stay or stay.get("lat") is None or stay.get("lng") is None:
+        for idx, it in enumerate(regular):
+            it["sort_order"] = idx
+        return regular
+
+    stay_coords = (float(stay["lat"]), float(stay["lng"]))
+    active_regular = [it for it in regular if it.get("status") != "SKIPPED"]
+    last_active = active_regular[-1] if active_regular else None
+    last_geo = next(
+        (it for it in reversed(active_regular) if it.get("lat") is not None and it.get("lng") is not None),
+        None,
+    )
+
+    leg_from_prev: dict[str, Any] | None = None
+    transit_min = 10
+    if last_geo is not None and (float(last_geo["lat"]), float(last_geo["lng"])) != stay_coords:
+        dist_m, dur_m, routed_m = ext.fetch_route_matrix(
+            [(float(last_geo["lat"]), float(last_geo["lng"])), stay_coords],
+            transport_mode,
+        )
+        transit_min = int(dur_m[0][1])
+        leg_from_prev = {
+            "distance_km": dist_m[0][1],
+            "duration_minutes": transit_min,
+            "source": "OSRM_LIVE" if routed_m[0][1] else "ESTIMATED",
+        }
+    elif last_geo is not None:
+        transit_min = 0
+
+    last_end_m = to_min(last_active["end_time"]) if last_active else to_min("21:00")
+    raw_start = last_end_m + transit_min
+    if raw_start + 15 <= to_min("23:59"):
+        start_m = raw_start
+        dur_m_item = 15
+    elif last_end_m < to_min("23:59"):
+        start_m = last_end_m
+        dur_m_item = max(1, min(15, to_min("23:59") - start_m))
+    else:
+        start_m = to_min("23:58")
+        dur_m_item = 1
+
+    ret_item = _milestone_item(
+        item_type="STAY",
+        title=f"Về nơi lưu trú · {stay['name']}",
+        address=stay.get("address") or destination_name or "",
+        lat=stay_coords[0],
+        lng=stay_coords[1],
+        start_m=start_m,
+        duration_min=dur_m_item,
+        place_id=stay.get("place_id"),
+        notes="Linh hoạt cuối ngày — tự động ghim cuối lịch trình",
+    )
+    if existing_ret and existing_ret.get("item_id"):
+        ret_item["item_id"] = existing_ret["item_id"]
+    ret_item["status"] = "PLANNED"
+    ret_item["time_locked"] = False
+    ret_item["leg_from_prev"] = leg_from_prev
+    ret_item["is_return_to_stay"] = True
+    ret_item["flexible_time"] = True
+
+    out = [*regular, ret_item]
+    for idx, it in enumerate(out):
+        it["sort_order"] = idx
+    return out
+
+
 def enrich_trip(trip: dict[str, Any], *, include_weather: bool = True) -> dict[str, Any]:
     """Attach compact transit connectors, daily stats, Google Maps URLs, live weather,
     budget breakdown, and quality warnings to a persisted trip.
@@ -2419,6 +4706,10 @@ def enrich_trip(trip: dict[str, Any], *, include_weather: bool = True) -> dict[s
         prev_end_m: int | None = None
 
         for it in items:
+            is_ret = is_return_to_stay_item(it)
+            it["is_return_to_stay"] = is_ret
+            it["is_fixed_milestone"] = is_checkin_checkout_item(it)
+            it["flexible_time"] = is_ret
             it["transit_from_prev"] = None
             if it.get("status") == "SKIPPED":
                 continue
@@ -2460,19 +4751,20 @@ def enrich_trip(trip: dict[str, Any], *, include_weather: bool = True) -> dict[s
                 if it["item_type"] in ("SIGHTSEEING", "FOOD", "CAFE", "ACTIVITY"):
                     day_zones.add(_place_zone_key({"lat": lat, "lng": lng, "area": ""}, dest_lat, dest_lng))
 
-            # Quality checks: overlap & opening hours
+            # Quality checks: overlap & opening hours (skip strict clock checks on flexible end-of-day return)
             sm = to_min(it["start_time"])
             em = to_min(it["end_time"])
-            if prev_end_m is not None and sm < prev_end_m:
-                warnings.append({
-                    "code": "TIME_OVERLAP",
-                    "severity": "HIGH",
-                    "day_number": day["day_number"],
-                    "title": f"Ngày {day['day_number']}: Trùng khung giờ tại {it['title']}",
-                    "detail": f"Bắt đầu {it['start_time']} trước khi điểm trước kết thúc ({to_clock(prev_end_m)}).",
-                    "can_auto_fix": True,
-                })
-            prev_end_m = em
+            if not is_ret:
+                if prev_end_m is not None and sm < prev_end_m:
+                    warnings.append({
+                        "code": "TIME_OVERLAP",
+                        "severity": "HIGH",
+                        "day_number": day["day_number"],
+                        "title": f"Ngày {day['day_number']}: Trùng khung giờ tại {it['title']}",
+                        "detail": f"Bắt đầu {it['start_time']} trước khi điểm trước kết thúc ({to_clock(prev_end_m)}).",
+                        "can_auto_fix": True,
+                    })
+                prev_end_m = em
 
             oh = it.get("opening_hours") or {}
             if oh.get("open") and oh.get("close") and it["item_type"] not in ("STAY", "TRANSPORT", "NOTE"):
@@ -2588,16 +4880,21 @@ def reflow_day_items(
     from_index: int = 0,
     keep_start_id: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Schedule items in order, preserving the unchanged prefix and locked times."""
-    out = copy.deepcopy(items)
-    active_after_edit = [it for it in out[from_index:] if it.get("status") != "SKIPPED"]
+    """Schedule items in order, preserving the unchanged prefix, locked times, and pinned return-to-stay."""
+    raw_copy = copy.deepcopy(items)
+    had_return = next((it for it in raw_copy if is_return_to_stay_item(it)), None)
+    # Count how many return-to-stay items appeared before from_index so prefix index stays exact
+    removed_before = sum(1 for it in raw_copy[:from_index] if is_return_to_stay_item(it))
+    out = [it for it in raw_copy if not is_return_to_stay_item(it)]
+    eff_from = max(0, min(len(out), from_index - removed_before))
+    active_after_edit = [it for it in out[eff_from:] if it.get("status") != "SKIPPED"]
 
     def point(it):
         if it.get("lat") is not None and it.get("lng") is not None:
             return (float(it["lat"]), float(it["lng"]))
         return None
 
-    prefix = [it for it in out[:from_index] if it.get("status") != "SKIPPED"]
+    prefix = [it for it in out[:eff_from] if it.get("status") != "SKIPPED"]
     last_point = next((p for p in map(point, reversed(prefix)) if p is not None), point(stay or {}))
     points = list(dict.fromkeys(p for p in [last_point, *map(point, active_after_edit)] if p is not None))
     indices = {p: i for i, p in enumerate(points)}
@@ -2606,7 +4903,7 @@ def reflow_day_items(
 
     for idx, item in enumerate(out):
         item["sort_order"] = idx
-        if idx < from_index:
+        if idx < eff_from:
             continue
         if item.get("status") == "SKIPPED":
             item["leg_from_prev"] = None
@@ -2636,6 +4933,34 @@ def reflow_day_items(
         start = max(earliest, opens)
         if sm > start and (sm - start <= 60 or cursor is None):
             start = sm
+        elif not (keep_start_id and item.get("item_id") == keep_start_id):
+            is_bar_item = ai_planner.is_nightlife_bar(
+                {"name": item.get("title", ""), "category": item.get("item_type", "")}
+            )
+            if (
+                is_bar_item
+                and sm >= to_min("21:30")
+                and closes >= to_min("23:30")
+                and start < to_min("22:00")
+                and to_min("22:00") + duration <= min(closes, to_min("23:59"))
+            ):
+                start = max(start, min(sm, to_min("22:00")))
+            elif (
+                item.get("item_type") == "FOOD"
+                and sm >= to_min("17:30")
+                and start < to_min("18:00")
+                and to_min("18:00") + duration <= min(closes, to_min("23:59"))
+            ):
+                # Preserve biological dinner window (>= 18:00) during route reflow
+                start = max(start, min(sm, to_min("18:00")))
+            elif (
+                item.get("item_type") == "FOOD"
+                and to_min("11:00") <= sm <= to_min("14:00")
+                and start < to_min("11:30")
+                and to_min("11:30") + duration <= min(closes, to_min("23:59"))
+            ):
+                # Preserve biological lunch window (>= 11:30) during route reflow
+                start = max(start, min(sm, to_min("11:30")))
         if item.get("time_locked") or (keep_start_id and item.get("item_id") == keep_start_id):
             if sm < earliest or sm < opens:
                 raise ScheduleConflict(f"Không thể giữ giờ {item['start_time']} cho «{item['title']}». Hãy chỉnh lại các điểm trước đó hoặc mở khóa và chọn giờ khác.")
@@ -2645,6 +4970,21 @@ def reflow_day_items(
             raise ScheduleConflict(f"«{item['title']}» không đủ thời gian trước giờ đóng cửa hoặc hết ngày.")
         item.update(start_time=to_clock(start), end_time=to_clock(end), duration_minutes=duration)
         cursor, last_point = end, current_point or last_point
+
+    if had_return is not None:
+        stay_info = stay or {
+            "name": had_return["title"].replace("Về nơi lưu trú · ", "").strip() or "Nơi lưu trú",
+            "address": had_return.get("address") or "",
+            "lat": had_return.get("lat"),
+            "lng": had_return.get("lng"),
+            "place_id": had_return.get("place_id"),
+        }
+        out = ensure_return_to_stay_pinned(
+            [*out, had_return],
+            stay=stay_info,
+            is_final_day=False,
+            transport_mode=transport_mode,
+        )
     return out
 
 
@@ -2653,9 +4993,13 @@ def optimize_day_route(
     *,
     stay: dict[str, Any] | None = None,
     transport_mode: str = "LOCAL_ONLY",
+    day_weather: dict[str, Any] | None = None,
+    profile_ctx: dict[str, Any] | None = None,
+    day_end_m: int | None = None,
 ) -> list[dict[str, Any]]:
-    """Optimize geographic order of PLANNED non-milestone stops using OSRM matrix while
-    preserving VISITED stops and fixed STAY/TRANSPORT milestones.
+    """Holistically optimize adjacent stop order of PLANNED non-milestone stops evaluating
+    Time, Distance (OSRM anti-zig-zag), Forecasted Weather, and User Profile while preserving
+    VISITED stops and fixed STAY/TRANSPORT milestones.
     """
     visited = [copy.deepcopy(it) for it in items if it.get("status") == "VISITED"]
     skipped = [copy.deepcopy(it) for it in items if it.get("status") == "SKIPPED"]
@@ -2678,16 +5022,84 @@ def optimize_day_route(
         start_pt = (float(movable[0]["lat"]), float(movable[0]["lng"]))
 
     end_pt = (float(stay["lat"]), float(stay["lng"])) if stay and stay.get("lat") is not None else start_pt
-    pts = [start_pt, *[(float(x["lat"]), float(x["lng"])) for x in movable], end_pt]
-    _, dur_mat = ext.fetch_osrm_duration_matrix(pts, transport_mode)
-    best_order = _two_opt_indices(0, list(range(1, len(movable) + 1)), len(pts) - 1, dur_mat)
-    reordered = [movable[i - 1] for i in best_order]
+    earliest_planned_start = min(
+        (to_min(it["start_time"]) for it in planned if not is_return_to_stay_item(it)),
+        default=to_min("08:30"),
+    )
+    start_clock = (
+        to_min(visited[-1]["end_time"]) + 15
+        if visited
+        else earliest_planned_start
+    )
+    eff_day_end = day_end_m or int((profile_ctx or {}).get("full_day_end_m") or to_min("21:30"))
+    weather_windows = _extract_day_weather_windows(day_weather)
+
+    # Convert movable items to place-like proxies with inferred circadian roles
+    proxy_by_id: dict[str, dict[str, Any]] = {}
+    item_by_id: dict[str, dict[str, Any]] = {}
+    roles_map: dict[str, str] = {}
+    for m_item in movable:
+        iid = str(m_item["item_id"])
+        cat_map = {"FOOD": "FOOD", "CAFE": "CAFE", "ACTIVITY": "EXPERIENCE", "SIGHTSEEING": "SIGHTSEEING"}
+        proxy = {
+            "place_id": iid,
+            "name": m_item.get("title") or "",
+            "category": cat_map.get(str(m_item.get("item_type") or "SIGHTSEEING").upper(), "SIGHTSEEING"),
+            "lat": float(m_item["lat"]),
+            "lng": float(m_item["lng"]),
+            "environment": str(m_item.get("environment") or "MIXED").upper(),
+            "opening_hours": m_item.get("opening_hours") or {"open": "07:00", "close": "21:30"},
+            "duration_minutes": int(m_item.get("duration_minutes") or 60),
+            "tips": str(m_item.get("notes") or ""),
+        }
+        proxy_by_id[iid] = proxy
+        item_by_id[iid] = m_item
+        sm = to_min(m_item["start_time"])
+        if ai_planner.is_nightlife_bar(proxy):
+            roles_map[iid] = "LATE_NIGHT"
+        elif ai_planner.is_night_spot(proxy):
+            roles_map[iid] = "EVENING"
+        elif proxy["category"] == "FOOD":
+            if sm < to_min("10:00"):
+                roles_map[iid] = "BREAKFAST"
+            elif sm < to_min("14:30"):
+                roles_map[iid] = "LUNCH"
+            else:
+                roles_map[iid] = "DINNER"
+        elif ai_planner.is_sunset_spot(proxy):
+            roles_map[iid] = "SUNSET"
+        else:
+            roles_map[iid] = _infer_default_slot_role(
+                proxy,
+                temp_max_c=float(weather_windows["temp_max_c"]),
+                rain_prob_pct=int(weather_windows["rain_prob_pct"]),
+            )
+
+    all_proxies = list(proxy_by_id.values())
+    prefix_p = [p for p in all_proxies if roles_map[p["place_id"]] in ("SUNRISE", "BREAKFAST")]
+    suffix_p = [p for p in all_proxies if roles_map[p["place_id"]] in ("EVENING", "LATE_NIGHT")]
+    anchor_ids = {p["place_id"] for p in [*prefix_p, *suffix_p]}
+    core_p = [p for p in all_proxies if p["place_id"] not in anchor_ids]
+
+    ordered_proxies = _optimize_sequence_holistically(
+        prefix=prefix_p,
+        core_places=core_p,
+        suffix=suffix_p,
+        start_pt=start_pt,
+        end_pt=end_pt,
+        day_start_m=start_clock,
+        day_end_m=eff_day_end,
+        roles_map=roles_map,
+        weather_windows=weather_windows,
+        transport_mode=transport_mode,
+        profile_ctx=profile_ctx,
+    )
+    reordered = [item_by_id[p["place_id"]] for p in ordered_proxies]
 
     # Merge fixed milestones back at their intended chronological position
     combined = list(visited)
     fixed_sorted = sorted(fixed, key=lambda x: to_min(x["start_time"]))
     f_ptr = 0
-    start_clock = to_min(visited[-1]["end_time"]) + 15 if visited else (to_min(planned[0]["start_time"]) if planned else to_min("08:30"))
     est_clock = start_clock
     for m_item in reordered:
         while f_ptr < len(fixed_sorted) and to_min(fixed_sorted[f_ptr]["start_time"]) <= est_clock + 15:
@@ -2705,7 +5117,7 @@ def optimize_day_route(
         combined,
         stay=stay,
         transport_mode=transport_mode,
-        day_start_m=to_min(planned[0]["start_time"]) if (not visited and planned) else None,
+        day_start_m=earliest_planned_start if (not visited and planned) else None,
     )
 
 
@@ -3055,21 +5467,24 @@ def propose_smart_replan(
         ai_cands: list[dict[str, Any]] = []
         seen_ids: set[str] = set()
         if required_cats:
-            for req_cat in sorted(required_cats):
-                for p in tstore.query_places(
-                    user_id=user_id,
-                    destination_id=dest_id,
-                    category=req_cat,
-                    lat=anchor_lat,
-                    lng=anchor_lng,
-                    radius_km=16.0,
-                    sort="distance",
-                    limit=100,
-                ):
-                    if p["place_id"] not in used_place_ids and p["place_id"] not in seen_ids:
-                        ai_cands.append(p)
-                        seen_ids.add(p["place_id"])
-        if not ai_cands:
+            for radius in (16.0, 32.0):
+                for req_cat in sorted(required_cats):
+                    for p in tstore.query_places(
+                        user_id=user_id,
+                        destination_id=dest_id,
+                        category=req_cat,
+                        lat=anchor_lat,
+                        lng=anchor_lng,
+                        radius_km=radius,
+                        sort="distance",
+                        limit=120,
+                    ):
+                        if p["place_id"] not in used_place_ids and p["place_id"] not in seen_ids:
+                            ai_cands.append(p)
+                            seen_ids.add(p["place_id"])
+                if ai_cands:
+                    break
+        if not ai_cands and not required_cats:
             for p in tstore.query_places(
                 user_id=user_id,
                 destination_id=dest_id,
@@ -3204,17 +5619,32 @@ def propose_smart_replan(
 
         t_start = to_min(outdoor_target["start_time"])
         t_end = to_min(outdoor_target["end_time"])
-        indoor_pool = [
+        allowed_rain_cats = required_cats or {"CAFE", "SIGHTSEEING", "FOOD", "EXPERIENCE"}
+        rain_candidates = [
             p for p in tstore.query_places(
-                user_id=user_id, destination_id=dest_id, environment="INDOOR",
-                lat=anchor_lat, lng=anchor_lng, radius_km=12.0, sort="distance", limit=24
+                user_id=user_id, destination_id=dest_id,
+                lat=anchor_lat, lng=anchor_lng, radius_km=14.0, sort="distance", limit=120
             )
-            if p["category"] in ("CAFE", "SIGHTSEEING", "FOOD")
+            if p["category"] in allowed_rain_cats
             and p["place_id"] not in used_place_ids
+            and ai_planner.is_rain_friendly(p)
             and is_open_for_window(p, t_start, t_end)
         ]
+        rain_candidates.sort(
+            key=lambda p: (
+                0 if p.get("venue_type") == "indoor" else 1,
+                -ai_planner.rain_tolerance(p),
+                p.get("distance_km") or 99.0,
+            )
+        )
+        indoor_pool = rain_candidates[:40]
         if not indoor_pool:
-            indoor_pool = ext.fetch_overpass_pois(anchor_lat, anchor_lng, kind="CAFE", destination_id=dest_id, radius_m=4000, limit=6)
+            fallback_kind = (
+                "SIGHTSEEING"
+                if (required_cats and "SIGHTSEEING" in required_cats)
+                else ("FOOD" if (required_cats and "FOOD" in required_cats) else "CAFE")
+            )
+            indoor_pool = ext.fetch_overpass_pois(anchor_lat, anchor_lng, kind=fallback_kind, destination_id=dest_id, radius_m=4000, limit=6)
 
         for idx, rep in enumerate(indoor_pool[:3]):
             cand_items = copy.deepcopy(items)
@@ -3248,7 +5678,7 @@ def propose_smart_replan(
         opt_a = copy.deepcopy(items)
         dropped_closed: list[str] = []
         for it in opt_a:
-            if it.get("status") != "PLANNED":
+            if it.get("status") != "PLANNED" or is_return_to_stay_item(it):
                 continue
             ns = to_min(it["start_time"]) + delay
             ne = ns + int(it.get("duration_minutes") or 60)
@@ -3426,27 +5856,38 @@ def propose_smart_replan(
         advice = "Các gợi ý đều đang mở cửa trong khung giờ này và nằm gần tuyến đi của bạn."
 
         if required_cats:
-            want_cat = (
+            want_cats = sorted(required_cats)
+            primary_kind = (
                 "SIGHTSEEING" if "SIGHTSEEING" in required_cats
                 else ("EXPERIENCE" if "EXPERIENCE" in required_cats else ("CAFE" if "CAFE" in required_cats else "FOOD"))
             )
         else:
-            want_cat = "CAFE" if target["item_type"] == "CAFE" else ("FOOD" if target["item_type"] == "FOOD" else "SIGHTSEEING")
+            primary_kind = "CAFE" if target["item_type"] == "CAFE" else ("FOOD" if target["item_type"] == "FOOD" else "SIGHTSEEING")
+            want_cats = ["SIGHTSEEING", "EXPERIENCE"] if primary_kind == "SIGHTSEEING" else [primary_kind]
 
         t_start = to_min(target["start_time"])
         t_end = to_min(target["end_time"])
         t_lat = float(target["lat"]) if target.get("lat") is not None else anchor_lat
         t_lng = float(target["lng"]) if target.get("lng") is not None else anchor_lng
 
-        alts = [
-            p for p in tstore.query_places(
-                user_id=user_id, destination_id=dest_id, category=want_cat,
-                lat=t_lat, lng=t_lng, radius_km=14.0, sort="distance", limit=25
-            )
-            if p["place_id"] not in used_place_ids and is_open_for_window(p, t_start, t_end)
-        ]
+        alts: list[dict[str, Any]] = []
+        seen_alt_ids: set[str] = set()
+        for wc in want_cats:
+            for p in tstore.query_places(
+                user_id=user_id, destination_id=dest_id, category=wc,
+                lat=t_lat, lng=t_lng, radius_km=18.0, sort="distance", limit=30
+            ):
+                if (
+                    p["place_id"] not in used_place_ids
+                    and p["place_id"] not in seen_alt_ids
+                    and is_open_for_window(p, t_start, t_end)
+                    and not (ai_planner.is_nightlife_bar(p) and t_start < to_min("20:30"))
+                ):
+                    seen_alt_ids.add(p["place_id"])
+                    alts.append(p)
+        alts.sort(key=lambda p: p.get("distance_km") or 99.0)
         if not alts:
-            alts = ext.fetch_overpass_pois(t_lat, t_lng, kind=want_cat, destination_id=dest_id, radius_m=5000, limit=5)
+            alts = ext.fetch_overpass_pois(t_lat, t_lng, kind=primary_kind, destination_id=dest_id, radius_m=5000, limit=5)
         if not alts:
             raise ValueError("Chưa tìm thấy điểm thay thế mở cửa gần khung giờ này.")
 

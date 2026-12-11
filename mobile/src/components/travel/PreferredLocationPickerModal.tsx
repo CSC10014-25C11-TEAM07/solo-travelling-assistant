@@ -12,10 +12,12 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { PosterScrimGradient } from '@/components/travel/PosterScrimGradient';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { ActionButton } from '@/components/ui/travel-primitives';
 import { resolveAssetUrl } from '@/features/plan/api';
 import { useTravel } from '@/features/travel/context';
+import { useDesktopLayout } from '@/hooks/use-desktop-layout';
 import {
   explorePlacesV3,
   formatCompactVnd,
@@ -25,6 +27,8 @@ import {
 } from '@/services/travel-api';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { fonts, radius, spacing, type AppIconName } from '@/theme/highland';
+import { optimizePreviewImageUrl } from '@/utils/image-url';
+import { formatPosterMetaLine, formatShortAreaTag } from '@/utils/poster-card';
 
 export type PreferredStaySelection =
   | { mode: 'AI' }
@@ -81,6 +85,7 @@ export function PreferredLocationPickerModal({
 }) {
   const { theme } = useAppTheme();
   const insets = useSafeAreaInsets();
+  const { isDesktop } = useDesktopLayout();
   const { savedPlaces } = useTravel();
 
   const [tab, setTab] = useState<'STAY' | 'PLACES'>(initialTab);
@@ -292,11 +297,18 @@ export function PreferredLocationPickerModal({
 
   function renderStayGridCard(st: PlaceV3) {
     const selected = staySelection.mode === 'CATALOG' && staySelection.place.place_id === st.place_id;
-    const imgUri = resolveAssetUrl(st.image_url);
+    const imgUri = optimizePreviewImageUrl(resolveAssetUrl(st.image_url), {
+      isDesktop,
+      variant: 'card',
+    });
+    const areaTag = formatShortAreaTag(st.area, st.address, destination.name);
+    const priceLabel = st.price_min_vnd > 0 ? `${formatCompactVnd(st.price_min_vnd)}/đêm` : 'Giá linh hoạt';
+    const metaLine = formatPosterMetaLine({ rating: st.rating, priceLabel });
 
     return (
       <Pressable
         key={st.place_id}
+        testID="hover-zoom-card"
         onPress={() => {
           setStaySelection({ mode: 'CATALOG', place: st });
           setCustomExpanded(false);
@@ -307,57 +319,63 @@ export function PreferredLocationPickerModal({
         style={({ pressed }) => [
           styles.stayGridCard,
           {
-            backgroundColor: selected ? theme.primarySoft : theme.surface,
-            borderColor: selected ? theme.primary : theme.border,
-            borderWidth: selected ? 2 : 1,
-            opacity: pressed ? 0.94 : 1,
+            backgroundColor: theme.paletteNavy,
+            borderColor: selected ? theme.paletteNavy : theme.border,
+            borderWidth: selected ? 2.5 : 1,
+            opacity: pressed ? 0.93 : 1,
           },
         ]}
       >
-        <View style={[styles.stayGridMedia, { backgroundColor: theme.surfaceMuted }]}>
-          {imgUri ? (
+        {imgUri ? (
+          <View testID="hover-zoom-media" style={StyleSheet.absoluteFill} pointerEvents="none">
             <Image
               source={{ uri: imgUri }}
               contentFit="cover"
+              contentPosition="center"
               transition={200}
               style={StyleSheet.absoluteFill}
             />
-          ) : (
-            <View style={[StyleSheet.absoluteFill, styles.stayFallback, { backgroundColor: theme.catStaySoft }]}>
-              <AppIcon name="home" size={28} color={theme.catStay} weight="duotone" />
-            </View>
-          )}
+          </View>
+        ) : (
+          <View style={[StyleSheet.absoluteFill, styles.stayFallback, { backgroundColor: theme.paletteMist }]}>
+            <AppIcon name="home" size={32} color={theme.paletteNavy} weight="fill" />
+          </View>
+        )}
 
-          {/* Top-left rating badge */}
-          {st.rating > 0 && (
-            <View style={styles.ratingOverlayBadge}>
-              <AppIcon name="star" size={11} color="#FBBF24" weight="fill" />
-              <Text style={styles.ratingOverlayText}>{st.rating.toFixed(1)}</Text>
-            </View>
-          )}
+        <PosterScrimGradient id={`stay-${st.place_id}`} />
 
-          {/* Top-right selection indicator */}
+        {/* Top Row: Crisp White Rating Pill + Selection Circle */}
+        <View style={styles.stayTopRow} pointerEvents="none">
+          <View style={styles.ratingOverlayBadge}>
+            <AppIcon name="home" size={11} color={theme.paletteNavy} weight="fill" />
+            <Text style={[styles.ratingOverlayText, { color: theme.paletteNavy }]}>
+              {st.rating > 0 ? `${st.rating.toFixed(1)} ★` : 'Lưu trú'}
+            </Text>
+          </View>
+
           <View
             style={[
               styles.selectOverlayBadge,
               selected
-                ? { backgroundColor: theme.primary, borderColor: '#FFFFFF' }
-                : { backgroundColor: 'rgba(15, 23, 42, 0.48)', borderColor: 'rgba(255, 255, 255, 0.85)' },
+                ? { backgroundColor: theme.paletteNavy, borderColor: '#FFFFFF' }
+                : { backgroundColor: '#FFFFFF', borderColor: theme.paletteSky },
             ]}
           >
-            {selected && <AppIcon name="check" size={12} color="#FFFFFF" weight="bold" />}
+            {selected && <AppIcon name="check" size={13} color="#FFFFFF" weight="bold" />}
           </View>
         </View>
 
-        <View style={styles.stayGridBody}>
-          <Text numberOfLines={2} style={[styles.stayGridTitle, { color: theme.ink }]}>
+        <View style={styles.stayPosterBottom} pointerEvents="none">
+          <View style={styles.stayAreaChip}>
+            <Text numberOfLines={1} style={styles.stayAreaChipText}>
+              {areaTag}
+            </Text>
+          </View>
+          <Text numberOfLines={2} style={styles.stayGridTitle}>
             {st.name}
           </Text>
-          <Text numberOfLines={1} style={[styles.stayGridAddr, { color: theme.muted }]}>
-            {st.address || destination.name}
-          </Text>
-          <Text numberOfLines={1} style={[styles.stayGridPrice, { color: theme.primary }]}>
-            {st.price_min_vnd > 0 ? `${formatCompactVnd(st.price_min_vnd)}/đêm` : 'Giá linh hoạt'}
+          <Text numberOfLines={1} style={styles.stayGridPrice}>
+            {metaLine || priceLabel}
           </Text>
         </View>
       </Pressable>
@@ -374,6 +392,7 @@ export function PreferredLocationPickerModal({
               backgroundColor: theme.bg,
               borderColor: theme.border,
               marginTop: Math.max(insets.top + 12, 32),
+              maxWidth: isDesktop ? 820 : 660,
             },
           ]}
         >
@@ -748,10 +767,14 @@ export function PreferredLocationPickerModal({
                 {displayedPlaces.map(place => {
                   const picked = mustVisitIds.has(place.place_id);
                   const reachedLimit = !picked && mustVisit.length >= MAX_MUST_VISIT;
-                  const imgUri = resolveAssetUrl(place.image_url);
+                  const imgUri = optimizePreviewImageUrl(resolveAssetUrl(place.image_url), {
+                    isDesktop,
+                    variant: 'thumb',
+                  });
                   return (
                     <Pressable
                       key={place.place_id}
+                      testID="hover-zoom-card"
                       disabled={reachedLimit}
                       onPress={() => toggleMustVisit(place)}
                       style={[
@@ -763,14 +786,23 @@ export function PreferredLocationPickerModal({
                         },
                       ]}
                     >
-                      <View style={[styles.placeThumb, { backgroundColor: theme.surfaceMuted }]}>
+                      <View
+                        style={[
+                          styles.placeThumb,
+                          isDesktop && styles.placeThumbDesktop,
+                          { backgroundColor: theme.surfaceMuted },
+                        ]}
+                      >
                         {imgUri ? (
-                          <Image
-                            source={{ uri: imgUri }}
-                            contentFit="cover"
-                            transition={180}
-                            style={StyleSheet.absoluteFill}
-                          />
+                          <View testID="hover-zoom-media" style={StyleSheet.absoluteFill} pointerEvents="none">
+                            <Image
+                              source={{ uri: imgUri }}
+                              contentFit="cover"
+                              contentPosition="center"
+                              transition={180}
+                              style={StyleSheet.absoluteFill}
+                            />
+                          </View>
                         ) : (
                           <AppIcon
                             name={
@@ -890,9 +922,9 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   closeBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: radius.pill,
+    width: 36,
+    height: 36,
+    borderRadius: 10,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1020,65 +1052,83 @@ const styles = StyleSheet.create({
   },
   stayGridCard: {
     flex: 1,
-    borderRadius: radius.lg,
+    aspectRatio: 4 / 5,
+    borderRadius: 16,
     overflow: 'hidden',
-  },
-  stayGridMedia: {
-    height: 112,
-    width: '100%',
     position: 'relative',
-    overflow: 'hidden',
   },
   stayFallback: {
     alignItems: 'center',
     justifyContent: 'center',
   },
-  ratingOverlayBadge: {
+  stayTopRow: {
     position: 'absolute',
-    top: 8,
-    left: 8,
+    top: 10,
+    left: 10,
+    right: 10,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 3,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
-    backgroundColor: 'rgba(15, 23, 42, 0.72)',
+    justifyContent: 'space-between',
+    gap: 6,
+    zIndex: 2,
+  },
+  ratingOverlayBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    height: 24,
+    paddingHorizontal: 8,
+    borderRadius: 8,
+    backgroundColor: '#FFFFFF',
   },
   ratingOverlayText: {
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontFamily: fonts.monoBold,
+    fontSize: 10.5,
+    fontFamily: fonts.sansExtraBold,
+    includeFontPadding: false,
   },
   selectOverlayBadge: {
-    position: 'absolute',
-    top: 8,
-    right: 8,
-    width: 24,
-    height: 24,
-    borderRadius: 12,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  stayGridBody: {
-    padding: 10,
-    gap: 3,
+  stayPosterBottom: {
+    position: 'absolute',
+    left: 10,
+    right: 10,
+    bottom: 10,
+    gap: 5,
+    zIndex: 2,
+  },
+  stayAreaChip: {
+    alignSelf: 'flex-start',
+    height: 20,
+    paddingHorizontal: 7,
+    borderRadius: 6,
+    backgroundColor: 'rgba(239, 243, 255, 0.92)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stayAreaChipText: {
+    fontSize: 10.5,
+    fontFamily: fonts.sansBold,
+    color: '#072549',
+    includeFontPadding: false,
   },
   stayGridTitle: {
-    fontSize: 13,
-    fontFamily: fonts.sansBold,
-    lineHeight: 17,
-    minHeight: 34,
-  },
-  stayGridAddr: {
-    fontSize: 11,
-    fontFamily: fonts.sans,
+    color: '#FFFFFF',
+    fontSize: 14.5,
+    fontFamily: fonts.sansExtraBold,
+    lineHeight: 19,
   },
   stayGridPrice: {
-    fontSize: 12,
-    fontFamily: fonts.monoBold,
-    marginTop: 2,
+    color: 'rgba(239, 243, 255, 0.92)',
+    fontSize: 11.5,
+    fontFamily: fonts.sansSemiBold,
+    includeFontPadding: false,
   },
   cardRow: {
     flexDirection: 'row',
@@ -1103,6 +1153,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
+  },
+  placeThumbDesktop: {
+    width: 96,
+    height: 58,
   },
   rowTitle: {
     fontSize: 14,

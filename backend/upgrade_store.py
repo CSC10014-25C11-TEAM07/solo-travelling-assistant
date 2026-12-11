@@ -14,6 +14,7 @@ from uuid import uuid4
 
 import auth
 import itinerary_store as store
+import location_metadata as loc_meta
 
 ROOT = Path(__file__).resolve().parent
 RICH_CATALOG_PATH = ROOT / "data" / "dalat_rich_catalog.json"
@@ -47,6 +48,27 @@ def initialize_upgrade_db() -> None:
         jcols = {row["name"] for row in db.execute("PRAGMA table_info(trip_journal_entries)").fetchall()}
         if "expense_category" not in jcols:
             db.execute("ALTER TABLE trip_journal_entries ADD COLUMN expense_category TEXT NOT NULL DEFAULT 'OTHER'")
+        cp_cols = {row["name"] for row in db.execute("PRAGMA table_info(custom_places)").fetchall()}
+        for col, decl in (
+            ("zone_id", "TEXT NOT NULL DEFAULT 'city_center'"),
+            ("route_tag", "TEXT NOT NULL DEFAULT 'central_loop'"),
+            ("elevation_level", "INTEGER NOT NULL DEFAULT 2"),
+            ("time_of_day_tags_json", "TEXT NOT NULL DEFAULT '[\"morning\",\"afternoon\"]'"),
+            ("sunset_sunrise_dependent", "INTEGER NOT NULL DEFAULT 0"),
+            ("celestial_window", "TEXT"),
+            ("energy_level", "TEXT NOT NULL DEFAULT 'low'"),
+            ("typical_duration_min", "INTEGER NOT NULL DEFAULT 45"),
+            ("typical_duration_max", "INTEGER NOT NULL DEFAULT 90"),
+            ("venue_type", "TEXT NOT NULL DEFAULT 'mixed'"),
+            ("rain_friendly", "INTEGER NOT NULL DEFAULT 0"),
+            ("rain_tolerance_score", "REAL NOT NULL DEFAULT 0.50"),
+            ("solo_vibe", "TEXT NOT NULL DEFAULT 'neutral'"),
+            ("solo_suitability_score", "REAL NOT NULL DEFAULT 0.75"),
+            ("safety_level_night", "INTEGER NOT NULL DEFAULT 4"),
+            ("safety_score_night", "REAL NOT NULL DEFAULT 0.80"),
+        ):
+            if col not in cp_cols:
+                db.execute(f"ALTER TABLE custom_places ADD COLUMN {col} {decl}")
         db.execute(
             """
             CREATE TABLE IF NOT EXISTS catalog_places_overrides (
@@ -260,7 +282,9 @@ def list_custom_places(user_id: str) -> list[dict[str, Any]]:
     result = []
     for r in rows:
         dist_center = round(haversine_km(r["lat"], r["lng"], 11.9424, 108.4375), 1)
-        result.append({
+        keys = set(r.keys())
+        oh = json.loads(r["opening_hours_json"])
+        base = {
             "place_id": r["place_id"],
             "name": r["name"],
             "category": r["category"],
@@ -279,7 +303,8 @@ def list_custom_places(user_id: str) -> list[dict[str, Any]]:
             "interests": json.loads(r["interests_json"]),
             "best_time_of_day": ["MORNING", "AFTERNOON"],
             "visit_duration_minutes": r["visit_duration_minutes"],
-            "opening_hours": json.loads(r["opening_hours_json"]),
+            "opening_hours": oh,
+            "operating_hours": oh,
             "social_highlights": json.loads(r["social_highlights_json"]),
             "solo_tips": r["solo_tips"],
             "warnings": json.loads(r["warnings_json"]),
@@ -291,13 +316,45 @@ def list_custom_places(user_id: str) -> list[dict[str, Any]]:
             "verified_source": r["source_platform"] or "USER_CUSTOM",
             "source_platform": r["source_platform"],
             "is_custom": True,
-        })
+        }
+        if "zone_id" in keys:
+            base.update({
+                "zone_id": r["zone_id"],
+                "route_tag": r["route_tag"],
+                "elevation_level": int(r["elevation_level"]),
+                "elevation_tier": loc_meta.ELEVATION_TIERS.get(int(r["elevation_level"]), "gentle"),
+                "time_of_day_tags": json.loads(r["time_of_day_tags_json"]),
+                "sunset_sunrise_dependent": bool(r["sunset_sunrise_dependent"]),
+                "celestial_window": r["celestial_window"],
+                "energy_level": r["energy_level"],
+                "typical_duration_min": int(r["typical_duration_min"]),
+                "typical_duration_max": int(r["typical_duration_max"]),
+                "venue_type": r["venue_type"],
+                "rain_friendly": bool(r["rain_friendly"]),
+                "rain_tolerance_score": float(r["rain_tolerance_score"]),
+                "solo_vibe": r["solo_vibe"],
+                "solo_suitability_score": float(r["solo_suitability_score"]),
+                "safety_level_night": int(r["safety_level_night"]),
+                "safety_score_night": float(r["safety_score_night"]),
+            })
+        result.append(base)
     return result
 
 
 def save_custom_place(user_id: str, data: dict[str, Any]) -> dict[str, Any]:
     place_id = data.get("place_id") or f"USR-{uuid4().hex[:8].upper()}"
     now = store.utc_now()
+    meta = loc_meta.derive_location_metadata(
+        {
+            **data,
+            "place_id": place_id,
+            "lat": float(data.get("lat", 11.9404)),
+            "lng": float(data.get("lng", 108.4583)),
+            "opening_hours": data.get("opening_hours", {"open": "07:00", "close": "21:30"}),
+        },
+        destination_id="dalat",
+        refine_existing=False,
+    )
     with store.connect() as db, db:
         db.execute(
             """
@@ -306,8 +363,13 @@ def save_custom_place(user_id: str, data: dict[str, Any]) -> dict[str, Any]:
                 environment, road_difficulty, solo_friendly, price_min_vnd, price_max_vnd,
                 interests_json, visit_duration_minutes, opening_hours_json,
                 social_highlights_json, solo_tips, warnings_json,
-                source_platform, raw_review_excerpt, image_url, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                source_platform, raw_review_excerpt, image_url,
+                zone_id, route_tag, elevation_level, time_of_day_tags_json,
+                sunset_sunrise_dependent, celestial_window, energy_level,
+                typical_duration_min, typical_duration_max, venue_type,
+                rain_friendly, rain_tolerance_score, solo_vibe,
+                solo_suitability_score, safety_level_night, safety_score_night, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 place_id,
@@ -318,20 +380,36 @@ def save_custom_place(user_id: str, data: dict[str, Any]) -> dict[str, Any]:
                 data.get("address", "Đà Lạt, Lâm Đồng"),
                 float(data.get("lat", 11.9404)),
                 float(data.get("lng", 108.4583)),
-                data.get("environment", "MIXED"),
+                data.get("environment", meta["venue_type"].upper()),
                 data.get("road_difficulty", "EASY"),
                 1 if data.get("solo_friendly", True) else 0,
                 int(data.get("price_min_vnd", 45000)),
                 int(data.get("price_max_vnd", 90000)),
                 json.dumps(data.get("interests", ["coffee"]), ensure_ascii=False),
                 int(data.get("visit_duration_minutes", 60)) if data.get("category") != "STAY" else None,
-                json.dumps(data.get("opening_hours", {"open": "07:00", "close": "21:30"}), ensure_ascii=False),
+                json.dumps(meta["operating_hours"], ensure_ascii=False),
                 json.dumps(data.get("social_highlights", []), ensure_ascii=False),
                 data.get("solo_tips", ""),
                 json.dumps(data.get("warnings", []), ensure_ascii=False),
                 data.get("source_platform", "SOCIAL_REVIEW"),
                 data.get("raw_review_excerpt", ""),
                 data.get("image_url", ""),
+                meta["zone_id"],
+                meta["route_tag"],
+                meta["elevation_level"],
+                json.dumps(meta["time_of_day_tags"], ensure_ascii=False),
+                1 if meta["sunset_sunrise_dependent"] else 0,
+                meta["celestial_window"],
+                meta["energy_level"],
+                meta["typical_duration_min"],
+                meta["typical_duration_max"],
+                meta["venue_type"],
+                1 if meta["rain_friendly"] else 0,
+                meta["rain_tolerance_score"],
+                meta["solo_vibe"],
+                meta["solo_suitability_score"],
+                meta["safety_level_night"],
+                meta["safety_score_night"],
                 now,
             ),
         )

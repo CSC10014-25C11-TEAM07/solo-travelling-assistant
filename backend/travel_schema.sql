@@ -13,10 +13,17 @@ CREATE TABLE IF NOT EXISTS traveler_profiles (
         CHECK (budget_tier IN ('BUDGET', 'MODERATE', 'COMFORT', 'LUXURY')),
     travel_styles_json TEXT NOT NULL DEFAULT '["nature","food","coffee","culture"]',
     preferred_stay_style TEXT NOT NULL DEFAULT 'HOTEL',
+    fitness_level TEXT NOT NULL DEFAULT 'MODERATE'
+        CHECK (fitness_level IN ('LIGHT', 'MODERATE', 'ACTIVE')),
+    daily_rhythm TEXT NOT NULL DEFAULT 'BALANCED'
+        CHECK (daily_rhythm IN ('EARLY_BIRD', 'BALANCED', 'LATE_RISER')),
+    preferred_pace TEXT NOT NULL DEFAULT 'BALANCED'
+        CHECK (preferred_pace IN ('RELAXED', 'BALANCED', 'PACKED')),
     dietary_notes TEXT NOT NULL DEFAULT '',
     emergency_contact_name TEXT NOT NULL DEFAULT '',
     emergency_contact_phone TEXT NOT NULL DEFAULT '',
     ai_memory_summary TEXT NOT NULL DEFAULT '',
+    onboarding_completed INTEGER NOT NULL DEFAULT 0 CHECK (onboarding_completed IN (0, 1)),
     updated_at TEXT NOT NULL
 );
 
@@ -193,3 +200,55 @@ CREATE TABLE IF NOT EXISTS assistant_messages_v3 (
 
 CREATE INDEX IF NOT EXISTS idx_assistant_messages_v3_user
     ON assistant_messages_v3 (user_id, session_id, created_at);
+
+-- Strongly-typed AI scheduling metadata store for every curated / synced location.
+-- Combines geospatial routing, temporal/operational constants, weather tolerance weights, and solo safety flags.
+CREATE TABLE IF NOT EXISTS location_metadata (
+    place_id TEXT PRIMARY KEY NOT NULL,
+    destination_id TEXT NOT NULL DEFAULT 'dalat',
+    name TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT 'SIGHTSEEING',
+
+    -- 1. Geospatial & Routing Flags
+    zone_id TEXT NOT NULL DEFAULT 'city_center',
+    route_tag TEXT NOT NULL DEFAULT 'central_loop',
+    lat REAL NOT NULL CHECK (lat BETWEEN -90.0 AND 90.0),
+    lng REAL NOT NULL CHECK (lng BETWEEN -180.0 AND 180.0),
+    elevation_level INTEGER NOT NULL DEFAULT 2 CHECK (elevation_level BETWEEN 1 AND 5),
+    elevation_tier TEXT NOT NULL DEFAULT 'gentle'
+        CHECK (elevation_tier IN ('flat', 'gentle', 'moderate_hill', 'steep_hill', 'mountain_pass')),
+
+    -- 2. Temporal, Operational & Activity Flags
+    time_of_day_tags_json TEXT NOT NULL DEFAULT '["morning","afternoon"]',
+    sunset_sunrise_dependent INTEGER NOT NULL DEFAULT 0 CHECK (sunset_sunrise_dependent IN (0, 1)),
+    celestial_window TEXT CHECK (celestial_window IS NULL OR celestial_window IN ('sunrise', 'sunset', 'both')),
+    energy_level TEXT NOT NULL DEFAULT 'low'
+        CHECK (energy_level IN ('low', 'medium', 'high')),
+    typical_duration_min INTEGER NOT NULL DEFAULT 45 CHECK (typical_duration_min >= 10),
+    typical_duration_max INTEGER NOT NULL DEFAULT 90 CHECK (typical_duration_max >= typical_duration_min),
+    operating_hours_json TEXT NOT NULL DEFAULT '{"open":"07:00","close":"21:30"}',
+
+    -- 3. Weather & Context Flags (Boolean + Continuous 0.0..1.0 Tolerance Score)
+    venue_type TEXT NOT NULL DEFAULT 'mixed'
+        CHECK (venue_type IN ('indoor', 'outdoor', 'mixed')),
+    rain_friendly INTEGER NOT NULL DEFAULT 0 CHECK (rain_friendly IN (0, 1)),
+    rain_tolerance_score REAL NOT NULL DEFAULT 0.50 CHECK (rain_tolerance_score BETWEEN 0.0 AND 1.0),
+
+    -- 4. Solo Traveler Specific Flags (Enum/Scale + Continuous 0.0..1.0 Scores)
+    solo_vibe TEXT NOT NULL DEFAULT 'neutral'
+        CHECK (solo_vibe IN ('introvert_friendly', 'social', 'neutral', 'romantic', 'group_oriented')),
+    solo_suitability_score REAL NOT NULL DEFAULT 0.75 CHECK (solo_suitability_score BETWEEN 0.0 AND 1.0),
+    safety_level_night INTEGER NOT NULL DEFAULT 4 CHECK (safety_level_night BETWEEN 1 AND 5),
+    safety_score_night REAL NOT NULL DEFAULT 0.80 CHECK (safety_score_night BETWEEN 0.0 AND 1.0),
+
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_location_metadata_dest_zone
+    ON location_metadata (destination_id, zone_id, category);
+
+CREATE INDEX IF NOT EXISTS idx_location_metadata_weather
+    ON location_metadata (destination_id, rain_friendly, rain_tolerance_score DESC);
+
+CREATE INDEX IF NOT EXISTS idx_location_metadata_solo
+    ON location_metadata (destination_id, solo_vibe, safety_level_night);

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Keyboard,
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -13,9 +14,11 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { PosterScrimGradient } from '@/components/travel/PosterScrimGradient';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { resolveAssetUrl } from '@/features/plan/api';
 import { useTravel } from '@/features/travel/context';
+import { useDesktopLayout } from '@/hooks/use-desktop-layout';
 import {
   clearSearchHistory,
   filterHistoryByDestination,
@@ -31,6 +34,17 @@ import {
 } from '@/services/travel-api';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { fonts, getCategoryMeta, radius, spacing, type AppIconName } from '@/theme/highland';
+import { optimizePreviewImageUrl } from '@/utils/image-url';
+import { formatPosterMetaLine, formatShortAreaTag } from '@/utils/poster-card';
+import { chunkItems } from '@/utils/responsive';
+import {
+  SEARCH_SORT_OPTIONS,
+  fromApiSortParam,
+  getSortOptionMeta,
+  sortPlaces,
+  toApiSortParam,
+  type SearchSortKey,
+} from '@/utils/search-sort';
 
 type SearchCategoryId =
   | 'ALL'
@@ -59,18 +73,11 @@ const SEARCH_CATEGORIES: { id: SearchCategoryId; label: string; icon: AppIconNam
 
 const GENERIC_STARTER_KEYWORDS = ['Khách sạn', 'Quán ăn ngon', 'Cà phê view đẹp', 'Tham quan'];
 
-function pairItems<T>(items: T[]): [T, T | null][] {
-  const rows: [T, T | null][] = [];
-  for (let i = 0; i < items.length; i += 2) {
-    rows.push([items[i], items[i + 1] ?? null]);
-  }
-  return rows;
-}
-
 export default function SearchEngineScreen() {
-  const params = useLocalSearchParams<{ q?: string; category?: string }>();
+  const params = useLocalSearchParams<{ q?: string; category?: string; sort?: string }>();
   const { theme } = useAppTheme();
-  const { activeDestination } = useTravel();
+  const { activeDestination, savedPlaceIds, toggleSavePlace } = useTravel();
+  const { isDesktop, contentMaxWidth, searchGridColumns } = useDesktopLayout();
 
   const initialCat: SearchCategoryId = SEARCH_CATEGORIES.some(c => c.id === params.category)
     ? (params.category as SearchCategoryId)
@@ -78,6 +85,8 @@ export default function SearchEngineScreen() {
 
   const [query, setQuery] = useState(params.q || '');
   const [category, setCategory] = useState<SearchCategoryId>(initialCat);
+  const [sortBy, setSortBy] = useState<SearchSortKey>(() => fromApiSortParam(params.sort));
+  const [sortSheetOpen, setSortSheetOpen] = useState(false);
   const [history, setHistory] = useState<SearchHistoryItem[]>([]);
 
   // Contextual place suggestions strictly for the currently selected destination
@@ -91,6 +100,8 @@ export default function SearchEngineScreen() {
 
   const trimmedQuery = query.trim();
   const isSearchingMode = trimmedQuery.length > 0;
+  const apiSort = toApiSortParam(sortBy);
+  const activeSortMeta = useMemo(() => getSortOptionMeta(sortBy), [sortBy]);
   const suggestKey = `${activeDestination.destination_id}|${category}`;
   const searchKey = isSearchingMode
     ? `${activeDestination.destination_id}|${category}|${trimmedQuery.toLowerCase()}`
@@ -119,10 +130,10 @@ export default function SearchEngineScreen() {
     explorePlacesV3({
       destination_id: activeDestination.destination_id,
       category: category === 'ALL' ? undefined : category,
-      sort: 'rating',
+      sort: apiSort,
       lat: activeDestination.center_lat || activeDestination.lat,
       lng: activeDestination.center_lng || activeDestination.lng,
-      limit: 16,
+      limit: 40,
     })
       .then(res => {
         if (cancelled) return;
@@ -145,6 +156,7 @@ export default function SearchEngineScreen() {
     };
   }, [
     suggestKey,
+    apiSort,
     activeDestination.destination_id,
     activeDestination.center_lat,
     activeDestination.center_lng,
@@ -163,10 +175,10 @@ export default function SearchEngineScreen() {
         destination_id: activeDestination.destination_id,
         category: category === 'ALL' ? undefined : category,
         q: trimmedQuery,
-        sort: 'recommended',
+        sort: apiSort,
         lat: activeDestination.center_lat || activeDestination.lat,
         lng: activeDestination.center_lng || activeDestination.lng,
-        limit: 24,
+        limit: 60,
       })
         .then(res => {
           if (cancelled) return;
@@ -189,6 +201,7 @@ export default function SearchEngineScreen() {
   }, [
     isSearchingMode,
     searchKey,
+    apiSort,
     trimmedQuery,
     category,
     activeDestination.destination_id,
@@ -209,8 +222,23 @@ export default function SearchEngineScreen() {
     [history, activeDestination.destination_id]
   );
 
-  const suggestedPlaceRows = useMemo(() => pairItems(suggestedPlaces.slice(0, 16)), [suggestedPlaces]);
-  const matchedPlaceRows = useMemo(() => pairItems(matchedPlaces), [matchedPlaces]);
+  const sortedSuggestedPlaces = useMemo(
+    () => sortPlaces(suggestedPlaces, sortBy),
+    [suggestedPlaces, sortBy]
+  );
+  const sortedMatchedPlaces = useMemo(
+    () => sortPlaces(matchedPlaces, sortBy, trimmedQuery),
+    [matchedPlaces, sortBy, trimmedQuery]
+  );
+
+  const suggestedPlaceRows = useMemo(
+    () => chunkItems(sortedSuggestedPlaces.slice(0, isDesktop ? 24 : 16), searchGridColumns),
+    [sortedSuggestedPlaces, isDesktop, searchGridColumns]
+  );
+  const matchedPlaceRows = useMemo(
+    () => chunkItems(sortedMatchedPlaces, searchGridColumns),
+    [sortedMatchedPlaces, searchGridColumns]
+  );
 
   async function saveQueryText(text: string) {
     const clean = text.trim();
@@ -275,74 +303,134 @@ export default function SearchEngineScreen() {
       params: {
         q: trimmedQuery || undefined,
         category: category === 'ALL' ? undefined : category,
+        sort: apiSort,
       },
     });
   }
 
   function renderPlaceGridCard(place: PlaceV3) {
-    const imgUri = resolveAssetUrl(place.image_url);
+    const imgUri = optimizePreviewImageUrl(resolveAssetUrl(place.image_url), {
+      isDesktop,
+      variant: 'card',
+    });
     const cat = catMetaMap[place.subcategory || place.category] ?? catMetaMap[place.category] ?? catMetaMap.SIGHTSEEING;
+    const isSaved = savedPlaceIds.has(place.place_id) || Boolean(place.is_saved);
     const priceLabel = formatPriceRangeV3(
       place.price_min_vnd,
       place.price_max_vnd,
       place.category === 'STAY' ? '/đêm' : ''
     );
+    const areaTag = formatShortAreaTag(place.area, place.address, activeDestination.name);
+    const metaLine = formatPosterMetaLine({
+      rating: place.rating,
+      priceLabel,
+      distanceKm: place.distance_km,
+    });
+    const distLabel =
+      typeof place.distance_km === 'number' && Number.isFinite(place.distance_km)
+        ? place.distance_km < 1
+          ? `${Math.round(place.distance_km * 1000)}m`
+          : `${place.distance_km.toFixed(1)} km`
+        : '';
 
     return (
-      <Pressable
+      <View
         key={place.place_id}
-        onPress={() => void handleSelectPlace(place)}
-        accessibilityRole="button"
-        accessibilityLabel={`${place.name}, ${cat.short}`}
-        style={({ pressed }) => [
+        testID="hover-zoom-card"
+        style={[
           styles.placeGridCard,
           {
-            backgroundColor: theme.surface,
+            backgroundColor: theme.paletteNavy,
             borderColor: theme.border,
-            opacity: pressed ? 0.92 : 1,
           },
         ]}
       >
-        <View style={[styles.placeGridMedia, { backgroundColor: theme.surfaceMuted }]}>
+        <Pressable
+          onPress={() => void handleSelectPlace(place)}
+          accessibilityRole="button"
+          accessibilityLabel={`${place.name}, ${cat.short}`}
+          style={({ pressed }) => [StyleSheet.absoluteFill, pressed && { opacity: 0.93 }]}
+        >
           {imgUri ? (
-            <Image
-              source={{ uri: imgUri }}
-              contentFit="cover"
-              transition={200}
-              style={StyleSheet.absoluteFill}
-            />
+            <View testID="hover-zoom-media" style={StyleSheet.absoluteFill} pointerEvents="none">
+              <Image
+                source={{ uri: imgUri }}
+                contentFit="cover"
+                contentPosition="center"
+                transition={200}
+                style={StyleSheet.absoluteFill}
+              />
+            </View>
           ) : (
-            <View style={[StyleSheet.absoluteFill, styles.fallbackMedia, { backgroundColor: cat.bg }]}>
-              <AppIcon name={cat.icon} size={26} color={cat.color} weight="duotone" />
+            <View style={[StyleSheet.absoluteFill, styles.fallbackMedia, { backgroundColor: theme.paletteMist }]}>
+              <AppIcon name={cat.icon} size={34} color={theme.paletteNavy} weight="fill" />
             </View>
           )}
 
-          {place.rating > 0 && (
-            <View style={styles.ratingOverlay}>
-              <AppIcon name="star" size={11} color="#FBBF24" weight="fill" />
-              <Text style={styles.ratingOverlayText}>{place.rating.toFixed(1)}</Text>
-            </View>
-          )}
+          <PosterScrimGradient id={`search-${place.place_id}`} />
 
-          <View style={[styles.catOverlay, { backgroundColor: 'rgba(255, 255, 255, 0.92)' }]}>
-            <Text style={[styles.catOverlayText, { color: cat.color }]} numberOfLines={1}>
+          <View style={styles.placeGridBottom} pointerEvents="none">
+            <View style={styles.placeGridTagRow}>
+              <View style={styles.placeGridChip}>
+                <Text numberOfLines={1} style={styles.placeGridChipText}>
+                  {areaTag}
+                </Text>
+              </View>
+              {distLabel ? (
+                <View style={styles.placeGridChip}>
+                  <AppIcon name="pin" size={10} color="#08519C" weight="fill" />
+                  <Text numberOfLines={1} style={[styles.placeGridChipText, { color: '#08519C' }]}>
+                    {distLabel}
+                  </Text>
+                </View>
+              ) : place.rating > 0 ? (
+                <View style={styles.placeGridChip}>
+                  <AppIcon name="star" size={10} color="#08519C" weight="fill" />
+                  <Text style={[styles.placeGridChipText, { color: '#08519C' }]}>
+                    {place.rating.toFixed(1)}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+
+            <Text numberOfLines={2} style={styles.placeGridTitle}>
+              {place.name}
+            </Text>
+
+            <Text numberOfLines={1} style={styles.placeGridMeta}>
+              {metaLine || priceLabel}
+            </Text>
+          </View>
+        </Pressable>
+
+        {/* Top Row: Crisp White Category Badge + Solid White Heart Circle (DOM Sibling) */}
+        <View style={styles.placeGridTopRow} pointerEvents="box-none">
+          <View style={styles.catOverlay} pointerEvents="none">
+            <AppIcon name={cat.icon} size={11} color={theme.paletteNavy} weight="fill" />
+            <Text style={[styles.catOverlayText, { color: theme.paletteNavy }]} numberOfLines={1}>
               {cat.short}
             </Text>
           </View>
-        </View>
 
-        <View style={styles.placeGridBody}>
-          <Text numberOfLines={2} style={[styles.placeGridTitle, { color: theme.ink }]}>
-            {place.name}
-          </Text>
-          <Text numberOfLines={1} style={[styles.placeGridAddr, { color: theme.muted }]}>
-            {place.address || activeDestination.name}
-          </Text>
-          <Text numberOfLines={1} style={[styles.placeGridPrice, { color: theme.primary }]}>
-            {priceLabel}
-          </Text>
+          <Pressable
+            onPress={() => void toggleSavePlace(place)}
+            accessibilityRole="button"
+            accessibilityLabel={isSaved ? 'Bỏ lưu địa điểm' : 'Lưu địa điểm'}
+            hitSlop={6}
+            style={({ pressed }) => [
+              styles.gridHeartBtn,
+              { backgroundColor: theme.surface, opacity: pressed ? 0.84 : 1 },
+            ]}
+          >
+            <AppIcon
+              name="heart"
+              size={15}
+              color={isSaved ? '#E5484D' : theme.paletteSky}
+              weight="fill"
+            />
+          </Pressable>
         </View>
-      </Pressable>
+      </View>
     );
   }
 
@@ -350,7 +438,7 @@ export default function SearchEngineScreen() {
     <SafeAreaView edges={['top', 'bottom']} style={[styles.screen, { backgroundColor: theme.bg }]}>
       {/* Sticky Dedicated Search Header */}
       <View style={[styles.headerSurface, { backgroundColor: theme.surface, borderBottomColor: theme.border }]}>
-        <View style={styles.headerInner}>
+        <View style={[styles.headerInner, { maxWidth: contentMaxWidth }]}>
           <View style={styles.searchBarRow}>
             <Pressable
               onPress={() => router.back()}
@@ -397,7 +485,7 @@ export default function SearchEngineScreen() {
             </View>
           </View>
 
-          {/* Active Location Context Indicator */}
+          {/* Active Location Context + Sort Trigger */}
           <View style={styles.locationContextRow}>
             <View style={[styles.locationPill, { backgroundColor: theme.primarySoft, borderColor: theme.primaryBorder }]}>
               <AppIcon name="pin" size={13} color={theme.primary} weight="fill" />
@@ -406,6 +494,26 @@ export default function SearchEngineScreen() {
                 {activeDestination.region ? ` · ${activeDestination.region}` : ''}
               </Text>
             </View>
+
+            <Pressable
+              onPress={() => setSortSheetOpen(true)}
+              accessibilityRole="button"
+              accessibilityLabel={`Sắp xếp kết quả: ${activeSortMeta.label}`}
+              style={({ pressed }) => [
+                styles.sortTriggerBtn,
+                {
+                  backgroundColor: sortBy === 'relevance' ? theme.bg : theme.primarySoft,
+                  borderColor: sortBy === 'relevance' ? theme.borderStrong : theme.primary,
+                  opacity: pressed ? 0.85 : 1,
+                },
+              ]}
+            >
+              <AppIcon name="sliders" size={13} color={theme.primary} weight="duotone" />
+              <Text numberOfLines={1} style={[styles.sortTriggerText, { color: theme.primary }]}>
+                {activeSortMeta.shortLabel}
+              </Text>
+              <AppIcon name="caretDown" size={11} color={theme.primary} weight="bold" />
+            </Pressable>
           </View>
 
           {/* Non-collapsing Category Filter Bar */}
@@ -435,8 +543,8 @@ export default function SearchEngineScreen() {
                     <AppIcon
                       name={tab.icon}
                       size={14}
-                      color={active ? '#FFFFFF' : theme.muted}
-                      weight={active ? 'fill' : 'regular'}
+                      color={active ? '#FFFFFF' : theme.paletteSteel}
+                      weight="fill"
                     />
                     <Text
                       numberOfLines={1}
@@ -457,7 +565,10 @@ export default function SearchEngineScreen() {
         style={styles.mainScroll}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { maxWidth: contentMaxWidth, paddingHorizontal: isDesktop ? spacing.xl : spacing.md },
+        ]}
       >
         {!isSearchingMode ? (
           <>
@@ -564,6 +675,45 @@ export default function SearchEngineScreen() {
                 </View>
               </View>
 
+              {/* Quick Sort Strip for Contextual Suggestions */}
+              <View style={styles.sortBarWrap}>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  style={styles.horizontalStrip}
+                  contentContainerStyle={styles.sortRow}
+                >
+                  {SEARCH_SORT_OPTIONS.map(opt => {
+                    const active = sortBy === opt.id;
+                    return (
+                      <Pressable
+                        key={opt.id}
+                        onPress={() => setSortBy(opt.id)}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: active }}
+                        style={[
+                          styles.sortChip,
+                          {
+                            backgroundColor: active ? theme.primarySoft : theme.surface,
+                            borderColor: active ? theme.primary : theme.border,
+                          },
+                        ]}
+                      >
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            styles.sortChipText,
+                            { color: active ? theme.primary : theme.inkSecondary },
+                          ]}
+                        >
+                          {opt.shortLabel}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+
               {loadingSuggestions ? (
                 <View style={styles.loaderBox}>
                   <ActivityIndicator size="small" color={theme.primary} />
@@ -573,10 +723,11 @@ export default function SearchEngineScreen() {
                 </View>
               ) : suggestedPlaceRows.length > 0 ? (
                 <View style={styles.gridRows}>
-                  {suggestedPlaceRows.map(([left, right]) => (
-                    <View key={left.place_id} style={styles.gridRow}>
-                      {renderPlaceGridCard(left)}
-                      {right ? renderPlaceGridCard(right) : <View style={styles.gridSpacer} />}
+                  {suggestedPlaceRows.map((row, rowIdx) => (
+                    <View key={row[0]?.place_id ?? `s-row-${rowIdx}`} style={styles.gridRow}>
+                      {row.map((place, colIdx) =>
+                        place ? renderPlaceGridCard(place) : <View key={`s-pad-${rowIdx}-${colIdx}`} style={styles.gridSpacer} />
+                      )}
                     </View>
                   ))}
                 </View>
@@ -609,11 +760,52 @@ export default function SearchEngineScreen() {
                         <Text style={[styles.clearAllText, { color: theme.primary }]}>Xem trên bản đồ</Text>
                       </Pressable>
                     </View>
+
+                    {/* Standard Sorting System Bar */}
+                    <View style={styles.sortBarWrap}>
+                      <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        style={styles.horizontalStrip}
+                        contentContainerStyle={styles.sortRow}
+                      >
+                        {SEARCH_SORT_OPTIONS.map(opt => {
+                          const active = sortBy === opt.id;
+                          return (
+                            <Pressable
+                              key={opt.id}
+                              onPress={() => setSortBy(opt.id)}
+                              accessibilityRole="button"
+                              accessibilityState={{ selected: active }}
+                              style={[
+                                styles.sortChip,
+                                {
+                                  backgroundColor: active ? theme.primarySoft : theme.surface,
+                                  borderColor: active ? theme.primary : theme.border,
+                                },
+                              ]}
+                            >
+                              <Text
+                                numberOfLines={1}
+                                style={[
+                                  styles.sortChipText,
+                                  { color: active ? theme.primary : theme.inkSecondary },
+                                ]}
+                              >
+                                {opt.shortLabel}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </ScrollView>
+                    </View>
+
                     <View style={styles.gridRows}>
-                      {matchedPlaceRows.map(([left, right]) => (
-                        <View key={left.place_id} style={styles.gridRow}>
-                          {renderPlaceGridCard(left)}
-                          {right ? renderPlaceGridCard(right) : <View style={styles.gridSpacer} />}
+                      {matchedPlaceRows.map((row, rowIdx) => (
+                        <View key={row[0]?.place_id ?? `m-row-${rowIdx}`} style={styles.gridRow}>
+                          {row.map((place, colIdx) =>
+                            place ? renderPlaceGridCard(place) : <View key={`m-pad-${rowIdx}-${colIdx}`} style={styles.gridSpacer} />
+                          )}
                         </View>
                       ))}
                     </View>
@@ -666,6 +858,86 @@ export default function SearchEngineScreen() {
           </>
         )}
       </ScrollView>
+
+      {/* Sort Options Bottom Sheet Modal */}
+      <Modal
+        visible={sortSheetOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setSortSheetOpen(false)}
+      >
+        <View style={styles.modalRoot}>
+          <Pressable
+            style={[StyleSheet.absoluteFill, { backgroundColor: theme.scrim }]}
+            onPress={() => setSortSheetOpen(false)}
+          />
+          <View style={[styles.sortSheet, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+            <View style={[styles.sortSheetHandle, { backgroundColor: theme.borderStrong }]} />
+            <View style={styles.sortSheetHeader}>
+              <Text style={[styles.sortSheetTitle, { color: theme.ink }]}>Sắp xếp kết quả</Text>
+              <Pressable
+                onPress={() => setSortSheetOpen(false)}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Đóng tùy chọn sắp xếp"
+                style={[styles.sortSheetClose, { backgroundColor: theme.bg }]}
+              >
+                <AppIcon name="close" size={16} color={theme.ink} weight="bold" />
+              </Pressable>
+            </View>
+
+            <View style={styles.sortOptionList}>
+              {SEARCH_SORT_OPTIONS.map(opt => {
+                const active = sortBy === opt.id;
+                return (
+                  <Pressable
+                    key={opt.id}
+                    onPress={() => {
+                      setSortBy(opt.id);
+                      setSortSheetOpen(false);
+                    }}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: active }}
+                    style={({ pressed }) => [
+                      styles.sortOptionRow,
+                      {
+                        backgroundColor: active ? theme.primarySoft : theme.bg,
+                        borderColor: active ? theme.primary : theme.border,
+                        opacity: pressed ? 0.88 : 1,
+                      },
+                    ]}
+                  >
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text
+                        style={[
+                          styles.sortOptionLabel,
+                          { color: active ? theme.primary : theme.ink },
+                        ]}
+                      >
+                        {opt.label}
+                      </Text>
+                      <Text style={[styles.sortOptionDesc, { color: theme.muted }]}>
+                        {opt.description}
+                      </Text>
+                    </View>
+                    <View
+                      style={[
+                        styles.sortRadioDot,
+                        {
+                          borderColor: active ? theme.primary : theme.borderStrong,
+                          backgroundColor: active ? theme.primary : 'transparent',
+                        },
+                      ]}
+                    >
+                      {active && <AppIcon name="check" size={12} color="#FFFFFF" weight="bold" />}
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -690,12 +962,12 @@ const styles = StyleSheet.create({
   searchBarRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
   },
   backBtn: {
     width: 42,
     height: 42,
-    borderRadius: 21,
+    borderRadius: 10,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -706,44 +978,91 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    minHeight: 44,
-    borderRadius: radius.pill,
-    borderWidth: 1.5,
-    paddingHorizontal: 14,
+    height: 42,
+    borderRadius: 10,
+    borderWidth: 1,
+    paddingHorizontal: 12,
   },
   textInput: {
     flex: 1,
     fontSize: 14,
     fontFamily: fonts.sans,
-    paddingVertical: 8,
+    paddingVertical: 0,
   },
   clearCircle: {
     width: 24,
     height: 24,
-    borderRadius: 12,
+    borderRadius: 6,
     alignItems: 'center',
     justifyContent: 'center',
   },
   locationContextRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
   },
   locationPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
+    height: 30,
     paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: radius.pill,
+    borderRadius: 8,
     borderWidth: 1,
+    flexShrink: 1,
   },
   locationPillText: {
     fontSize: 11.5,
     fontFamily: fonts.sansBold,
+    includeFontPadding: false,
+  },
+  sortTriggerBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    height: 30,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    flexShrink: 0,
+  },
+  sortTriggerText: {
+    fontSize: 11.5,
+    fontFamily: fonts.sansBold,
+    includeFontPadding: false,
+  },
+  sortBarWrap: {
+    flexShrink: 0,
+    minHeight: 34,
+    justifyContent: 'center',
+  },
+  sortRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingVertical: 1,
+    paddingRight: 8,
+  },
+  sortChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    height: 32,
+    paddingHorizontal: 11,
+    borderRadius: 8,
+    borderWidth: 1,
+    flexShrink: 0,
+  },
+  sortChipText: {
+    fontSize: 12,
+    fontFamily: fonts.sansSemiBold,
+    includeFontPadding: false,
   },
   filterBarWrap: {
     flexShrink: 0,
-    minHeight: 40,
+    minHeight: 36,
     justifyContent: 'center',
   },
   horizontalStrip: {
@@ -753,8 +1072,8 @@ const styles = StyleSheet.create({
   filterRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingVertical: 2,
+    gap: 7,
+    paddingVertical: 1,
     paddingRight: 8,
   },
   filterChip: {
@@ -762,9 +1081,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    height: 36,
-    paddingHorizontal: 13,
-    borderRadius: radius.pill,
+    height: 34,
+    paddingHorizontal: 11,
+    borderRadius: 8,
     borderWidth: 1,
     flexShrink: 0,
   },
@@ -779,7 +1098,7 @@ const styles = StyleSheet.create({
   scrollContent: {
     padding: spacing.md,
     paddingBottom: 32,
-    gap: 18,
+    gap: 22,
     width: '100%',
     maxWidth: 760,
     alignSelf: 'center',
@@ -811,14 +1130,16 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   sectionTitle: {
-    fontSize: 15.5,
+    fontSize: 17,
+    lineHeight: 24,
     fontFamily: fonts.sansBold,
     letterSpacing: -0.2,
   },
   sectionSub: {
-    fontSize: 11.5,
+    fontSize: 12,
+    lineHeight: 19,
     fontFamily: fonts.sans,
-    marginTop: 1,
+    marginTop: 2,
   },
   clearAllText: {
     fontSize: 12.5,
@@ -832,18 +1153,18 @@ const styles = StyleSheet.create({
   historyChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: radius.pill,
+    borderRadius: 8,
     borderWidth: 1,
-    paddingLeft: 11,
-    paddingRight: 6,
-    minHeight: 36,
+    paddingLeft: 10,
+    paddingRight: 5,
+    height: 34,
     maxWidth: '100%',
   },
   historyChipMain: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingVertical: 6,
+    paddingVertical: 4,
     paddingRight: 6,
     flexShrink: 1,
   },
@@ -851,11 +1172,12 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     fontFamily: fonts.sansSemiBold,
     maxWidth: 210,
+    includeFontPadding: false,
   },
   historyChipRemove: {
     width: 24,
     height: 24,
-    borderRadius: 12,
+    borderRadius: 6,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -863,22 +1185,23 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   emptyHistoryHint: {
-    fontSize: 12.5,
+    fontSize: 13,
     fontFamily: fonts.sans,
-    lineHeight: 18,
+    lineHeight: 21,
   },
   starterChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 11,
-    paddingVertical: 7,
-    borderRadius: radius.pill,
+    height: 32,
+    paddingHorizontal: 10,
+    borderRadius: 8,
     borderWidth: 1,
   },
   starterChipText: {
     fontSize: 12,
     fontFamily: fonts.sansSemiBold,
+    includeFontPadding: false,
   },
   gridSection: {
     gap: 12,
@@ -904,69 +1227,90 @@ const styles = StyleSheet.create({
   },
   placeGridCard: {
     flex: 1,
-    borderRadius: radius.lg,
+    aspectRatio: 4 / 5,
+    borderRadius: 16,
     borderWidth: 1,
     overflow: 'hidden',
-    shadowColor: '#0F243D',
-    shadowOpacity: 0.06,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 2,
-  },
-  placeGridMedia: {
-    height: 118,
-    width: '100%',
     position: 'relative',
-    overflow: 'hidden',
   },
-  ratingOverlay: {
+  placeGridTopRow: {
     position: 'absolute',
-    top: 8,
-    left: 8,
+    top: 10,
+    left: 10,
+    right: 10,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 3,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
-    backgroundColor: 'rgba(15, 36, 61, 0.72)',
-  },
-  ratingOverlayText: {
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontFamily: fonts.monoBold,
+    justifyContent: 'space-between',
+    gap: 6,
+    zIndex: 3,
   },
   catOverlay: {
-    position: 'absolute',
-    top: 8,
-    right: 8,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
-    maxWidth: 84,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    height: 24,
+    paddingHorizontal: 8,
+    borderRadius: 8,
+    backgroundColor: '#FFFFFF',
+    maxWidth: '68%',
   },
   catOverlayText: {
-    fontSize: 10,
-    fontFamily: fonts.sansBold,
+    fontSize: 10.5,
+    fontFamily: fonts.sansExtraBold,
+    includeFontPadding: false,
   },
-  placeGridBody: {
-    padding: 10,
+  gridHeartBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  placeGridBottom: {
+    position: 'absolute',
+    left: 10,
+    right: 10,
+    bottom: 10,
+    gap: 7,
+    zIndex: 2,
+  },
+  placeGridTagRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 4,
+  },
+  placeGridChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
     gap: 3,
+    height: 20,
+    paddingHorizontal: 6,
+    borderRadius: 6,
+    backgroundColor: 'rgba(239, 243, 255, 0.92)',
+    maxWidth: 120,
+  },
+  placeGridChipText: {
+    fontSize: 10.5,
+    fontFamily: fonts.sansBold,
+    color: '#072549',
+    includeFontPadding: false,
   },
   placeGridTitle: {
-    fontSize: 13,
-    fontFamily: fonts.sansBold,
-    lineHeight: 17,
-    minHeight: 34,
+    color: '#FFFFFF',
+    fontSize: 14.5,
+    fontFamily: fonts.sansExtraBold,
+    lineHeight: 21,
+    letterSpacing: -0.2,
   },
-  placeGridAddr: {
-    fontSize: 11,
-    fontFamily: fonts.sans,
-  },
-  placeGridPrice: {
-    fontSize: 12,
-    fontFamily: fonts.monoBold,
-    marginTop: 2,
+  placeGridMeta: {
+    color: 'rgba(239, 243, 255, 0.92)',
+    fontSize: 11.5,
+    lineHeight: 18,
+    fontFamily: fonts.sansSemiBold,
+    includeFontPadding: false,
   },
   loaderBox: {
     flexDirection: 'row',
@@ -1005,10 +1349,10 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   emptySub: {
-    fontSize: 12.5,
+    fontSize: 13,
     fontFamily: fonts.sans,
     textAlign: 'center',
-    lineHeight: 18,
+    lineHeight: 22,
   },
   emptyActions: {
     flexDirection: 'row',
@@ -1020,34 +1364,100 @@ const styles = StyleSheet.create({
   emptyActionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 6,
+    height: 38,
     paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: radius.pill,
+    borderRadius: 10,
     borderWidth: 1,
   },
   emptyActionText: {
     fontSize: 13,
     fontFamily: fonts.sansBold,
+    includeFontPadding: false,
   },
   mapCtaBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    minHeight: 48,
-    borderRadius: radius.pill,
+    height: 44,
+    borderRadius: 10,
     paddingHorizontal: 18,
     marginTop: 4,
-    shadowColor: '#006EC7',
-    shadowOpacity: 0.22,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 3,
   },
   mapCtaText: {
     color: '#FFFFFF',
+    fontSize: 13.5,
+    fontFamily: fonts.sansBold,
+    includeFontPadding: false,
+  },
+  modalRoot: {
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
+  sortSheet: {
+    borderTopLeftRadius: radius.xxl,
+    borderTopRightRadius: radius.xxl,
+    borderTopWidth: 1,
+    paddingHorizontal: spacing.md,
+    paddingTop: 10,
+    paddingBottom: 24,
+    gap: 14,
+    width: '100%',
+    maxWidth: 680,
+    alignSelf: 'center',
+  },
+  sortSheetHandle: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    alignSelf: 'center',
+  },
+  sortSheetHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  sortSheetTitle: {
+    fontSize: 16.5,
+    fontFamily: fonts.sansBold,
+  },
+  sortSheetClose: {
+    width: 34,
+    height: 34,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sortOptionList: {
+    gap: 8,
+  },
+  sortOptionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+  },
+  sortOptionLabel: {
     fontSize: 14,
     fontFamily: fonts.sansBold,
+  },
+  sortOptionDesc: {
+    fontSize: 12.5,
+    fontFamily: fonts.sans,
+    lineHeight: 20,
+  },
+  sortRadioDot: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
   },
 });

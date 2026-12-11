@@ -32,9 +32,13 @@ export default function Login() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  async function enterApp(accountName: string) {
+  async function enterApp(accountName: string, skipOnboardingCheck = false) {
     setAccount(accountName);
-    await refreshAll();
+    const prof = await refreshAll();
+    if (!skipOnboardingCheck && prof && prof.onboarding_completed === false) {
+      router.replace('/onboarding');
+      return;
+    }
     router.replace('/(tabs)');
   }
 
@@ -63,7 +67,7 @@ export default function Login() {
     setBusy(true);
     try {
       const res = await quickGuestLogin();
-      await enterApp(res.user.username);
+      await enterApp(res.user.username, true);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Chưa kết nối được máy chủ.');
     } finally {

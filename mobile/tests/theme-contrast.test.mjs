@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  BLUE_PALETTE,
   darkPalette,
+  displayFonts,
   fonts,
   getCategoryMeta,
   getDifficultyMeta,
@@ -128,7 +130,24 @@ test('buildLeafletHtml includes ONLY OSM & Esri Satellite (no CartoDB), touch-sa
   }
 
   assert.match(darkHtml, /#0B1220/);
-  assert.match(lightHtml, /#EEF2F7/);
+  assert.match(lightHtml, /#EFF3FF/);
+});
+
+test('lightPalette exposes the exact 6-shade monochromatic blue palette', () => {
+  assert.deepEqual(BLUE_PALETTE, {
+    ice: '#EFF3FF',
+    mist: '#C6DBEF',
+    sky: '#9ECAE1',
+    azure: '#6BAED6',
+    steel: '#3182BD',
+    navy: '#08519C',
+  });
+  assert.equal(lightPalette.bg, '#EFF3FF');
+  assert.equal(lightPalette.border, '#C6DBEF');
+  assert.equal(lightPalette.borderStrong, '#9ECAE1');
+  assert.equal(lightPalette.paletteAzure, '#6BAED6');
+  assert.equal(lightPalette.paletteSteel, '#3182BD');
+  assert.equal(lightPalette.primary, '#08519C');
 });
 
 test('global font tokens exclusively use clean BeVietnamPro sans-serif weights', () => {
@@ -140,4 +159,9 @@ test('global font tokens exclusively use clean BeVietnamPro sans-serif weights',
     );
     assert.doesNotMatch(family, /JetBrains|Playfair|Mono|Serif/i);
   }
+});
+
+test('editorial displayFonts expose Vietnamese-supported Dancing Script handwritten accents', () => {
+  assert.equal(displayFonts.handwritten, 'DancingScript_700Bold');
+  assert.equal(displayFonts.handwrittenSemiBold, 'DancingScript_600SemiBold');
 });

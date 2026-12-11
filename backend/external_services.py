@@ -172,7 +172,12 @@ def _fallback_destination_weather(lat: float, lng: float, city_name: str, days: 
             "date": (today + timedelta(days=i)).isoformat(),
             "temp_min_c": tmin,
             "temp_max_c": tmax,
+            "midday_temp_c": tmax,
             "rain_prob_pct": rain,
+            "morning_rain_prob_pct": max(10, int(round(rain * 0.45))),
+            "midday_rain_prob_pct": max(10, int(round(rain * 0.65))),
+            "afternoon_rain_prob_pct": rain,
+            "evening_rain_prob_pct": max(10, int(round(rain * 0.60))),
             "condition": cond,
             "icon_code": "PARTLY_CLOUDY",
         }
@@ -228,6 +233,7 @@ def fetch_destination_weather(
                     "longitude": round(lng, 4),
                     "current": "temperature_2m,weather_code",
                     "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max",
+                    "hourly": "temperature_2m,precipitation_probability",
                     "timezone": "auto",
                     "forecast_days": 7,
                 },
@@ -235,21 +241,62 @@ def fetch_destination_weather(
             resp.raise_for_status()
             payload = resp.json()
             daily_raw = payload.get("daily") or {}
+            hourly_raw = payload.get("hourly") or {}
             dates = daily_raw.get("time") or []
             codes = daily_raw.get("weather_code") or []
             tmins = daily_raw.get("temperature_2m_min") or []
             tmaxs = daily_raw.get("temperature_2m_max") or []
             rains = daily_raw.get("precipitation_probability_max") or []
 
+            # Aggregate hourly forecast into diurnal bands per date for weather-aware sequencing
+            h_times = hourly_raw.get("time") or []
+            h_rains = hourly_raw.get("precipitation_probability") or []
+            h_temps = hourly_raw.get("temperature_2m") or []
+            period_rains: dict[str, dict[str, list[int]]] = {}
+            midday_temps_by_date: dict[str, list[float]] = {}
+            for hi, ts in enumerate(h_times):
+                if not isinstance(ts, str) or "T" not in ts:
+                    continue
+                d_str, hm_str = ts.split("T", 1)
+                try:
+                    hr = int(hm_str[:2])
+                except ValueError:
+                    continue
+                if hi < len(h_rains) and h_rains[hi] is not None:
+                    r_val = int(h_rains[hi])
+                    bucket = period_rains.setdefault(
+                        d_str, {"morning": [], "midday": [], "afternoon": [], "evening": []}
+                    )
+                    if 6 <= hr <= 11:
+                        bucket["morning"].append(r_val)
+                    elif 12 <= hr <= 14:
+                        bucket["midday"].append(r_val)
+                    elif 15 <= hr <= 18:
+                        bucket["afternoon"].append(r_val)
+                    elif 19 <= hr <= 22:
+                        bucket["evening"].append(r_val)
+                if 11 <= hr <= 14 and hi < len(h_temps) and h_temps[hi] is not None:
+                    midday_temps_by_date.setdefault(d_str, []).append(float(h_temps[hi]))
+
             daily_list: list[dict[str, Any]] = []
             for i in range(min(len(dates), 7)):
                 c_val = int(codes[i] if i < len(codes) and codes[i] is not None else 2)
                 cond, icon_code = _wmo_to_vietnamese(c_val)
+                d_iso = dates[i]
+                day_max_rain = int(rains[i] if i < len(rains) and rains[i] is not None else 20)
+                day_tmax = round(float(tmaxs[i] if i < len(tmaxs) and tmaxs[i] is not None else 28))
+                pb = period_rains.get(d_iso) or {}
+                m_temps = midday_temps_by_date.get(d_iso) or []
                 daily_list.append({
-                    "date": dates[i],
+                    "date": d_iso,
                     "temp_min_c": round(float(tmins[i] if i < len(tmins) and tmins[i] is not None else 20)),
-                    "temp_max_c": round(float(tmaxs[i] if i < len(tmaxs) and tmaxs[i] is not None else 28)),
-                    "rain_prob_pct": int(rains[i] if i < len(rains) and rains[i] is not None else 20),
+                    "temp_max_c": day_tmax,
+                    "midday_temp_c": round(max(m_temps)) if m_temps else day_tmax,
+                    "rain_prob_pct": day_max_rain,
+                    "morning_rain_prob_pct": max(pb["morning"]) if pb.get("morning") else max(10, int(round(day_max_rain * 0.5))),
+                    "midday_rain_prob_pct": max(pb["midday"]) if pb.get("midday") else max(10, int(round(day_max_rain * 0.7))),
+                    "afternoon_rain_prob_pct": max(pb["afternoon"]) if pb.get("afternoon") else day_max_rain,
+                    "evening_rain_prob_pct": max(pb["evening"]) if pb.get("evening") else max(10, int(round(day_max_rain * 0.65))),
                     "condition": cond,
                     "icon_code": icon_code,
                 })
