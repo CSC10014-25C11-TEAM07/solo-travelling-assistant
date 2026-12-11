@@ -72,8 +72,42 @@ def _offline_mode_enabled() -> bool:
     return os.environ.get("STA_OFFLINE_EXTERNAL", "").strip().lower() in ("1", "true", "yes")
 
 
+_PLACEHOLDER_KEY_EXACT = {
+    "none",
+    "null",
+    "undefined",
+    "todo",
+    "changeme",
+    "replace_me",
+    "placeholder",
+    "your_api_key",
+    "your_key_here",
+    "your_openai_api_key_here",
+    "your_gemini_api_key_here",
+    "sk-...",
+    "aiza...",
+}
+
+
+def sanitize_api_key(raw: str | None) -> str:
+    """Return a clean API key string, or '' when empty or still set to a template placeholder."""
+    val = (raw or "").strip().strip('"').strip("'").strip()
+    if not val:
+        return ""
+    low = val.lower()
+    if low in _PLACEHOLDER_KEY_EXACT:
+        return ""
+    if (val.startswith("<") and val.endswith(">")) or val.endswith("..."):
+        return ""
+    if low.startswith(("your_", "paste_your_", "replace_with_")) or low.endswith(("_api_key_here", "_key_here")):
+        return ""
+    if re.fullmatch(r"(?:sk-|aiza)?x{3,}", low):
+        return ""
+    return val
+
+
 def _openai_api_key() -> str:
-    return os.environ.get("OPENAI_API_KEY", "").strip()
+    return sanitize_api_key(os.environ.get("OPENAI_API_KEY"))
 
 
 def _openai_model() -> str:
@@ -100,8 +134,8 @@ def normalize_reasoning_effort(effort: str | None) -> str:
 
 def _gemini_api_key() -> str:
     return (
-        os.environ.get("GEMINI_API_KEY", "").strip()
-        or os.environ.get("GOOGLE_API_KEY", "").strip()
+        sanitize_api_key(os.environ.get("GEMINI_API_KEY"))
+        or sanitize_api_key(os.environ.get("GOOGLE_API_KEY"))
     )
 
 

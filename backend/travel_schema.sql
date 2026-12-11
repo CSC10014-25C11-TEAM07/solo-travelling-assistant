@@ -201,15 +201,14 @@ CREATE TABLE IF NOT EXISTS assistant_messages_v3 (
 CREATE INDEX IF NOT EXISTS idx_assistant_messages_v3_user
     ON assistant_messages_v3 (user_id, session_id, created_at);
 
--- Strongly-typed AI scheduling metadata store for every curated / synced location.
--- Combines geospatial routing, temporal/operational constants, weather tolerance weights, and solo safety flags.
+-- Strongly-typed AI scheduling metadata store (5-group Master Schema) for every curated / synced location.
 CREATE TABLE IF NOT EXISTS location_metadata (
     place_id TEXT PRIMARY KEY NOT NULL,
     destination_id TEXT NOT NULL DEFAULT 'dalat',
     name TEXT NOT NULL,
     category TEXT NOT NULL DEFAULT 'SIGHTSEEING',
 
-    -- 1. Geospatial & Routing Flags
+    -- 1.1 Geospatial & Routing Group
     zone_id TEXT NOT NULL DEFAULT 'city_center',
     route_tag TEXT NOT NULL DEFAULT 'central_loop',
     lat REAL NOT NULL CHECK (lat BETWEEN -90.0 AND 90.0),
@@ -217,29 +216,49 @@ CREATE TABLE IF NOT EXISTS location_metadata (
     elevation_level INTEGER NOT NULL DEFAULT 2 CHECK (elevation_level BETWEEN 1 AND 5),
     elevation_tier TEXT NOT NULL DEFAULT 'gentle'
         CHECK (elevation_tier IN ('flat', 'gentle', 'moderate_hill', 'steep_hill', 'mountain_pass')),
+    elevation_warning INTEGER NOT NULL DEFAULT 0 CHECK (elevation_warning IN (0, 1)),
 
-    -- 2. Temporal, Operational & Activity Flags
+    -- 1.2 Temporal Constraints Group
+    open_time TEXT NOT NULL DEFAULT '07:00',
+    close_time TEXT NOT NULL DEFAULT '21:30',
+    min_duration_mins INTEGER NOT NULL DEFAULT 45 CHECK (min_duration_mins >= 10),
+    max_duration_mins INTEGER NOT NULL DEFAULT 90 CHECK (max_duration_mins >= min_duration_mins),
+    best_time_tags_json TEXT NOT NULL DEFAULT '["morning","afternoon"]',
     time_of_day_tags_json TEXT NOT NULL DEFAULT '["morning","afternoon"]',
     sunset_sunrise_dependent INTEGER NOT NULL DEFAULT 0 CHECK (sunset_sunrise_dependent IN (0, 1)),
     celestial_window TEXT CHECK (celestial_window IS NULL OR celestial_window IN ('sunrise', 'sunset', 'both')),
-    energy_level TEXT NOT NULL DEFAULT 'low'
-        CHECK (energy_level IN ('low', 'medium', 'high')),
     typical_duration_min INTEGER NOT NULL DEFAULT 45 CHECK (typical_duration_min >= 10),
     typical_duration_max INTEGER NOT NULL DEFAULT 90 CHECK (typical_duration_max >= typical_duration_min),
     operating_hours_json TEXT NOT NULL DEFAULT '{"open":"07:00","close":"21:30"}',
 
-    -- 3. Weather & Context Flags (Boolean + Continuous 0.0..1.0 Tolerance Score)
+    -- 1.3 Biological & Vibe Group
+    venue_purpose TEXT NOT NULL DEFAULT 'attraction'
+        CHECK (venue_purpose IN ('attraction', 'food', 'cafe', 'rest', 'nightlife', 'night_market')),
+    energy_level TEXT NOT NULL DEFAULT 'low'
+        CHECK (energy_level IN ('low', 'medium', 'high')),
+    energy_cost INTEGER NOT NULL DEFAULT -10 CHECK (energy_cost BETWEEN -60 AND 40),
+    vibe_tag TEXT NOT NULL DEFAULT 'peaceful'
+        CHECK (vibe_tag IN ('acoustic_chill', 'loud_club', 'crowded', 'peaceful', 'nature')),
+    is_post_lunch_friendly INTEGER NOT NULL DEFAULT 0 CHECK (is_post_lunch_friendly IN (0, 1)),
+    alcohol_served INTEGER NOT NULL DEFAULT 0 CHECK (alcohol_served IN (0, 1)),
+
+    -- 1.4 Weather Context Group
+    indoor_outdoor TEXT NOT NULL DEFAULT 'mixed'
+        CHECK (indoor_outdoor IN ('indoor', 'outdoor', 'mixed')),
     venue_type TEXT NOT NULL DEFAULT 'mixed'
         CHECK (venue_type IN ('indoor', 'outdoor', 'mixed')),
     rain_friendly INTEGER NOT NULL DEFAULT 0 CHECK (rain_friendly IN (0, 1)),
     rain_tolerance_score REAL NOT NULL DEFAULT 0.50 CHECK (rain_tolerance_score BETWEEN 0.0 AND 1.0),
 
-    -- 4. Solo Traveler Specific Flags (Enum/Scale + Continuous 0.0..1.0 Scores)
+    -- 1.5 Persona & Budget Group (Solo Traveler)
+    solo_rating INTEGER NOT NULL DEFAULT 4 CHECK (solo_rating BETWEEN 1 AND 5),
     solo_vibe TEXT NOT NULL DEFAULT 'neutral'
         CHECK (solo_vibe IN ('introvert_friendly', 'social', 'neutral', 'romantic', 'group_oriented')),
     solo_suitability_score REAL NOT NULL DEFAULT 0.75 CHECK (solo_suitability_score BETWEEN 0.0 AND 1.0),
+    is_night_safe INTEGER NOT NULL DEFAULT 1 CHECK (is_night_safe IN (0, 1)),
     safety_level_night INTEGER NOT NULL DEFAULT 4 CHECK (safety_level_night BETWEEN 1 AND 5),
     safety_score_night REAL NOT NULL DEFAULT 0.80 CHECK (safety_score_night BETWEEN 0.0 AND 1.0),
+    estimated_cost_vnd INTEGER NOT NULL DEFAULT 0 CHECK (estimated_cost_vnd >= 0),
 
     updated_at TEXT NOT NULL
 );

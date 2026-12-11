@@ -604,9 +604,10 @@ def group_affinity_score(place: dict[str, Any], travel_group: str) -> float:
         if toks & {"coffee", "chill", "culture", "nature"}:
             score += 0.25
 
-    # Database solo_vibe & continuous solo_suitability_score weighting
+    # Database solo_vibe, solo_rating (1..5) & continuous solo_suitability_score weighting
     solo_vibe = str(place.get("solo_vibe") or "").strip().lower()
     raw_solo_score = place.get("solo_suitability_score")
+    raw_solo_rating = place.get("solo_rating")
     if grp == "SOLO":
         if solo_vibe == "romantic":
             score -= 1.45
@@ -619,6 +620,13 @@ def group_affinity_score(place: dict[str, Any], travel_group: str) -> float:
                 score += (float(raw_solo_score) - 0.65) * 1.4
             except Exception:
                 pass
+        elif raw_solo_rating is not None:
+            try:
+                score += (int(raw_solo_rating) - 3) * 0.45
+            except Exception:
+                pass
+        if raw_solo_rating is not None and int(raw_solo_rating) <= 2:
+            score -= 0.45
     elif grp == "COUPLE" and solo_vibe == "romantic":
         score += 0.70
     elif grp in ("FRIENDS", "FAMILY") and solo_vibe == "group_oriented":
@@ -1282,7 +1290,13 @@ NGUYÊN TẮC BẮT BUỘC (TUYỆT ĐỐI TUÂN THỦ):
      • **GOM CỤM ĐỊA LÝ (`zone_id` / `route_tag`) & ĐỘ DỐC (`elevation_level` 1–5):** Ưu tiên xếp các điểm cùng `zone_id` vào chung 1 buổi/ngày; nếu người dùng đi bộ/xe đạp hoặc `fitness_level == "LIGHT"`, tránh các điểm `elevation_level >= 4` (đèo/dốc cao).
      • **GHIM CHẶT BÌNH MINH / HOÀNG HÔN (`sunset_sunrise_dependent: true`):** Nếu điểm có `celestial: "sunrise"` (săn mây), BẮT BUỘC xếp khung `SUNRISE` (`05:00–06:00`); nếu `celestial: "sunset"`, BẮT BUỘC xếp khung `SUNSET` (`17:00–18:00`).
      • **CHUYỂN ĐỔI THỜI TIẾT (`rain_friendly` / `rain_score` 0.0–1.0):** Khi dự báo mưa buổi chiều (`afternoon_rain_prob_pct >= 55`), tự động thay các điểm `outdoor` (`rain_friendly: false`) bằng điểm `rain_friendly: true` (`rain_score >= 0.70` như bảo tàng nghệ thuật, workshop gốm/vẽ, cà phê trong nhà).
-     • **PHÙ HỢP SOLO & AN TOÀN BAN ĐÊM (`solo_vibe`, `solo_score`, `night_safe` 1–5):** Với du khách đi 1 mình (`SOLO`), hạn chế/phạt trọng số các điểm `solo_vibe: "romantic"` (ăn tối cặp đôi lãng mạn) và TUYỆT ĐỐI KHÔNG xếp điểm có `night_safe <= 2` (đèo tối, đường rừng vắng như Tà Nung, Cầu Đất, Đồi Đa Phú) sau hoàng hôn (`>= 18:00`).
+     • **PHÙ HỢP SOLO & AN TOÀN BAN ĐÊM (`solo_vibe`, `solo_rating` 1–5, `is_night_safe`, `night_safe` 1–5):** Với du khách đi 1 mình (`SOLO`), hạn chế/phạt trọng số các điểm `solo_vibe: "romantic"` hoặc `solo_rating <= 2` và TUYỆT ĐỐI KHÔNG xếp điểm có `is_night_safe: false` / `night_safe <= 2` (đèo tối, đường rừng vắng như Tà Nung, Cầu Đất, Suối Vàng, Đồi Đa Phú) sau hoàng hôn (`>= 18:00`).
+     • **5 QUY TẮC MÁY TRẠNG THÁI SINH HỌC (STATE MACHINE RULES):**
+       1. *Thanh thể lực (Stamina Bar):* Khởi đầu `100` mỗi ngày, cộng/trừ theo `energy_cost` (`-50` leo núi, `-30` đi bộ chợ đêm, `+15` cà phê, `+30` ăn uống). CẤM xếp 2 điểm tiêu hao nặng (`energy_cost <= -30`) liền kề; khi thể lực `< 30`, BẮT BUỘC nối bằng điểm phục hồi (`energy_cost > 0`).
+       2. *Chống đói (Hunger Guard):* Không để khoảng cách giữa hai bữa ăn (`venue_purpose: "food"`) hoặc từ đầu ngày đến bữa ăn vượt quá **4.5 tiếng** — tự động chèn quán ăn cùng `zone_id`.
+       3. *Chùng năng lượng sau bữa trưa (Post-Lunch Dip 13:00–15:00):* Ưu tiên tuyệt đối điểm có `is_post_lunch_friendly: true` (mát mẻ, trong nhà, ít vận động).
+       4. *Chống thiếu ngủ (Sleep Debt Guard):* Nếu ngày N kết thúc bằng điểm `venue_purpose: "nightlife"` / `alcohol_served: true` hoặc sau **22:30**, Ngày N+1 BẮT BUỘC chặn toàn bộ điểm `early_morning` (săn mây) và khởi hành muộn sau **09:30**.
+       5. *Cân bằng pin xã hội (Social Battery Balance):* Nếu tối ngày N đi điểm `vibe_tag: "crowded"` (chợ đêm đông đúc), sáng ngày N+1 ưu tiên điểm `vibe_tag: "peaceful"` hoặc `"nature"` để hồi phục tâm lý cho khách đi 1 mình.
      • **CHỐNG NHÀM CHÁN (ACTIVITY VARIATION):** Tuyệt đối KHÔNG xếp 2 quán cà phê (`CAFE_RELAX`) liền kề nhau hoặc nhồi 3 quán cà phê trong cùng 1 ngày; không xếp liên tiếp 2–3 điểm cùng bản chất `archetype` (ví dụ 2 bảo tàng/chùa sát nhau, hay 2–3 điểm vận động mạnh liên tiếp). Mỗi ngày phải có sự pha trộn đa dạng giữa tham quan/thiên nhiên, văn hóa, ăn uống và nghỉ ngơi thư giãn.
      • **QUẢN LÝ NĂNG LƯỢNG & NHỊP SINH HỌC (HUMAN BIOLOGICAL RHYTHMS):**
        - Luân phiên giữa hoạt động tiêu hao năng lượng (`exertion: "HIGH"` / leo núi, thác, đi bộ nhiều) và điểm thư giãn phục hồi (`is_relaxing: true` / `exertion: "LOW"` như cà phê, spa, ngắm cảnh nhẹ, ăn uống). TUYỆT ĐỐI không xếp 2 điểm `exertion: "HIGH"` liền kề nhau.
@@ -1414,29 +1428,39 @@ def curate_itinerary_with_ai(
             "zone_id": p.get("zone_id") or zone_fn(p).lower(),
             "route_tag": p.get("route_tag") or "",
             "elevation_level": elevation_level(p),
+            "elevation_warning": bool(p.get("elevation_warning", elevation_level(p) >= 4)),
             "km": dist_km,
             "open": str(oh.get("open") or "07:00"),
             "close": str(oh.get("close") or "21:30"),
             "vnd": avg_vnd,
+            "estimated_cost_vnd": int(p.get("estimated_cost_vnd") if p.get("estimated_cost_vnd") is not None else avg_vnd),
             "dur": est_dur,
             "dur_min": int(dur_prof["min_min"]),
             "dur_max": int(dur_prof["max_min"]),
             "dur_kind": str(dur_prof["kind"]),
             "env": p.get("environment") or "MIXED",
             "venue_type": p.get("venue_type") or str(p.get("environment") or "MIXED").lower(),
+            "venue_purpose": p.get("venue_purpose") or "attraction",
+            "energy_cost": int(p.get("energy_cost") if p.get("energy_cost") is not None else -10),
+            "vibe_tag": p.get("vibe_tag") or "peaceful",
+            "is_post_lunch_friendly": bool(p.get("is_post_lunch_friendly", False)),
+            "alcohol_served": bool(p.get("alcohol_served", is_nightlife_bar(p))),
             "rain_friendly": is_rain_friendly(p),
             "rain_score": round(rain_tolerance(p), 2),
             "heat_sensitive": is_heat_sensitive_outdoor(p),
             "is_nightlife_bar": is_nightlife_bar(p),
             "sunset_sunrise_dependent": bool(p.get("sunset_sunrise_dependent", False)),
             "celestial": celestial_pin_window(p),
+            "best_time_tags": list(p.get("best_time_tags") or []),
             "tod": list(p.get("time_of_day_tags") or []),
             "exertion": classify_exertion_level(p),
             "energy_level": p.get("energy_level") or classify_exertion_level(p).lower(),
             "archetype": classify_activity_archetype(p),
             "is_relaxing": is_relaxing_recovery_stop(p),
+            "solo_rating": int(p.get("solo_rating") or 4),
             "solo_vibe": p.get("solo_vibe") or "neutral",
             "solo_score": round(float(p.get("solo_suitability_score") if p.get("solo_suitability_score") is not None else 0.75), 2),
+            "is_night_safe": bool(p.get("is_night_safe", night_safety_level(p) >= 3)),
             "night_safe": night_safety_level(p),
             "road": p.get("road_difficulty") or "EASY",
             "rating": float(p.get("rating") or 4.5),

@@ -42,6 +42,9 @@ VALID_SOLO_VIBES: tuple[str, ...] = (
     "group_oriented",
 )
 VALID_CELESTIAL_WINDOWS: tuple[str, ...] = ("sunrise", "sunset", "both")
+VALID_BEST_TIME_TAGS: tuple[str, ...] = ("early_morning", "morning", "afternoon", "sunset", "night")
+VALID_VENUE_PURPOSES: tuple[str, ...] = ("attraction", "food", "cafe", "rest", "nightlife", "night_market")
+VALID_VIBE_TAGS: tuple[str, ...] = ("acoustic_chill", "loud_club", "crowded", "peaceful", "nature")
 
 LEGACY_AREA_TO_ZONE_ID: dict[str, str] = {
     "DALAT_CENTER": "city_center",
@@ -49,6 +52,7 @@ LEGACY_AREA_TO_ZONE_ID: dict[str, str] = {
     "DALAT_CAUDAT": "cau_dat",
     "DALAT_TANUNG": "ta_nung",
     "DALAT_NORTH": "langbiang_north",
+    "DALAT_SUOIVANG": "suoi_vang",
     "DALAT_SOUTH": "prenn_south",
     "DALAT_SUBURB": "suburb_hills",
     "EN_ROUTE": "en_route_ql20",
@@ -62,6 +66,7 @@ ZONE_ID_TO_LEGACY_AREA: dict[str, str] = {
     "cau_dat": "DALAT_CAUDAT",
     "ta_nung": "DALAT_TANUNG",
     "langbiang_north": "DALAT_NORTH",
+    "suoi_vang": "DALAT_NORTH",
     "prenn_south": "DALAT_SOUTH",
     "suburb_hills": "DALAT_SUBURB",
     "en_route_ql20": "EN_ROUTE",
@@ -78,6 +83,7 @@ ZONE_ID_TO_ROUTE_TAG: dict[str, str] = {
     "cau_dat": "cau_dat_trai_mat_corridor",
     "ta_nung": "ta_nung_pass_route",
     "langbiang_north": "langbiang_north_route",
+    "suoi_vang": "suoi_vang_pine_route",
     "prenn_south": "prenn_waterfall_corridor",
     "suburb_hills": "suburb_hill_belt",
     "en_route_ql20": "ql20_intercity",
@@ -88,7 +94,7 @@ ZONE_ID_TO_ROUTE_TAG: dict[str, str] = {
     "sector_nw": "nw_route",
 }
 
-# Concrete schema reference (used for documentation, validation, and API inspection)
+# Concrete schema reference covering all 5 Master Schema groups + continuous weight scores
 LOCATION_METADATA_SCHEMA_SPEC: dict[str, dict[str, Any]] = {
     "zone_id": {"type": "enum_string", "example": "tuyen_lam_lake"},
     "route_tag": {"type": "string", "example": "tuyen_lam_loop"},
@@ -96,20 +102,35 @@ LOCATION_METADATA_SCHEMA_SPEC: dict[str, dict[str, Any]] = {
     "lng": {"type": "float", "range": [-180.0, 180.0]},
     "elevation_level": {"type": "integer", "range": [1, 5]},
     "elevation_tier": {"type": "enum_string", "values": list(ELEVATION_TIERS.values())},
+    "elevation_warning": {"type": "boolean"},
+    "open_time": {"type": "string_hhmm", "example": "07:00"},
+    "close_time": {"type": "string_hhmm", "example": "21:30"},
+    "min_duration_mins": {"type": "integer", "min": 10},
+    "max_duration_mins": {"type": "integer", "min": 15},
+    "best_time_tags": {"type": "array<enum_string>", "values": list(VALID_BEST_TIME_TAGS)},
     "time_of_day_tags": {"type": "array<enum_string>", "values": list(VALID_TIME_OF_DAY_TAGS)},
     "sunset_sunrise_dependent": {"type": "boolean"},
     "celestial_window": {"type": "enum_string|null", "values": list(VALID_CELESTIAL_WINDOWS)},
+    "venue_purpose": {"type": "enum_string", "values": list(VALID_VENUE_PURPOSES)},
     "energy_level": {"type": "enum_string", "values": list(VALID_ENERGY_LEVELS)},
+    "energy_cost": {"type": "integer", "range": [-60, 40]},
+    "vibe_tag": {"type": "enum_string", "values": list(VALID_VIBE_TAGS)},
+    "is_post_lunch_friendly": {"type": "boolean"},
+    "alcohol_served": {"type": "boolean"},
     "typical_duration_min": {"type": "integer", "min": 10},
     "typical_duration_max": {"type": "integer", "min": 15},
     "operating_hours": {"type": "object", "shape": {"open": "HH:MM", "close": "HH:MM"}},
+    "indoor_outdoor": {"type": "enum_string", "values": list(VALID_VENUE_TYPES)},
     "venue_type": {"type": "enum_string", "values": list(VALID_VENUE_TYPES)},
     "rain_friendly": {"type": "boolean"},
     "rain_tolerance_score": {"type": "float", "range": [0.0, 1.0]},
+    "solo_rating": {"type": "integer", "range": [1, 5]},
     "solo_vibe": {"type": "enum_string", "values": list(VALID_SOLO_VIBES)},
     "solo_suitability_score": {"type": "float", "range": [0.0, 1.0]},
+    "is_night_safe": {"type": "boolean"},
     "safety_level_night": {"type": "integer", "range": [1, 5]},
     "safety_score_night": {"type": "float", "range": [0.0, 1.0]},
+    "estimated_cost_vnd": {"type": "integer", "min": 0},
 }
 
 DALAT_CENTER_LAT = 11.9422
@@ -188,9 +209,10 @@ def _infer_dalat_zone_id(raw: dict[str, Any], dest_id: str) -> str:
     if any(k in name_addr for k in ("datanla", "deo prenn", "prenn", "cap treo", "robin", "phuong 3, da lat")):
         if any(k in name_addr for k in ("datanla", "deo prenn", "prenn")):
             return "prenn_south"
-    if any(k in name_addr for k in ("langbiang", "lac duong", "da phu", "thien phuc duc", "cu lan", "suoi vang", "ankroet", "ankoret", "dan kia", "thung lung tinh yeu", "doi mong mo", "puppy farm", "cam tu cau")):
-        if any(k in name_addr for k in ("langbiang", "lac duong", "da phu", "thien phuc duc", "cu lan", "suoi vang", "ankroet", "ankoret", "dan kia", "thung lung tinh yeu", "doi mong mo")):
-            return "langbiang_north"
+    if any(k in name_addr for k in ("suoi vang", "dan kia", "cu lan", "ankroet", "ankoret")):
+        return "suoi_vang"
+    if any(k in name_addr for k in ("langbiang", "lac duong", "da phu", "thien phuc duc", "thung lung tinh yeu", "doi mong mo")):
+        return "langbiang_north"
 
     # Respect curated explicit non-suburb Da Lat zones
     if area in ("DALAT_TUYENLAM", "DALAT_CAUDAT", "DALAT_TANUNG", "DALAT_NORTH", "DALAT_SOUTH"):
@@ -553,7 +575,7 @@ def _infer_night_safety(raw: dict[str, Any], zone_id: str, elevation_level: int)
 
     if elevation_level >= 5 or any(k in name_n for k in ("deo ta nung", "deo bao loc", "deo prenn", "langbiang", "doi thien phuc duc", "doi da phu", "cu lan", "suoi vang", "doi ankoret", "thac voi", "thac pongour", "thac datanla")):
         return 1, 0.18
-    if zone_id in ("ta_nung", "cau_dat", "langbiang_north", "prenn_south"):
+    if zone_id in ("ta_nung", "cau_dat", "langbiang_north", "suoi_vang", "prenn_south"):
         return 2, 0.35
     if zone_id == "en_route_ql20":
         return 2 if cat not in ("UTILITY", "EN_ROUTE_REST") else 3, 0.40 if cat not in ("UTILITY", "EN_ROUTE_REST") else 0.60
@@ -568,6 +590,194 @@ def _infer_night_safety(raw: dict[str, Any], zone_id: str, elevation_level: int)
     return 4, 0.80
 
 
+def _infer_best_time_tags(
+    time_of_day_tags: list[str],
+    celestial_window: str | None,
+    is_bar: bool,
+) -> list[str]:
+    """Map detailed `time_of_day_tags` onto the Master Schema `best_time_tags` enum:
+    `early_morning`, `morning`, `afternoon`, `sunset`, `night`.
+    """
+    out: list[str] = []
+    tset = set(time_of_day_tags)
+    if is_bar:
+        return ["night"]
+    if "early_morning" in tset or celestial_window in ("sunrise", "both"):
+        out.append("early_morning")
+    if "morning" in tset or "midday" in tset:
+        out.append("morning")
+    if "afternoon" in tset or "midday" in tset:
+        out.append("afternoon")
+    if "late_afternoon" in tset or celestial_window in ("sunset", "both"):
+        out.append("sunset")
+    if "evening" in tset or "late_night" in tset:
+        out.append("night")
+    ordered = [t for t in VALID_BEST_TIME_TAGS if t in set(out)]
+    return ordered or ["morning", "afternoon"]
+
+
+def _infer_venue_purpose(raw: dict[str, Any], is_bar: bool) -> str:
+    """Classify `venue_purpose` ∈ (`attraction`, `food`, `cafe`, `rest`, `nightlife`, `night_market`)."""
+    cat = str(raw.get("category") or "SIGHTSEEING").upper()
+    name_n = _norm(str(raw.get("name") or ""))
+    tips_n = _norm(str(raw.get("solo_tips") or raw.get("tips") or ""))
+    hay = f"{name_n} {tips_n}"
+    if is_bar:
+        return "nightlife"
+    if any(k in name_n for k in ("cho dem", "night market", "pho di bo")):
+        return "night_market"
+    if cat in ("STAY", "EN_ROUTE_REST", "UTILITY") or any(
+        k in hay for k in ("spa", "massage", "onsen", "tam khoang", "suoi khoang", "xong hoi", "tram dung chan")
+    ):
+        return "rest"
+    if cat == "FOOD":
+        return "food"
+    if cat in ("CAFE", "COFFEE"):
+        return "cafe"
+    return "attraction"
+
+
+def _infer_alcohol_served(raw: dict[str, Any], is_bar: bool, venue_purpose: str) -> bool:
+    if is_bar or venue_purpose == "nightlife":
+        return True
+    name_n = f" {_norm(str(raw.get('name') or ''))} "
+    tags = {_norm(str(x)) for x in (raw.get("vibe_tags") or [])} | {_norm(str(x)) for x in (raw.get("interests") or [])}
+    if tags & {"alcohol", "beer", "wine", "cocktails", "cocktail", "pub", "bar", "speakeasy", "lounge"}:
+        return True
+    return bool(
+        re.search(r"\b(pub|lounge|wine|cocktail|beer|bia|nhau|ruou|taproom|speakeasy|nightclub)\b", name_n)
+    )
+
+
+def _infer_energy_cost(
+    raw: dict[str, Any],
+    venue_purpose: str,
+    energy_level: str,
+    elevation_level: int,
+) -> int:
+    """Signed Stamina Bar delta (e.g. `-50` mountain trekking, `-30` night market/waterfall, `+15` cafe, `+30` dining)."""
+    name_n = _norm(str(raw.get("name") or ""))
+    if venue_purpose == "food":
+        if any(k in name_n for k in ("kem bo", "banh trang nuong", "che ", "tra sua", "yaourt", "sua chua")):
+            return 15
+        return 30
+    if venue_purpose == "rest":
+        return 25
+    if venue_purpose == "cafe":
+        return 15
+    if venue_purpose == "night_market":
+        return -30
+    if venue_purpose == "nightlife":
+        return -15
+    # attraction
+    if energy_level == "high":
+        if elevation_level >= 5 or any(k in name_n for k in ("leo nui", "trek", "langbiang", "pinhatt", "canyoning", "fansipan")):
+            return -50
+        return -35
+    if energy_level == "medium":
+        if elevation_level >= 4 or any(k in name_n for k in ("thac ", "vuon", "thung lung", "farm", "cu lan", "mongo land")):
+            return -25
+        return -20
+    return -10
+
+
+def _infer_vibe_tag(
+    raw: dict[str, Any],
+    venue_purpose: str,
+    venue_type: str,
+    zone_id: str,
+) -> str:
+    """Classify atmosphere `vibe_tag` ∈ (`acoustic_chill`, `loud_club`, `crowded`, `peaceful`, `nature`)."""
+    name_n = _norm(str(raw.get("name") or ""))
+    tips_n = _norm(str(raw.get("solo_tips") or raw.get("tips") or ""))
+    tags = {_norm(str(x)) for x in (raw.get("vibe_tags") or [])} | {_norm(str(x)) for x in (raw.get("interests") or [])}
+    hay = f"{name_n} {tips_n}"
+
+    if venue_purpose == "nightlife":
+        if any(k in hay for k in ("acoustic", "speakeasy", "classic", "hidden", "balcony", "memory lane", "chill", "jazz", "wine")):
+            return "acoustic_chill"
+        return "loud_club"
+    if venue_purpose == "night_market" or any(
+        k in hay
+        for k in (
+            "cho dem", "cho da lat", "quang truong", "thung lung tinh yeu", "mongo land",
+            "puppy farm", "vuon hoa thanh pho", "gaming", "buffet", "tiec cuoi", "night market",
+        )
+    ):
+        return "crowded"
+    if any(k in hay for k in ("acoustic", "live music", "nhac song", "bistro", "roastery", "bakery", "workshop", "lop ve", "ceramic", "gom", "candle")):
+        return "acoustic_chill"
+    if any(
+        k in hay
+        for k in (
+            "thien vien", "chua ", "nha tho", "bao tang", "museum", "gallery", "trien lam",
+            "dinh ", "cung ", "spa", "massage", "onsen", "hien tra", "tea shop", "book", "yen tinh", "doc sach", "chay",
+        )
+    ) or "quiet" in tags:
+        return "peaceful"
+    if (
+        zone_id in ("tuyen_lam_lake", "cau_dat", "ta_nung", "langbiang_north", "suoi_vang", "prenn_south")
+        or any(k in hay for k in ("rung thong", "doi thong", "doi che", "thac ", "ho ", "suoi ", "vuon", "thung lung", "san may", "binh minh", "hoang hon", "doi ", "pine", "forest", "nature"))
+        or (venue_type == "outdoor" and venue_purpose == "attraction")
+    ):
+        return "nature"
+    if venue_purpose == "cafe":
+        return "acoustic_chill"
+    if venue_purpose == "rest":
+        return "peaceful"
+    return "peaceful" if venue_type == "indoor" else "nature"
+
+
+def _infer_post_lunch_friendly(
+    venue_purpose: str,
+    venue_type: str,
+    energy_cost: int,
+    rain_tolerance_score: float,
+    operating_hours: dict[str, str],
+) -> bool:
+    """True when suitable for the 13:00–15:00 biological dip (cool, sheltered/indoor, low physical exertion)."""
+    if venue_purpose in ("nightlife", "night_market"):
+        return False
+    om = _parse_hm(operating_hours["open"], 7 * 60)
+    cm = _parse_hm(operating_hours["close"], 21 * 60 + 30)
+    if cm <= om:
+        cm = 23 * 60 + 59
+    if om > 14 * 60 or cm < 14 * 60 + 30:
+        return False
+    if venue_purpose in ("cafe", "rest"):
+        return venue_type != "outdoor" or rain_tolerance_score >= 0.65
+    if venue_purpose == "food":
+        return venue_type != "outdoor"
+    # attraction: cool indoor / sheltered low-exertion spots (museums, galleries, workshops, palaces)
+    return venue_type == "indoor" and energy_cost >= -15
+
+
+def _infer_solo_rating(solo_suitability_score: float, solo_vibe: str) -> int:
+    """Concrete 1..5 solo friendliness rating derived from `solo_suitability_score` & `solo_vibe`."""
+    if solo_vibe == "romantic" and solo_suitability_score <= 0.38:
+        return 1
+    if solo_suitability_score >= 0.88:
+        return 5
+    if solo_suitability_score >= 0.72:
+        return 4
+    if solo_suitability_score >= 0.55:
+        return 3
+    if solo_suitability_score >= 0.38:
+        return 2
+    return 1
+
+
+def _infer_estimated_cost_vnd(raw: dict[str, Any]) -> int:
+    if raw.get("estimated_cost_vnd") is not None:
+        try:
+            return max(0, int(raw["estimated_cost_vnd"]))
+        except Exception:
+            pass
+    pmin = max(0, int(raw.get("price_min_vnd") or 0))
+    pmax = max(pmin, int(raw.get("price_max_vnd") or pmin))
+    return int(round((pmin + pmax) / 2.0))
+
+
 def derive_location_metadata(
     raw: dict[str, Any],
     *,
@@ -576,6 +786,7 @@ def derive_location_metadata(
 ) -> dict[str, Any]:
     """Build or refine the complete strongly-typed scheduling metadata block for any location."""
     dest_id = str(raw.get("destination_id") or destination_id or "dalat").strip().lower()
+    is_bar = _is_nightlife_bar_raw(raw)
 
     # 1. Geospatial & Routing
     raw_zone = str(raw.get("zone_id") or "").strip().lower()
@@ -591,9 +802,18 @@ def derive_location_metadata(
     else:
         elevation_level = _infer_elevation_level(raw, zone_id)
     elevation_tier = ELEVATION_TIERS[elevation_level]
+    if not refine_existing and raw.get("elevation_warning") is not None:
+        elevation_warning = bool(raw["elevation_warning"])
+    else:
+        elevation_warning = elevation_level >= 4
 
     # 2. Weather & Venue Type (needed for energy & duration refinement)
-    venue_type = _refine_venue_type(raw, refine_existing=refine_existing)
+    if not refine_existing and str(raw.get("indoor_outdoor") or "").strip().lower() in VALID_VENUE_TYPES and not raw.get("venue_type"):
+        venue_type = str(raw["indoor_outdoor"]).strip().lower()
+    else:
+        venue_type = _refine_venue_type(raw, refine_existing=refine_existing)
+    indoor_outdoor = venue_type
+
     if not refine_existing and raw.get("rain_tolerance_score") is not None:
         rain_tolerance_score = round(_clamp(float(raw["rain_tolerance_score"]), 0.0, 1.0), 2)
         rain_friendly = (
@@ -609,7 +829,13 @@ def derive_location_metadata(
         rain_friendly, rain_tolerance_score = _infer_rain_metrics(raw, venue_type)
 
     # 3. Temporal, Operational & Activity Flags
-    operating_hours = _refine_operating_hours(raw, refine_existing=refine_existing)
+    raw_with_oh = dict(raw)
+    if raw.get("open_time") and raw.get("close_time") and not raw.get("operating_hours") and not raw.get("opening_hours"):
+        raw_with_oh["operating_hours"] = {"open": str(raw["open_time"]), "close": str(raw["close_time"])}
+    operating_hours = _refine_operating_hours(raw_with_oh, refine_existing=refine_existing)
+    open_time = operating_hours["open"]
+    close_time = operating_hours["close"]
+
     derived_tod, derived_celestial_dep, derived_celestial_win = _infer_celestial_and_time_tags(raw, operating_hours)
     if not refine_existing and isinstance(raw.get("time_of_day_tags"), list) and raw["time_of_day_tags"]:
         cleaned_tod = [str(t).strip().lower() for t in raw["time_of_day_tags"] if str(t).strip().lower() in VALID_TIME_OF_DAY_TAGS]
@@ -637,6 +863,12 @@ def derive_location_metadata(
         sunset_sunrise_dependent = derived_celestial_dep
         celestial_window = derived_celestial_win
 
+    if not refine_existing and isinstance(raw.get("best_time_tags"), list) and raw["best_time_tags"]:
+        cleaned_bt = [str(t).strip().lower() for t in raw["best_time_tags"] if str(t).strip().lower() in VALID_BEST_TIME_TAGS]
+        best_time_tags = list(dict.fromkeys(cleaned_bt)) or _infer_best_time_tags(time_of_day_tags, celestial_window, is_bar)
+    else:
+        best_time_tags = _infer_best_time_tags(time_of_day_tags, celestial_window, is_bar)
+
     raw_energy = str(raw.get("energy_level") or "").strip().lower()
     if not refine_existing and raw_energy in VALID_ENERGY_LEVELS:
         energy_level = raw_energy
@@ -644,13 +876,47 @@ def derive_location_metadata(
         energy_level = _infer_energy_level(raw, venue_type, elevation_level)
 
     d_min, d_max = _infer_duration_bounds(raw)
-    if not refine_existing and raw.get("typical_duration_min") is not None and raw.get("typical_duration_max") is not None:
-        typical_duration_min = max(10, int(raw["typical_duration_min"]))
-        typical_duration_max = max(typical_duration_min, int(raw["typical_duration_max"]))
+    explicit_dmin = raw.get("min_duration_mins") if raw.get("min_duration_mins") is not None else raw.get("typical_duration_min")
+    explicit_dmax = raw.get("max_duration_mins") if raw.get("max_duration_mins") is not None else raw.get("typical_duration_max")
+    if not refine_existing and explicit_dmin is not None and explicit_dmax is not None:
+        typical_duration_min = max(10, int(explicit_dmin))
+        typical_duration_max = max(typical_duration_min, int(explicit_dmax))
     else:
         typical_duration_min, typical_duration_max = d_min, d_max
+    min_duration_mins = typical_duration_min
+    max_duration_mins = typical_duration_max
 
-    # 4. Solo Traveler Specific Flags
+    # 4. Biological & Vibe Group
+    raw_purpose = str(raw.get("venue_purpose") or "").strip().lower()
+    if not refine_existing and raw_purpose in VALID_VENUE_PURPOSES:
+        venue_purpose = raw_purpose
+    else:
+        venue_purpose = _infer_venue_purpose(raw, is_bar)
+
+    if not refine_existing and raw.get("energy_cost") is not None:
+        energy_cost = int(_clamp(int(raw["energy_cost"]), -60, 40))
+    else:
+        energy_cost = _infer_energy_cost(raw, venue_purpose, energy_level, elevation_level)
+
+    raw_vtag = str(raw.get("vibe_tag") or "").strip().lower()
+    if not refine_existing and raw_vtag in VALID_VIBE_TAGS:
+        vibe_tag = raw_vtag
+    else:
+        vibe_tag = _infer_vibe_tag(raw, venue_purpose, venue_type, zone_id)
+
+    if not refine_existing and raw.get("is_post_lunch_friendly") is not None:
+        is_post_lunch_friendly = bool(raw["is_post_lunch_friendly"])
+    else:
+        is_post_lunch_friendly = _infer_post_lunch_friendly(
+            venue_purpose, venue_type, energy_cost, rain_tolerance_score, operating_hours
+        )
+
+    if not refine_existing and raw.get("alcohol_served") is not None:
+        alcohol_served = bool(raw["alcohol_served"])
+    else:
+        alcohol_served = _infer_alcohol_served(raw, is_bar, venue_purpose)
+
+    # 5. Solo Traveler Persona & Budget Group
     derived_vibe, derived_solo_score = _infer_solo_vibe_and_score(raw)
     raw_vibe = str(raw.get("solo_vibe") or "").strip().lower()
     if not refine_existing and raw_vibe in VALID_SOLO_VIBES:
@@ -670,6 +936,11 @@ def derive_location_metadata(
         else:
             solo_suitability_score = round(_clamp(derived_solo_score, 0.0, 1.0), 2)
 
+    if not refine_existing and raw.get("solo_rating") is not None:
+        solo_rating = int(_clamp(int(raw["solo_rating"]), 1, 5))
+    else:
+        solo_rating = _infer_solo_rating(solo_suitability_score, solo_vibe)
+
     derived_night_lvl, derived_night_score = _infer_night_safety(raw, zone_id, elevation_level)
     if not refine_existing and raw.get("safety_level_night") is not None:
         safety_level_night = int(_clamp(int(raw["safety_level_night"]), 1, 5))
@@ -681,30 +952,60 @@ def derive_location_metadata(
         safety_level_night = derived_night_lvl
         safety_score_night = round(_clamp(derived_night_score, 0.0, 1.0), 2)
 
+    if not refine_existing and raw.get("is_night_safe") is not None:
+        is_night_safe = bool(raw["is_night_safe"])
+        if raw.get("safety_level_night") is None:
+            safety_level_night = max(3, safety_level_night) if is_night_safe else min(2, safety_level_night)
+            safety_score_night = round({1: 0.18, 2: 0.38, 3: 0.58, 4: 0.80, 5: 0.95}[safety_level_night], 2)
+    else:
+        is_night_safe = safety_level_night >= 3
+
+    estimated_cost_vnd = _infer_estimated_cost_vnd(raw)
+
     return {
+        # 1.1 Geospatial & Routing
         "zone_id": zone_id,
         "route_tag": route_tag,
         "elevation_level": elevation_level,
         "elevation_tier": elevation_tier,
+        "elevation_warning": elevation_warning,
+        # 1.2 Temporal Constraints
+        "open_time": open_time,
+        "close_time": close_time,
+        "min_duration_mins": min_duration_mins,
+        "max_duration_mins": max_duration_mins,
+        "best_time_tags": best_time_tags,
         "time_of_day_tags": time_of_day_tags,
         "sunset_sunrise_dependent": sunset_sunrise_dependent,
         "celestial_window": celestial_window,
-        "energy_level": energy_level,
         "typical_duration_min": typical_duration_min,
         "typical_duration_max": typical_duration_max,
         "operating_hours": operating_hours,
+        # 1.3 Biological & Vibe
+        "venue_purpose": venue_purpose,
+        "energy_level": energy_level,
+        "energy_cost": energy_cost,
+        "vibe_tag": vibe_tag,
+        "is_post_lunch_friendly": is_post_lunch_friendly,
+        "alcohol_served": alcohol_served,
+        # 1.4 Weather Context
+        "indoor_outdoor": indoor_outdoor,
         "venue_type": venue_type,
         "rain_friendly": rain_friendly,
         "rain_tolerance_score": rain_tolerance_score,
+        # 1.5 Persona & Budget (Solo Traveler)
+        "solo_rating": solo_rating,
         "solo_vibe": solo_vibe,
         "solo_suitability_score": solo_suitability_score,
+        "is_night_safe": is_night_safe,
         "safety_level_night": safety_level_night,
         "safety_score_night": safety_score_night,
+        "estimated_cost_vnd": estimated_cost_vnd,
     }
 
 
 def validate_location_metadata(record: dict[str, Any]) -> list[str]:
-    """Validate that a place record strictly conforms to all typed metadata constraints."""
+    """Validate that a place record strictly conforms to all 5 Master Schema groups & typed constraints."""
     errors: list[str] = []
     pid = str(record.get("place_id") or "<unknown>")
 
@@ -725,6 +1026,20 @@ def validate_location_metadata(record: dict[str, Any]) -> list[str]:
         errors.append(f"{pid}: elevation_level must be int 1..5, got {elev!r}")
     if record.get("elevation_tier") not in ELEVATION_TIERS.values():
         errors.append(f"{pid}: invalid elevation_tier {record.get('elevation_tier')!r}")
+    if not isinstance(record.get("elevation_warning"), bool):
+        errors.append(f"{pid}: elevation_warning must be bool")
+
+    if not isinstance(record.get("open_time"), str) or not record.get("open_time"):
+        errors.append(f"{pid}: missing/invalid open_time")
+    if not isinstance(record.get("close_time"), str) or not record.get("close_time"):
+        errors.append(f"{pid}: missing/invalid close_time")
+    mmin = record.get("min_duration_mins")
+    mmax = record.get("max_duration_mins")
+    if not isinstance(mmin, int) or isinstance(mmin, bool) or not isinstance(mmax, int) or isinstance(mmax, bool) or mmin < 10 or mmax < mmin:
+        errors.append(f"{pid}: invalid min_duration_mins/max_duration_mins ({mmin!r}, {mmax!r})")
+    bt = record.get("best_time_tags")
+    if not isinstance(bt, list) or not bt or any(t not in VALID_BEST_TIME_TAGS for t in bt):
+        errors.append(f"{pid}: invalid best_time_tags {bt!r}")
 
     tod = record.get("time_of_day_tags")
     if not isinstance(tod, list) or not tod or any(t not in VALID_TIME_OF_DAY_TAGS for t in tod):
@@ -737,8 +1052,20 @@ def validate_location_metadata(record: dict[str, Any]) -> list[str]:
     if record.get("sunset_sunrise_dependent") and cw is None:
         errors.append(f"{pid}: sunset_sunrise_dependent=True requires celestial_window")
 
+    if record.get("venue_purpose") not in VALID_VENUE_PURPOSES:
+        errors.append(f"{pid}: invalid venue_purpose {record.get('venue_purpose')!r}")
     if record.get("energy_level") not in VALID_ENERGY_LEVELS:
         errors.append(f"{pid}: invalid energy_level {record.get('energy_level')!r}")
+    ec = record.get("energy_cost")
+    if not isinstance(ec, int) or isinstance(ec, bool) or not (-60 <= ec <= 40):
+        errors.append(f"{pid}: energy_cost must be int -60..40, got {ec!r}")
+    if record.get("vibe_tag") not in VALID_VIBE_TAGS:
+        errors.append(f"{pid}: invalid vibe_tag {record.get('vibe_tag')!r}")
+    if not isinstance(record.get("is_post_lunch_friendly"), bool):
+        errors.append(f"{pid}: is_post_lunch_friendly must be bool")
+    if not isinstance(record.get("alcohol_served"), bool):
+        errors.append(f"{pid}: alcohol_served must be bool")
+
     dmin = record.get("typical_duration_min")
     dmax = record.get("typical_duration_max")
     if not isinstance(dmin, int) or not isinstance(dmax, int) or dmin < 10 or dmax < dmin:
@@ -747,6 +1074,8 @@ def validate_location_metadata(record: dict[str, Any]) -> list[str]:
     if not isinstance(oh, dict) or not oh.get("open") or not oh.get("close"):
         errors.append(f"{pid}: invalid operating_hours {oh!r}")
 
+    if record.get("indoor_outdoor") not in VALID_VENUE_TYPES:
+        errors.append(f"{pid}: invalid indoor_outdoor {record.get('indoor_outdoor')!r}")
     if record.get("venue_type") not in VALID_VENUE_TYPES:
         errors.append(f"{pid}: invalid venue_type {record.get('venue_type')!r}")
     if not isinstance(record.get("rain_friendly"), bool):
@@ -755,16 +1084,24 @@ def validate_location_metadata(record: dict[str, Any]) -> list[str]:
     if not isinstance(rs, (int, float)) or isinstance(rs, bool) or not (0.0 <= float(rs) <= 1.0):
         errors.append(f"{pid}: rain_tolerance_score must be float 0..1, got {rs!r}")
 
+    sr = record.get("solo_rating")
+    if not isinstance(sr, int) or isinstance(sr, bool) or not (1 <= sr <= 5):
+        errors.append(f"{pid}: solo_rating must be int 1..5, got {sr!r}")
     if record.get("solo_vibe") not in VALID_SOLO_VIBES:
         errors.append(f"{pid}: invalid solo_vibe {record.get('solo_vibe')!r}")
     ss = record.get("solo_suitability_score")
     if not isinstance(ss, (int, float)) or isinstance(ss, bool) or not (0.0 <= float(ss) <= 1.0):
         errors.append(f"{pid}: solo_suitability_score must be float 0..1, got {ss!r}")
+    if not isinstance(record.get("is_night_safe"), bool):
+        errors.append(f"{pid}: is_night_safe must be bool")
     sn = record.get("safety_level_night")
     if not isinstance(sn, int) or isinstance(sn, bool) or not (1 <= sn <= 5):
         errors.append(f"{pid}: safety_level_night must be int 1..5, got {sn!r}")
     sns = record.get("safety_score_night")
     if not isinstance(sns, (int, float)) or isinstance(sns, bool) or not (0.0 <= float(sns) <= 1.0):
         errors.append(f"{pid}: safety_score_night must be float 0..1, got {sns!r}")
+    est = record.get("estimated_cost_vnd")
+    if not isinstance(est, int) or isinstance(est, bool) or est < 0:
+        errors.append(f"{pid}: estimated_cost_vnd must be int >= 0, got {est!r}")
 
     return errors
