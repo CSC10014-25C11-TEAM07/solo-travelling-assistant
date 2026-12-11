@@ -12,11 +12,14 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Path } from 'react-native-svg';
 
 import { AddToTripSheet } from '@/components/travel/AddToTripSheet';
+import { DestinationInsightsCarousel } from '@/components/travel/DestinationInsightsCarousel';
 import { DestinationPickerModal } from '@/components/travel/DestinationPickerModal';
 import { DynamicDestinationBackdrop } from '@/components/travel/DynamicDestinationBackdrop';
 import { PlaceCardV3 } from '@/components/travel/PlaceCardV3';
+import { PosterScrimGradient } from '@/components/travel/PosterScrimGradient';
 import { TripWizardModal } from '@/components/travel/TripWizardModal';
 import { AppIcon } from '@/components/ui/AppIcon';
 import {
@@ -26,6 +29,7 @@ import {
 import { SocialImportModal } from '@/components/v2/SocialImportModal';
 import { resolveAssetUrl } from '@/features/plan/api';
 import { useTravel } from '@/features/travel/context';
+import { useDesktopLayout } from '@/hooks/use-desktop-layout';
 import {
   explorePlacesV3,
   fetchWeatherV3,
@@ -36,26 +40,13 @@ import {
   type PlaceV3,
 } from '@/services/travel-api';
 import { useAppTheme } from '@/theme/ThemeProvider';
-import { fonts, radius, spacing, type AppIconName } from '@/theme/highland';
-
-const QUICK_CATEGORIES: {
-  id: string;
-  label: string;
-  sub: string;
-  icon: AppIconName;
-  tint: string;
-  tintBg: string;
-}[] = [
-  { id: 'STAY', label: 'Lưu trú', sub: 'Khách sạn', icon: 'home', tint: '#006EC7', tintBg: '#E8F4FF' },
-  { id: 'FOOD', label: 'Ẩm thực', sub: 'Quán ngon', icon: 'food', tint: '#C2410C', tintBg: '#FFF3EC' },
-  { id: 'CAFE', label: 'Cà phê', sub: 'View đẹp', icon: 'coffee', tint: '#9A3412', tintBg: '#FFF5E6' },
-  { id: 'SIGHTSEEING', label: 'Tham quan', sub: 'Khám phá', icon: 'camera', tint: '#026AA7', tintBg: '#E6F6FF' },
-  { id: 'UTILITY', label: 'Tiện ích', sub: 'Cần thiết', icon: 'shield', tint: '#3B5570', tintBg: '#EDF5FC' },
-];
+import { displayFonts, fonts, radius, spacing } from '@/theme/highland';
+import { optimizePreviewImageUrl } from '@/utils/image-url';
 
 export default function HomeDiscoveryScreen() {
   const { theme } = useAppTheme();
   const insets = useSafeAreaInsets();
+  const { isDesktop, contentMaxWidth, floatingDockClearance, width } = useDesktopLayout();
   const {
     destinations,
     activeDestination,
@@ -137,8 +128,10 @@ export default function HomeDiscoveryScreen() {
   const visitedStops =
     activeTrip?.days.reduce((sum, d) => sum + d.items.filter(i => i.status === 'VISITED').length, 0) ?? 0;
   const topInset = Math.max(insets.top, Platform.OS === 'web' ? 14 : 10);
-  const backdropHeight = topInset + 435;
-  const regionSub = [activeDestination.region, activeDestination.country].filter(Boolean).join(', ');
+  const backdropHeight = isDesktop
+    ? Math.round(Math.min(Math.max(width * 0.38, 504), 640))
+    : topInset + 455;
+  const regionSub = [activeDestination.region, activeDestination.country].filter(Boolean).join(' · ');
 
   return (
     <View style={[styles.screen, { backgroundColor: theme.bg }]}>
@@ -152,7 +145,7 @@ export default function HomeDiscoveryScreen() {
             progressViewOffset={topInset}
           />
         }
-        contentContainerStyle={styles.scrollOuter}
+        contentContainerStyle={[styles.scrollOuter, { paddingBottom: floatingDockClearance }]}
       >
         {/* Dynamic Full-Bleed Destination Hero Backdrop (changes smoothly with activeDestination) */}
         <DynamicDestinationBackdrop
@@ -161,8 +154,17 @@ export default function HomeDiscoveryScreen() {
           height={backdropHeight}
         />
 
-        <View style={[styles.contentColumn, { paddingTop: topInset + 8 }]}>
-          {/* Editorial Destination Header (AEROFLY style) */}
+        <View
+          style={[
+            styles.contentColumn,
+            {
+              paddingTop: topInset + (isDesktop ? 14 : 8),
+              maxWidth: contentMaxWidth,
+              paddingHorizontal: isDesktop ? spacing.xl : spacing.md,
+            },
+          ]}
+        >
+          {/* Aesthetic Handwritten Editorial Destination Header */}
           <View style={styles.heroHeaderRow}>
             <Pressable
               onPress={() => setDestModalOpen(true)}
@@ -170,34 +172,54 @@ export default function HomeDiscoveryScreen() {
               accessibilityLabel={`Đổi điểm đến, hiện tại là ${activeDestination.name}`}
               style={({ pressed }) => [styles.heroTitleBtn, pressed && { opacity: 0.78 }]}
             >
-              <Text numberOfLines={1} style={[styles.heroRegion, { color: theme.inkSecondary }]}>
-                {regionSub || 'Việt Nam'}
-              </Text>
+              <View style={styles.heroRegionRow}>
+                <AppIcon name="pin" size={12} color={theme.primary} weight="fill" />
+                <Text numberOfLines={1} style={[styles.heroRegion, { color: theme.primary }]}>
+                  {regionSub || 'Việt Nam'}
+                </Text>
+              </View>
               <View style={styles.heroDestRow}>
-                <Text numberOfLines={1} style={[styles.heroDestName, { color: theme.ink }]}>
+                <Text
+                  numberOfLines={1}
+                  testID="hero-handwritten-title"
+                  style={[
+                    styles.heroDestName,
+                    isDesktop && styles.heroDestNameDesktop,
+                    { color: theme.ink },
+                  ]}
+                >
                   {activeDestination.name}
                 </Text>
-                <View style={[styles.heroCaretPill, { backgroundColor: 'rgba(255, 255, 255, 0.82)', borderColor: theme.border }]}>
-                  <AppIcon name="caretDown" size={14} color={theme.primary} weight="bold" />
+                <View
+                  style={[
+                    styles.heroCaretPill,
+                    isDesktop && styles.heroCaretPillDesktop,
+                    { borderColor: theme.borderStrong },
+                  ]}
+                >
+                  <AppIcon name="caretDown" size={12} color={theme.primary} weight="bold" />
                 </View>
               </View>
-            </Pressable>
-
-            <Pressable
-              onPress={() => setWizardOpen(true)}
-              accessibilityRole="button"
-              accessibilityLabel="Tạo chuyến đi mới"
-              style={({ pressed }) => [
-                styles.newTripBtn,
-                { backgroundColor: theme.primary, opacity: pressed ? 0.9 : 1 },
-              ]}
-            >
-              <AppIcon name="plus" size={15} color="#FFFFFF" weight="bold" />
-              <Text style={styles.newTripBtnText}>Tạo chuyến</Text>
+              <View style={styles.heroInkFlourish} pointerEvents="none">
+                <Svg
+                  width={isDesktop ? 92 : 70}
+                  height={8}
+                  viewBox="0 0 92 8"
+                  fill="none"
+                >
+                  <Path
+                    d="M 2 5.6 Q 44 1.2 90 4.8"
+                    stroke={theme.primary}
+                    strokeOpacity={0.65}
+                    strokeWidth={2.2}
+                    strokeLinecap="round"
+                  />
+                </Svg>
+              </View>
             </Pressable>
           </View>
 
-          {/* Frosted Pill Search Bar (AEROFLY center-screen style) */}
+          {/* Flat Search Bar + Aligned AI Shortcut */}
           <View style={styles.searchRow}>
             <Pressable
               onPress={() => router.push('/search' as Href)}
@@ -205,13 +227,13 @@ export default function HomeDiscoveryScreen() {
               style={({ pressed }) => [
                 styles.searchPill,
                 {
-                  backgroundColor: 'rgba(255, 255, 255, 0.94)',
-                  borderColor: theme.border,
-                  opacity: pressed ? 0.92 : 1,
+                  backgroundColor: theme.surface,
+                  borderColor: theme.borderStrong,
+                  opacity: pressed ? 0.88 : 1,
                 },
               ]}
             >
-              <AppIcon name="search" size={18} color={theme.primary} weight="bold" />
+              <AppIcon name="search" size={17} color={theme.primary} weight="bold" />
               <Text numberOfLines={1} style={[styles.searchPlaceholder, { color: theme.muted }]}>
                 Tìm địa điểm, món ngon tại {activeDestination.name}...
               </Text>
@@ -224,40 +246,24 @@ export default function HomeDiscoveryScreen() {
               style={({ pressed }) => [
                 styles.aiShortcutBtn,
                 {
-                  backgroundColor: 'rgba(255, 255, 255, 0.94)',
-                  borderColor: theme.border,
-                  opacity: pressed ? 0.85 : 1,
+                  backgroundColor: theme.primarySoft,
+                  borderColor: theme.primaryBorder,
+                  opacity: pressed ? 0.84 : 1,
                 },
               ]}
             >
-              <AppIcon name="sparkle" size={19} color={theme.primary} weight="duotone" />
+              <AppIcon name="sparkle" size={18} color={theme.primary} weight="regular" />
             </Pressable>
           </View>
 
-          {/* Scenic Breathing Window + Floating Destination Badge over Dynamic Photo */}
-          <View style={styles.scenicStage}>
-            <Pressable
-              onPress={() => setDestModalOpen(true)}
-              style={[
-                styles.floatingDestBadge,
-                {
-                  backgroundColor: 'rgba(255, 255, 255, 0.92)',
-                  borderColor: 'rgba(255, 255, 255, 0.96)',
-                },
-              ]}
-            >
-              <AppIcon name="pin" size={14} color={theme.primary} weight="fill" />
-              <Text numberOfLines={1} style={[styles.floatingDestBadgeText, { color: theme.ink }]}>
-                {activeDestination.catalog_status === 'CURATED'
-                  ? `${activeDestination.name} · Dữ liệu chuyên sâu`
-                  : `${activeDestination.name} · Khám phá trực tuyến`}
-              </Text>
-            </Pressable>
+          {/* Scenic Breathing Window + 10-Second Auto-Swiping General Info & Fun Facts */}
+          <View style={[styles.scenicStage, isDesktop && styles.scenicStageDesktop]}>
+            <DestinationInsightsCarousel destination={activeDestination} />
           </View>
 
-          {/* Dual Floating Frosted Glass Widgets (Weather + Active Trip / Quick Plan — AEROFLY style) */}
+          {/* Dual Flat Widgets (Weather + Active Trip / Quick Plan) */}
           <View style={styles.dualWidgetRow}>
-            {/* Left Frosted Widget: Live Weather */}
+            {/* Left Flat Widget: Live Weather */}
             <Pressable
               onPress={() => setForecastExpanded(v => !v)}
               accessibilityRole="button"
@@ -265,9 +271,9 @@ export default function HomeDiscoveryScreen() {
               style={({ pressed }) => [
                 styles.frostedWidget,
                 {
-                  backgroundColor: 'rgba(255, 255, 255, 0.90)',
-                  borderColor: 'rgba(214, 232, 251, 0.95)',
-                  opacity: pressed ? 0.92 : 1,
+                  backgroundColor: theme.surface,
+                  borderColor: theme.borderStrong,
+                  opacity: pressed ? 0.88 : 1,
                 },
               ]}
             >
@@ -294,7 +300,7 @@ export default function HomeDiscoveryScreen() {
               </View>
             </Pressable>
 
-            {/* Right Frosted Widget: Active Trip OR Quick AI Plan */}
+            {/* Right Flat Widget: Active Trip OR Quick AI Plan */}
             {activeTrip ? (
               <Pressable
                 onPress={() => router.push('/(tabs)/trip')}
@@ -303,14 +309,14 @@ export default function HomeDiscoveryScreen() {
                 style={({ pressed }) => [
                   styles.frostedWidget,
                   {
-                    backgroundColor: 'rgba(255, 255, 255, 0.90)',
-                    borderColor: 'rgba(214, 232, 251, 0.95)',
-                    opacity: pressed ? 0.92 : 1,
+                    backgroundColor: theme.surface,
+                    borderColor: theme.borderStrong,
+                    opacity: pressed ? 0.88 : 1,
                   },
                 ]}
               >
                 <View style={styles.widgetTopRow}>
-                  <View style={[styles.widgetTagDot, { backgroundColor: theme.primary }]} />
+                  <View style={[styles.widgetTagDot, { backgroundColor: theme.paletteSteel }]} />
                   <Text numberOfLines={1} style={[styles.widgetMicro, { color: theme.primary }]}>
                     {activeTrip.start_date.slice(5)} → {activeTrip.end_date.slice(5)}
                   </Text>
@@ -337,9 +343,9 @@ export default function HomeDiscoveryScreen() {
                 style={({ pressed }) => [
                   styles.frostedWidget,
                   {
-                    backgroundColor: 'rgba(255, 255, 255, 0.90)',
-                    borderColor: 'rgba(214, 232, 251, 0.95)',
-                    opacity: pressed ? 0.92 : 1,
+                    backgroundColor: theme.surface,
+                    borderColor: theme.borderStrong,
+                    opacity: pressed ? 0.88 : 1,
                   },
                 ]}
               >
@@ -401,100 +407,124 @@ export default function HomeDiscoveryScreen() {
             </View>
           )}
 
-          {/* AEROFLY-Style White Rounded Quick Category Cards */}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.catRow}
-          >
-            {QUICK_CATEGORIES.map(c => (
-              <Pressable
-                key={c.id}
-                onPress={() => router.push({ pathname: '/(tabs)/explore', params: { category: c.id } })}
-                style={({ pressed }) => [
-                  styles.catCard,
-                  {
-                    backgroundColor: theme.surface,
-                    borderColor: theme.border,
-                    opacity: pressed ? 0.85 : 1,
-                  },
-                ]}
-              >
-                <View style={[styles.catIconBubble, { backgroundColor: c.tintBg }]}>
-                  <AppIcon name={c.icon} size={20} color={c.tint} weight="duotone" />
-                </View>
-                <Text style={[styles.catLabel, { color: theme.ink }]} numberOfLines={1}>
-                  {c.label}
-                </Text>
-                <Text style={[styles.catSub, { color: theme.muted }]} numberOfLines={1}>
-                  {c.sub}
-                </Text>
-              </Pressable>
-            ))}
-          </ScrollView>
-
           {/* Interactive Photo Destination Switcher (tap any city to transition background dynamically) */}
           <View style={styles.sectionBlock}>
             <View style={styles.sectionHead}>
               <View style={{ flex: 1 }}>
-                <Text style={[styles.sectionTitle, { color: theme.ink }]}>Điểm đến nổi bật</Text>
-                <Text style={[styles.sectionSub, { color: theme.muted }]}>
+                <Text
+                  accessibilityRole="header"
+                  style={[
+                    styles.sectionTitle,
+                    isDesktop && styles.sectionTitleDesktop,
+                    { color: theme.ink },
+                  ]}
+                >
+                  Điểm đến nổi bật
+                </Text>
+                <Text style={[styles.sectionSub, isDesktop && styles.sectionSubDesktop, { color: theme.muted }]}>
                   Chạm thành phố để đổi không gian khám phá & gợi ý
                 </Text>
               </View>
-              <Pressable onPress={() => setDestModalOpen(true)} hitSlop={8}>
+              <Pressable
+                onPress={() => setDestModalOpen(true)}
+                hitSlop={8}
+                accessibilityRole="button"
+                style={({ pressed }) => [styles.seeAllBtn, pressed && { opacity: 0.72 }]}
+              >
                 <Text style={[styles.seeAll, { color: theme.primary }]}>Tìm thêm</Text>
+                <AppIcon name="caretRight" size={13} color={theme.primary} weight="bold" />
               </Pressable>
             </View>
 
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.hScroll}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.destStripScroll}
+            >
               {destinations.map(dest => {
                 const active = dest.destination_id === activeDestination.destination_id;
-                const thumbUri = resolveAssetUrl(dest.hero_image_url);
+                const thumbUri = optimizePreviewImageUrl(resolveAssetUrl(dest.hero_image_url), {
+                  isDesktop,
+                  variant: 'card',
+                });
+                const isCurated = dest.catalog_status === 'CURATED';
+                const tagText = dest.region || (isCurated ? 'Tuyển chọn' : 'Việt Nam');
                 return (
-                  <Pressable
-                    key={dest.destination_id}
-                    onPress={() => setActiveDestination(dest)}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: active }}
-                    style={({ pressed }) => [
-                      styles.destPhotoCard,
-                      {
-                        backgroundColor: theme.surface,
-                        borderColor: active ? theme.primary : theme.border,
-                        borderWidth: active ? 2 : 1,
-                        opacity: pressed ? 0.92 : 1,
-                      },
-                    ]}
-                  >
-                    <View style={[styles.destThumbWrap, { backgroundColor: theme.surfaceMuted }]}>
+                  <View key={dest.destination_id} style={styles.destCardSlot}>
+                    <Pressable
+                      testID="hover-zoom-card"
+                      onPress={() => setActiveDestination(dest)}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
+                      style={({ pressed }) => [
+                        styles.destPhotoCard,
+                        isDesktop && styles.destPhotoCardDesktop,
+                        {
+                          backgroundColor: theme.paletteNavy,
+                          borderColor: active ? theme.paletteNavy : theme.border,
+                          borderWidth: active ? 2 : 1,
+                          opacity: pressed ? 0.92 : 1,
+                        },
+                      ]}
+                    >
                       {thumbUri ? (
-                        <Image
-                          source={{ uri: thumbUri }}
-                          contentFit="cover"
-                          transition={200}
-                          style={StyleSheet.absoluteFill}
-                        />
+                        <View testID="hover-zoom-media" style={StyleSheet.absoluteFill} pointerEvents="none">
+                          <Image
+                            source={{ uri: thumbUri }}
+                            contentFit="cover"
+                            contentPosition="center"
+                            transition={200}
+                            style={StyleSheet.absoluteFill}
+                          />
+                        </View>
                       ) : (
-                        <View style={[StyleSheet.absoluteFill, styles.destThumbFallback]}>
-                          <AppIcon name="pin" size={20} color={theme.primary} weight="duotone" />
+                        <View style={[StyleSheet.absoluteFill, styles.destThumbFallback, { backgroundColor: theme.paletteMist }]}>
+                          <AppIcon name="pin" size={24} color={theme.paletteNavy} weight="fill" />
                         </View>
                       )}
-                      {active && (
-                        <View style={[styles.destActiveBadge, { backgroundColor: theme.primary }]}>
-                          <AppIcon name="check" size={11} color="#FFFFFF" weight="bold" />
+
+                      <PosterScrimGradient id={`dest-${dest.destination_id}`} />
+
+                      <View style={styles.destBannerInner} pointerEvents="none">
+                        <View
+                          style={[
+                            styles.destRegionPill,
+                            active && { backgroundColor: theme.paletteNavy },
+                          ]}
+                        >
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              styles.destRegionPillText,
+                              active && { color: '#FFFFFF' },
+                            ]}
+                          >
+                            {tagText}
+                          </Text>
                         </View>
-                      )}
-                    </View>
-                    <View style={styles.destCardBody}>
-                      <Text numberOfLines={1} style={[styles.destChipName, { color: active ? theme.primary : theme.ink }]}>
-                        {dest.name}
-                      </Text>
-                      <Text numberOfLines={1} style={[styles.destChipRegion, { color: theme.muted }]}>
-                        {dest.region}
-                      </Text>
-                    </View>
-                  </Pressable>
+
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            styles.destChipName,
+                            isDesktop && styles.destChipNameDesktop,
+                          ]}
+                        >
+                          {dest.name}
+                        </Text>
+                      </View>
+                    </Pressable>
+
+                    {/* Active downward pointer triangle (Skyscanner-style) */}
+                    {active ? (
+                      <View
+                        pointerEvents="none"
+                        style={[styles.destActiveNotch, { borderTopColor: theme.paletteNavy }]}
+                      />
+                    ) : (
+                      <View style={styles.destInactiveNotchSpacer} />
+                    )}
+                  </View>
                 );
               })}
             </ScrollView>
@@ -561,7 +591,13 @@ export default function HomeDiscoveryScreen() {
               </View>
             </View>
           ) : (
-            <View style={[styles.plannerBanner, { backgroundColor: theme.heroBg }]}>
+            <View
+              style={[
+                styles.plannerBanner,
+                isDesktop && styles.plannerBannerDesktop,
+                { backgroundColor: theme.heroBg, borderColor: theme.primaryBorder },
+              ]}
+            >
               <View style={{ flex: 1, gap: 6 }}>
                 <Text style={[styles.plannerTitle, { color: theme.heroInk }]}>
                   Lên lịch trình {activeDestination.name} trong 30 giây
@@ -696,17 +732,35 @@ function PlaceCarouselSection({
   onAddPlace: (p: PlaceV3) => void;
 }) {
   const { theme } = useAppTheme();
+  const { isDesktop } = useDesktopLayout();
   if (places.length === 0) return null;
 
   return (
     <View style={styles.sectionBlock}>
       <View style={styles.sectionHead}>
         <View style={{ flex: 1 }}>
-          <Text style={[styles.sectionTitle, { color: theme.ink }]}>{title}</Text>
-          <Text style={[styles.sectionSub, { color: theme.muted }]}>{subtitle}</Text>
+          <Text
+            accessibilityRole="header"
+            style={[
+              styles.sectionTitle,
+              isDesktop && styles.sectionTitleDesktop,
+              { color: theme.ink },
+            ]}
+          >
+            {title}
+          </Text>
+          <Text style={[styles.sectionSub, isDesktop && styles.sectionSubDesktop, { color: theme.muted }]}>
+            {subtitle}
+          </Text>
         </View>
-        <Pressable onPress={onSeeAll} hitSlop={8}>
+        <Pressable
+          onPress={onSeeAll}
+          hitSlop={8}
+          accessibilityRole="button"
+          style={({ pressed }) => [styles.seeAllBtn, pressed && { opacity: 0.72 }]}
+        >
           <Text style={[styles.seeAll, { color: theme.primary }]}>Xem tất cả</Text>
+          <AppIcon name="caretRight" size={13} color={theme.primary} weight="bold" />
         </Pressable>
       </View>
 
@@ -733,61 +787,78 @@ const styles = StyleSheet.create({
   },
   contentColumn: {
     paddingHorizontal: spacing.md,
-    gap: 16,
+    gap: 22,
     width: '100%',
     maxWidth: 760,
     alignSelf: 'center',
   },
   heroHeaderRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     justifyContent: 'space-between',
     gap: 12,
   },
   heroTitleBtn: {
-    flex: 1,
+    alignSelf: 'flex-start',
+    maxWidth: '100%',
     gap: 2,
   },
+  heroRegionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingLeft: 2,
+  },
   heroRegion: {
-    fontSize: 13,
-    fontFamily: fonts.sansSemiBold,
+    fontSize: 11.5,
+    lineHeight: 17,
+    letterSpacing: 1.6,
+    textTransform: 'uppercase',
+    fontFamily: fonts.sansBold,
+    textShadowColor: 'rgba(239, 243, 255, 0.94)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 6,
   },
   heroDestRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 10,
   },
   heroDestName: {
-    fontSize: 30,
-    fontFamily: fonts.sansExtraBold,
-    letterSpacing: -0.7,
-    lineHeight: 36,
+    fontSize: 46,
+    fontFamily: displayFonts.handwritten,
+    letterSpacing: 0.3,
+    lineHeight: 60,
+    paddingRight: 4,
+    includeFontPadding: false,
+    textShadowColor: 'rgba(239, 243, 255, 0.96)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 10,
+  },
+  heroDestNameDesktop: {
+    fontSize: 58,
+    lineHeight: 74,
+    letterSpacing: 0.5,
+    paddingRight: 6,
   },
   heroCaretPill: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 26,
+    height: 26,
+    borderRadius: 999,
     borderWidth: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.94)',
     alignItems: 'center',
     justifyContent: 'center',
+    marginTop: 4,
   },
-  newTripBtn: {
-    minHeight: 42,
-    paddingHorizontal: 14,
-    borderRadius: radius.pill,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    shadowColor: '#006EC7',
-    shadowOpacity: 0.24,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 3,
+  heroCaretPillDesktop: {
+    width: 28,
+    height: 28,
+    marginTop: 6,
   },
-  newTripBtnText: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontFamily: fonts.sansBold,
+  heroInkFlourish: {
+    marginTop: -6,
+    paddingLeft: 4,
   },
   searchRow: {
     flexDirection: 'row',
@@ -796,60 +867,36 @@ const styles = StyleSheet.create({
   },
   searchPill: {
     flex: 1,
-    minHeight: 48,
-    borderRadius: radius.pill,
+    height: 44,
+    borderRadius: 10,
     borderWidth: 1,
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    shadowColor: '#0F243D',
-    shadowOpacity: 0.08,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 2,
   },
   searchPlaceholder: {
     flex: 1,
     fontSize: 13.5,
     fontFamily: fonts.sans,
+    includeFontPadding: false,
   },
   aiShortcutBtn: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+    width: 44,
+    height: 44,
+    borderRadius: 10,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#0F243D',
-    shadowOpacity: 0.08,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 2,
   },
   scenicStage: {
-    minHeight: 112,
+    minHeight: 132,
     justifyContent: 'flex-end',
-    alignItems: 'flex-end',
-    paddingBottom: 4,
+    alignItems: 'flex-start',
+    paddingBottom: 2,
   },
-  floatingDestBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    shadowColor: '#0F243D',
-    shadowOpacity: 0.14,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 3,
-  },
-  floatingDestBadgeText: {
-    fontSize: 12,
-    fontFamily: fonts.sansBold,
+  scenicStageDesktop: {
+    minHeight: 224,
   },
   dualWidgetRow: {
     flexDirection: 'row',
@@ -857,17 +904,12 @@ const styles = StyleSheet.create({
   },
   frostedWidget: {
     flex: 1,
-    borderRadius: radius.xl,
+    borderRadius: radius.lg,
     borderWidth: 1,
     padding: 14,
     gap: 8,
     minHeight: 104,
     justifyContent: 'space-between',
-    shadowColor: '#0F243D',
-    shadowOpacity: 0.08,
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 3,
   },
   widgetTopRow: {
     flexDirection: 'row',
@@ -918,9 +960,9 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   forecastAdvisory: {
-    fontSize: 12.5,
+    fontSize: 13,
     fontFamily: fonts.sans,
-    lineHeight: 18,
+    lineHeight: 21,
   },
   weatherForecast: {
     flexDirection: 'row',
@@ -958,96 +1000,79 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontFamily: fonts.sansBold,
   },
-  catRow: {
-    gap: 10,
-    paddingVertical: 2,
+  destStripScroll: {
+    gap: 12,
     paddingRight: 8,
   },
-  catCard: {
-    width: 96,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    paddingVertical: 12,
-    paddingHorizontal: 8,
+  destCardSlot: {
     alignItems: 'center',
-    gap: 5,
-    shadowColor: '#0F243D',
-    shadowOpacity: 0.05,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 1,
-  },
-  catIconBubble: {
-    width: 40,
-    height: 40,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  catLabel: {
-    fontSize: 12.5,
-    fontFamily: fonts.sansBold,
-    textAlign: 'center',
-  },
-  catSub: {
-    fontSize: 10.5,
-    fontFamily: fonts.sans,
-    textAlign: 'center',
   },
   destPhotoCard: {
-    width: 136,
-    borderRadius: radius.lg,
+    width: 196,
+    height: 96,
+    borderRadius: 12,
     overflow: 'hidden',
-    shadowColor: '#0F243D',
-    shadowOpacity: 0.06,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 2,
-  },
-  destThumbWrap: {
-    height: 82,
-    width: '100%',
     position: 'relative',
-    overflow: 'hidden',
+  },
+  destPhotoCardDesktop: {
+    width: 248,
+    height: 112,
   },
   destThumbFallback: {
     alignItems: 'center',
     justifyContent: 'center',
   },
-  destActiveBadge: {
-    position: 'absolute',
-    top: 6,
-    right: 6,
-    width: 22,
+  destBannerInner: {
+    flex: 1,
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    padding: 12,
+    zIndex: 2,
+  },
+  destRegionPill: {
     height: 22,
-    borderRadius: 11,
+    paddingHorizontal: 8,
+    borderRadius: 6,
+    backgroundColor: 'rgba(239, 243, 255, 0.92)',
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1.5,
-    borderColor: '#FFFFFF',
+    maxWidth: '85%',
   },
-  destCardBody: {
-    padding: 9,
-    gap: 2,
+  destRegionPillText: {
+    fontSize: 11,
+    fontFamily: fonts.sansBold,
+    color: '#072549',
+    includeFontPadding: false,
   },
   destChipName: {
-    fontSize: 13.5,
-    fontFamily: fonts.sansBold,
+    color: '#FFFFFF',
+    fontSize: 17,
+    fontFamily: fonts.sansExtraBold,
+    letterSpacing: -0.3,
+    includeFontPadding: false,
   },
-  destChipRegion: {
-    fontSize: 11,
-    fontFamily: fonts.sans,
+  destChipNameDesktop: {
+    fontSize: 20,
+    letterSpacing: -0.4,
+  },
+  destActiveNotch: {
+    width: 0,
+    height: 0,
+    borderLeftWidth: 7,
+    borderRightWidth: 7,
+    borderTopWidth: 7,
+    borderLeftColor: 'transparent',
+    borderRightColor: 'transparent',
+    marginTop: -1,
+  },
+  destInactiveNotchSpacer: {
+    height: 6,
   },
   tripCard: {
-    borderRadius: radius.xl,
+    borderRadius: radius.lg,
     borderWidth: 1,
     padding: 16,
     gap: 10,
-    shadowColor: '#006EC7',
-    shadowOpacity: 0.07,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 2,
   },
   tripCardTop: {
     flexDirection: 'row',
@@ -1073,11 +1098,13 @@ const styles = StyleSheet.create({
   },
   tripTitle: {
     fontSize: 19,
+    lineHeight: 26,
     fontFamily: fonts.sansExtraBold,
     letterSpacing: -0.3,
   },
   tripMeta: {
-    fontSize: 12.5,
+    fontSize: 13,
+    lineHeight: 20,
     fontFamily: fonts.sans,
   },
   tripStatsRow: {
@@ -1101,45 +1128,75 @@ const styles = StyleSheet.create({
   },
   tripActions: {
     flexDirection: 'row',
+    alignItems: 'center',
     gap: 10,
-    marginTop: 2,
+    marginTop: 4,
   },
   plannerBanner: {
-    borderRadius: radius.xl,
+    borderRadius: radius.lg,
+    borderWidth: 1,
     padding: 18,
-    gap: 12,
+    gap: 14,
+  },
+  plannerBannerDesktop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 20,
+  },
+  seeAllBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+    minHeight: 32,
+    paddingHorizontal: 4,
   },
   plannerTitle: {
-    fontSize: 19,
+    fontSize: 20,
+    lineHeight: 28,
     fontFamily: fonts.sansExtraBold,
     letterSpacing: -0.3,
   },
   plannerSub: {
-    fontSize: 13,
+    fontSize: 13.5,
     fontFamily: fonts.sans,
-    lineHeight: 19,
+    lineHeight: 22,
   },
   sectionBlock: {
-    gap: 10,
+    gap: 14,
+    marginTop: 10,
   },
   sectionHead: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-end',
     justifyContent: 'space-between',
-    gap: 10,
+    gap: 12,
   },
   sectionTitle: {
-    fontSize: 17,
-    fontFamily: fonts.sansBold,
-    letterSpacing: -0.2,
+    fontSize: 22,
+    lineHeight: 32,
+    fontFamily: fonts.sansExtraBold,
+    letterSpacing: -0.45,
+  },
+  sectionTitleDesktop: {
+    fontSize: 26,
+    lineHeight: 38,
+    letterSpacing: -0.55,
   },
   sectionSub: {
-    fontSize: 12,
+    fontSize: 12.5,
+    lineHeight: 20,
     fontFamily: fonts.sans,
-    marginTop: 1,
+    marginTop: 4,
+  },
+  sectionSubDesktop: {
+    fontSize: 13.5,
+    lineHeight: 22,
+    marginTop: 4,
   },
   seeAll: {
-    fontSize: 13,
+    fontSize: 13.5,
     fontFamily: fonts.sansBold,
   },
   hScroll: {

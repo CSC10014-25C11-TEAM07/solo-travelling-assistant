@@ -19,27 +19,27 @@ const styles = StyleSheet.create({
   small: {
     fontFamily: fonts.sansMedium,
     fontSize: 14,
-    lineHeight: 20,
+    lineHeight: 22,
   },
   smallBold: {
     fontFamily: fonts.sansBold,
     fontSize: 14,
-    lineHeight: 20,
+    lineHeight: 22,
   },
   default: {
     fontFamily: fonts.sans,
     fontSize: 16,
-    lineHeight: 24,
+    lineHeight: 26,
   },
   title: {
     fontFamily: fonts.sansBold,
     fontSize: 48,
-    lineHeight: 52,
+    lineHeight: 56,
   },
   subtitle: {
     fontFamily: fonts.sansSemiBold,
     fontSize: 32,
-    lineHeight: 44,
+    lineHeight: 46,
   },
   link: {
     fontFamily: fonts.sansMedium,
@@ -50,7 +50,7 @@ const styles = StyleSheet.create({
     fontFamily: fonts.sansSemiBold,
     lineHeight: 30,
     fontSize: 14,
-    color: '#006EC7',
+    color: '#08519C',
   },
   code: {
     fontFamily: fonts.sansMedium,

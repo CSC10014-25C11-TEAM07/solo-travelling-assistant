@@ -118,7 +118,7 @@ export async function request(
     clearTimeout(timeout);
   }
 }
-export async function register(username:string,password:string){return request('/api/v1/auth/register',{method:'POST',body:JSON.stringify({username:username.trim().toLowerCase(),password})},false)}
+export async function register(username:string,password:string){const data=await request('/api/v1/auth/register',{method:'POST',body:JSON.stringify({username:username.trim().toLowerCase(),password})},false);if(data?.access_token){await store.setItemAsync('access_token',data.access_token)}return data}
 export async function login(username:string,password:string){const data=await request('/api/v1/auth/login',{method:'POST',body:JSON.stringify({username:username.trim().toLowerCase(),password})},false);await store.setItemAsync('access_token',data.access_token);return data}
 export async function me(){return request('/api/v1/auth/me')}
 export async function logout():Promise<void>{

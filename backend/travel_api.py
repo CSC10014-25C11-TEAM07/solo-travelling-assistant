@@ -103,6 +103,7 @@ class GenerateTripInput(BaseModel):
     stay_place_id: str | None = None
     custom_stay: CustomStayPayload | None = None
     must_include_place_ids: list[str] = Field(default_factory=list, max_length=15)
+    must_include_places: list[dict[str, Any]] = Field(default_factory=list, max_length=15)
     must_visit_days: dict[str, int] = Field(default_factory=dict, max_length=15)
     stay_hours: StayHoursPayload | None = None
     origin: OriginPayload | None = None
@@ -140,6 +141,7 @@ class EstimateBudgetInput(BaseModel):
     stay_place_id: str | None = None
     custom_stay: CustomStayPayload | None = None
     must_include_place_ids: list[str] = Field(default_factory=list, max_length=15)
+    must_include_places: list[dict[str, Any]] = Field(default_factory=list, max_length=15)
     origin: OriginPayload | None = None
 
     @field_validator("start_date", "end_date", mode="before")
@@ -323,9 +325,13 @@ class TravelerProfileInput(BaseModel):
     budget_tier: Literal["BUDGET", "MODERATE", "COMFORT", "LUXURY"] | None = None
     travel_styles: list[str] | None = None
     preferred_stay_style: str | None = Field(default=None, max_length=40)
+    fitness_level: Literal["LIGHT", "MODERATE", "ACTIVE"] | None = None
+    daily_rhythm: Literal["EARLY_BIRD", "BALANCED", "LATE_RISER"] | None = None
+    preferred_pace: Literal["RELAXED", "BALANCED", "PACKED"] | None = None
     dietary_notes: str | None = Field(default=None, max_length=400)
     emergency_contact_name: str | None = Field(default=None, max_length=80)
     emergency_contact_phone: str | None = Field(default=None, max_length=30)
+    onboarding_completed: bool | None = None
 
 
 def _resolve_destination_input(
@@ -733,6 +739,7 @@ def estimate_trip_budget_v3(
         stay_place_id=payload.stay_place_id,
         custom_stay=payload.custom_stay.model_dump() if payload.custom_stay else None,
         must_include_place_ids=payload.must_include_place_ids,
+        must_include_places=payload.must_include_places,
         origin=payload.origin.model_dump() if payload.origin else None,
     )
     stay = estimate.get("recommended_stay")
@@ -768,6 +775,7 @@ def generate_trip_v3(
         stay_place_id=payload.stay_place_id,
         custom_stay=payload.custom_stay.model_dump() if payload.custom_stay else None,
         must_include_place_ids=payload.must_include_place_ids,
+        must_include_places=payload.must_include_places,
         origin=payload.origin.model_dump() if payload.origin else None,
         must_visit_days=payload.must_visit_days,
         stay_hours=payload.stay_hours.model_dump() if payload.stay_hours else None,
@@ -968,7 +976,12 @@ def add_item_to_day(
     if payload.start_time:
         start_m = planner.to_min(payload.start_time)
     elif existing_items:
-        last_end = max((planner.to_min(it["end_time"]) for it in existing_items if it["status"] != "SKIPPED"), default=planner.to_min("08:45"))
+        non_ret_ends = [
+            planner.to_min(it["end_time"])
+            for it in existing_items
+            if it["status"] != "SKIPPED" and not planner.is_return_to_stay_item(it)
+        ]
+        last_end = max(non_ret_ends, default=planner.to_min("08:45"))
         start_m = min(planner.to_min("21:00"), planner.round_to_5(last_end + 15))
     else:
         start_m = planner.to_min("09:00")
@@ -1009,13 +1022,22 @@ def add_item_to_day(
         }
 
     existing_items.append(new_item)
-    existing_items.sort(key=lambda x: (planner.to_min(x["start_time"]), x["title"]))
+    existing_items.sort(
+        key=lambda x: (1 if planner.is_return_to_stay_item(x) else 0, planner.to_min(x["start_time"]), x["title"])
+    )
     reflowed = planner.reflow_day_items(
         existing_items,
         stay=trip.get("stay"),
         transport_mode=trip["transport_mode"],
         from_index=existing_items.index(new_item),
         keep_start_id=new_item["item_id"] if payload.start_time else None,
+    )
+    reflowed = planner.ensure_return_to_stay_pinned(
+        reflowed,
+        stay=trip.get("stay"),
+        is_final_day=(day_number == len(trip["days"])),
+        transport_mode=trip["transport_mode"],
+        destination_name=trip.get("destination_name") or "",
     )
     updated = tstore.replace_day_items(trip_id, user_id, day_number, reflowed, expected_version=trip["version"])
     assert updated is not None
@@ -1051,6 +1073,12 @@ def patch_trip_item(
 
     src_items = copy.deepcopy(src_day["items"])
     item = src_items[target_idx]
+    if planner.is_return_to_stay_item(item):
+        raise APIError(
+            409,
+            "RETURN_TO_STAY_LOCKED",
+            "Mục «Về nơi lưu trú» là mốc linh hoạt tự động ghim cuối ngày và không thể chỉnh sửa.",
+        )
 
     if payload.swap_place_id:
         cat = tstore.catalog_by_id(user_id, include_en_route=True)
@@ -1097,25 +1125,37 @@ def patch_trip_item(
         if dst_day is None:
             raise APIError(404, "DAY_NOT_FOUND", "Ngày đích không tồn tại trong chuyến đi.")
         moved = src_items.pop(target_idx)
-        changes[src_day["day_number"]] = planner.reflow_day_items(
-            src_items,
+        changes[src_day["day_number"]] = planner.ensure_return_to_stay_pinned(
+            planner.reflow_day_items(
+                src_items,
+                stay=trip.get("stay"),
+                transport_mode=trip["transport_mode"],
+                from_index=target_idx,
+            ),
             stay=trip.get("stay"),
+            is_final_day=(src_day["day_number"] == len(trip["days"])),
             transport_mode=trip["transport_mode"],
-            from_index=target_idx,
+            destination_name=trip.get("destination_name") or "",
         )
         dst_items = copy.deepcopy(dst_day["items"])
         dst_items.append(moved)
-        dst_items.sort(key=lambda x: planner.to_min(x["start_time"]))
-        changes[dst_day["day_number"]] = planner.reflow_day_items(
-            dst_items,
+        dst_items.sort(key=lambda x: (1 if planner.is_return_to_stay_item(x) else 0, planner.to_min(x["start_time"])))
+        changes[dst_day["day_number"]] = planner.ensure_return_to_stay_pinned(
+            planner.reflow_day_items(
+                dst_items,
+                stay=trip.get("stay"),
+                transport_mode=trip["transport_mode"],
+                from_index=dst_items.index(moved),
+                keep_start_id=item_id if start_changed else None,
+            ),
             stay=trip.get("stay"),
+            is_final_day=(dst_day["day_number"] == len(trip["days"])),
             transport_mode=trip["transport_mode"],
-            from_index=dst_items.index(moved),
-            keep_start_id=item_id if start_changed else None,
+            destination_name=trip.get("destination_name") or "",
         )
     else:
         if start_changed:
-            src_items.sort(key=lambda x: planner.to_min(x["start_time"]))
+            src_items.sort(key=lambda x: (1 if planner.is_return_to_stay_item(x) else 0, planner.to_min(x["start_time"])))
         if start_changed or duration_changed or route_changed or payload.swap_place_id:
             src_items = planner.reflow_day_items(
                 src_items,
@@ -1124,7 +1164,13 @@ def patch_trip_item(
                 from_index=min(target_idx, src_items.index(item)),
                 keep_start_id=item_id if start_changed else None,
             )
-        changes[src_day["day_number"]] = src_items
+        changes[src_day["day_number"]] = planner.ensure_return_to_stay_pinned(
+            src_items,
+            stay=trip.get("stay"),
+            is_final_day=(src_day["day_number"] == len(trip["days"])),
+            transport_mode=trip["transport_mode"],
+            destination_name=trip.get("destination_name") or "",
+        )
 
     updated = tstore.replace_trip_days(trip_id, user_id, changes, expected_version=trip["version"])
 
@@ -1145,7 +1191,14 @@ def delete_trip_item(
     if trip is None:
         raise APIError(404, "TRIP_NOT_FOUND", "Không tìm thấy chuyến đi.")
     for d in trip["days"]:
-        if any(it["item_id"] == item_id for it in d["items"]):
+        target_item = next((it for it in d["items"] if it["item_id"] == item_id), None)
+        if target_item is not None:
+            if planner.is_return_to_stay_item(target_item):
+                raise APIError(
+                    409,
+                    "RETURN_TO_STAY_LOCKED",
+                    "Mục «Về nơi lưu trú» được tự động ghim cuối ngày và không thể xóa.",
+                )
             remaining = [copy.deepcopy(it) for it in d["items"] if it["item_id"] != item_id]
             deleted_index = next(i for i, it in enumerate(d["items"]) if it["item_id"] == item_id)
             reflowed = planner.reflow_day_items(
@@ -1153,6 +1206,13 @@ def delete_trip_item(
                 stay=trip.get("stay"),
                 transport_mode=trip["transport_mode"],
                 from_index=deleted_index,
+            )
+            reflowed = planner.ensure_return_to_stay_pinned(
+                reflowed,
+                stay=trip.get("stay"),
+                is_final_day=(d["day_number"] == len(trip["days"])),
+                transport_mode=trip["transport_mode"],
+                destination_name=trip.get("destination_name") or "",
             )
             updated = tstore.replace_day_items(trip_id, user_id, d["day_number"], reflowed, expected_version=trip["version"])
             assert updated is not None
@@ -1187,6 +1247,13 @@ def reorder_day(
     first_start = planner.to_min(day["items"][0]["start_time"]) if day["items"] else planner.to_min("08:30")
     reflowed = planner.reflow_day_items(
         ordered, stay=trip.get("stay"), transport_mode=trip["transport_mode"], day_start_m=first_start
+    )
+    reflowed = planner.ensure_return_to_stay_pinned(
+        reflowed,
+        stay=trip.get("stay"),
+        is_final_day=(day_number == len(trip["days"])),
+        transport_mode=trip["transport_mode"],
+        destination_name=trip.get("destination_name") or "",
     )
     updated = tstore.replace_day_items(trip_id, user_id, day_number, reflowed, expected_version=trip["version"])
     assert updated is not None
@@ -1223,13 +1290,44 @@ def optimize_route_for_day(
         updated = trip
     else:
         try:
+            weather_info = ext.fetch_destination_weather(
+                float(trip["destination_lat"]),
+                float(trip["destination_lng"]),
+                trip["destination_name"],
+                start_date=trip["start_date"],
+                days=min(7, max(1, len(trip["days"]))),
+            )
+            day_weather = next(
+                (w for w in (weather_info.get("daily") or []) if w.get("date") == day["date"]),
+                weather_info,
+            )
+            prof = tstore.get_traveler_profile(user_id)
+            profile_ctx = planner.ai_planner.analyze_traveler_profile_context(
+                profile=prof,
+                travel_group=trip.get("travel_group") or "SOLO",
+                party=trip.get("party"),
+                pace=trip.get("pace") or "BALANCED",
+                transport_mode=trip.get("transport_mode") or "LOCAL_ONLY",
+                trip_interests=trip.get("interests") or [],
+            )
             optimized = planner.optimize_day_route(
-                day["items"], stay=trip.get("stay"), transport_mode=trip["transport_mode"]
+                day["items"],
+                stay=trip.get("stay"),
+                transport_mode=trip["transport_mode"],
+                day_weather=day_weather,
+                profile_ctx=profile_ctx,
             )
         except planner.ScheduleConflict as exc:
             updated = tstore.load_trip(trip_id, user_id) or trip
             note = f"Đã giữ thứ tự hiện tại. {exc}"
         else:
+            optimized = planner.ensure_return_to_stay_pinned(
+                optimized,
+                stay=trip.get("stay"),
+                is_final_day=(day_number == len(trip["days"])),
+                transport_mode=trip["transport_mode"],
+                destination_name=trip.get("destination_name") or "",
+            )
             before_ids = [it["item_id"] for it in day["items"]]
             after_ids = [it["item_id"] for it in optimized]
             if before_ids == after_ids:

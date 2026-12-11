@@ -95,6 +95,7 @@ import {
 import type { ComponentType } from 'react';
 
 import type { AppIconName } from '@/theme/tokens';
+import { resolveFlatIconWeight } from '@/utils/icon-style';
 
 const ICON_MAP: Record<AppIconName, ComponentType<IconProps>> = {
   compass: Compass,
@@ -193,7 +194,7 @@ export function AppIcon({
   name,
   size = 18,
   color,
-  weight = 'regular',
+  weight = 'fill',
 }: {
   name: AppIconName;
   size?: number;
@@ -201,5 +202,5 @@ export function AppIcon({
   weight?: IconWeight;
 }) {
   const IconComp = ICON_MAP[name] ?? Compass;
-  return <IconComp size={size} color={color} weight={weight} />;
+  return <IconComp size={size} color={color} weight={resolveFlatIconWeight(weight, name)} />;
 }

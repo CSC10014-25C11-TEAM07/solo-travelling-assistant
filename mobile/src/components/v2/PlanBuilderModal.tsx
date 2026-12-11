@@ -1983,7 +1983,12 @@ export function PlanBuilderModal({
         transparent
         onRequestClose={() => setActionMenuAct(null)}
       >
-        <Pressable style={s.subBackdrop} onPress={() => setActionMenuAct(null)}>
+        <View style={s.subBackdrop}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setActionMenuAct(null)}
+            accessibilityLabel="Đóng menu thao tác"
+          />
           {actionMenuAct && (
             <View style={s.subSheet}>
               <Text style={s.subSheetTitle} numberOfLines={2}>
@@ -2034,7 +2039,7 @@ export function PlanBuilderModal({
               </View>
             </View>
           )}
-        </Pressable>
+        </View>
       </Modal>
 
       {/* ==================== DRAWER 6: SWAP ALTERNATIVES ==================== */}

@@ -88,6 +88,14 @@ def register(payload: RegisterInput):
     try:
         password_hash = password_hasher.hash(password_bytes)
         with closing(connect()) as db, db:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS sessions (
+                    token_hash TEXT PRIMARY KEY NOT NULL,
+                    user_id TEXT NOT NULL REFERENCES users(user_id),
+                    created_at TEXT NOT NULL,
+                    expires_at TEXT NOT NULL
+                )
+            """)
             result = db.execute(
                 """
                 INSERT INTO users (user_id, username, password_hash)
@@ -98,10 +106,31 @@ def register(payload: RegisterInput):
             )
             if result.rowcount == 0:
                 return error(409, "USERNAME_TAKEN", "Tên đăng nhập đã được sử dụng.", "username")
+
+            token = token_urlsafe(32)
+            created_at = datetime.now(timezone.utc)
+            expires_at = created_at + timedelta(days=7)
+            db.execute(
+                """
+                INSERT INTO sessions (token_hash, user_id, created_at, expires_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (
+                    sha256(token.encode("ascii")).hexdigest(),
+                    user_id,
+                    created_at.isoformat(),
+                    expires_at.isoformat(),
+                ),
+            )
     except (HashingError, sqlite3.Error):
         return error(500, "SERVER_ERROR", "Hệ thống đang gặp lỗi. Vui lòng thử lại.")
 
-    return {"user_id": user_id, "username": username}
+    return {
+        "user_id": user_id,
+        "username": username,
+        "access_token": token,
+        "user": {"user_id": user_id, "username": username},
+    }
 
 
 def init_sessions_db():

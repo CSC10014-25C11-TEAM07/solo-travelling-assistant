@@ -159,6 +159,9 @@ export type TripItemV3 = {
   environment: string;
   opening_hours?: { open?: string; close?: string };
   time_locked?: boolean;
+  is_return_to_stay?: boolean;
+  is_fixed_milestone?: boolean;
+  flexible_time?: boolean;
   transit_from_prev?: TransitLeg | null;
 };
 
@@ -342,6 +345,9 @@ export type SavedPlaceRow = {
   place: PlaceV3 | null;
 };
 
+export type FitnessLevel = 'LIGHT' | 'MODERATE' | 'ACTIVE';
+export type DailyRhythm = 'EARLY_BIRD' | 'BALANCED' | 'LATE_RISER';
+
 export type TravelerProfileV3 = {
   user_id: string;
   display_name: string;
@@ -351,17 +357,59 @@ export type TravelerProfileV3 = {
   budget_tier: 'BUDGET' | 'MODERATE' | 'COMFORT' | 'LUXURY';
   travel_styles: string[];
   preferred_stay_style: string;
+  fitness_level?: FitnessLevel;
+  daily_rhythm?: DailyRhythm;
+  preferred_pace?: TripPace;
   dietary_notes: string;
   emergency_contact_name: string;
   emergency_contact_phone: string;
   ai_memory_summary: string;
+  onboarding_completed?: boolean;
   updated_at: string | null;
+};
+
+export type TripWizardPrefillV3 = {
+  destination_id?: string;
+  destination_name?: string;
+  days_count?: number;
+  start_date?: string;
+  end_date?: string;
+  transport_mode?: TransportMode;
+  travel_group?: TravelGroup;
+  pace?: TripPace;
+  budget_vnd?: number | null;
+  interests?: string[];
+  title?: string;
 };
 
 export type AssistantRichCardV3 =
   | { type: 'PLACE_LIST'; title: string; places: PlaceV3[] }
   | { type: 'WEATHER_CARD'; weather: DestinationWeather }
-  | { type: 'TRIP_WIZARD_CTA'; title: string; subtitle: string; destination_id?: string }
+  | {
+      type: 'TRIP_WIZARD_CTA';
+      title: string;
+      subtitle: string;
+      destination_id?: string;
+      prefill?: TripWizardPrefillV3;
+    }
+  | {
+      type: 'TRIP_GENERATED';
+      trip_id: string;
+      title: string;
+      destination_id: string;
+      destination_name: string;
+      days_count: number;
+      nights: number;
+      start_date: string;
+      end_date: string;
+      travel_group: TravelGroup;
+      transport_mode: TransportMode;
+      budget_vnd?: number | null;
+      estimated_total_vnd?: number;
+      stops_count?: number;
+      summary?: string;
+      prefill?: TripWizardPrefillV3;
+    }
   | {
       type: 'REPLAN_PREVIEW';
       title: string;
@@ -593,6 +641,7 @@ export async function estimateTripBudgetV3(input: {
   stay_place_id?: string | null;
   custom_stay?: { name: string; address: string; lat?: number; lng?: number; price_per_night_vnd: number } | null;
   must_include_place_ids?: string[];
+  must_include_places?: PlaceV3[];
   origin?: TripOrigin | null;
 }): Promise<TripBudgetEstimateV3> {
   const res = await request(
@@ -624,6 +673,7 @@ export async function generateTripV3(input: {
   stay_place_id?: string | null;
   custom_stay?: { name: string; address: string; lat?: number; lng?: number; price_per_night_vnd: number } | null;
   must_include_place_ids?: string[];
+  must_include_places?: PlaceV3[];
   origin?: TripOrigin | null;
   must_visit_days?: Record<string, number>;
   stay_hours?: TripStayHours;

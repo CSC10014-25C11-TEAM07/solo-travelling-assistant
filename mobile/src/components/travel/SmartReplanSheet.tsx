@@ -405,9 +405,9 @@ const styles = StyleSheet.create({
     fontFamily: fonts.sansBold,
   },
   closeBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: radius.pill,
+    width: 36,
+    height: 36,
+    borderRadius: 10,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',

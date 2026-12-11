@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Linking,
+  Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -19,6 +21,7 @@ import { AppIcon } from '@/components/ui/AppIcon';
 import { ActionButton } from '@/components/ui/travel-primitives';
 import { resolveAssetUrl } from '@/features/plan/api';
 import { useTravel } from '@/features/travel/context';
+import { useDesktopLayout } from '@/hooks/use-desktop-layout';
 import {
   fetchPlaceDetailV3,
   formatPriceRangeV3,
@@ -26,6 +29,7 @@ import {
 } from '@/services/travel-api';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { fonts, getCategoryMeta, radius, spacing } from '@/theme/highland';
+import { getDesktopHeroFitMode, optimizePreviewImageUrl } from '@/utils/image-url';
 
 const ENV_LABELS: Record<string, string> = {
   INDOOR: 'Trong nhà (có mái che)',
@@ -36,6 +40,7 @@ const ENV_LABELS: Record<string, string> = {
 export default function PlaceDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { theme } = useAppTheme();
+  const { isDesktop, detailMaxWidth, contentMaxWidth, height: winHeight } = useDesktopLayout();
   const { savedPlaceIds, toggleSavePlace } = useTravel();
 
   const [place, setPlace] = useState<PlaceV3 | null>(null);
@@ -44,6 +49,8 @@ export default function PlaceDetailScreen() {
   const [error, setError] = useState('');
   const [addSheetOpen, setAddSheetOpen] = useState(false);
   const [wizardOpen, setWizardOpen] = useState(false);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [heroDims, setHeroDims] = useState<{ uri: string; width: number; height: number } | null>(null);
   const [toast, setToast] = useState('');
 
   const placeKey = id ? String(id) : '';
@@ -70,6 +77,15 @@ export default function PlaceDetailScreen() {
     };
   }, [placeKey]);
 
+  useEffect(() => {
+    if (!lightboxOpen || Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setLightboxOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [lightboxOpen]);
+
   if (loading) {
     return (
       <SafeAreaView style={[styles.centerScreen, { backgroundColor: theme.bg }]}>
@@ -92,7 +108,15 @@ export default function PlaceDetailScreen() {
 
   const catMap = getCategoryMeta(theme);
   const cat = catMap[place.subcategory || place.category] ?? catMap[place.category] ?? catMap.SIGHTSEEING;
-  const resolvedImage = resolveAssetUrl(place.image_url);
+  const resolvedImage = optimizePreviewImageUrl(resolveAssetUrl(place.image_url), {
+    isDesktop,
+    variant: 'hero',
+  });
+  const activeDims = resolvedImage && heroDims?.uri === resolvedImage ? heroDims : null;
+  const heroFitMode = isDesktop
+    ? getDesktopHeroFitMode(activeDims?.width, activeDims?.height)
+    : 'cover';
+  const desktopHeroMaxHeight = Math.min(600, Math.max(380, Math.round(winHeight * 0.64)));
   const isSaved = savedPlaceIds.has(place.place_id);
   const priceLabel = formatPriceRangeV3(
     place.price_min_vnd,
@@ -103,43 +127,107 @@ export default function PlaceDetailScreen() {
   return (
     <SafeAreaView edges={['bottom']} style={[styles.screen, { backgroundColor: theme.bg }]}>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-        {/* Hero Image */}
-        <View style={[styles.heroWrap, { backgroundColor: theme.surfaceMuted }]}>
-          {resolvedImage ? (
-            <Image source={{ uri: resolvedImage }} contentFit="cover" transition={220} style={StyleSheet.absoluteFill} />
-          ) : (
-            <View style={[StyleSheet.absoluteFill, styles.fallbackHero, { backgroundColor: cat.bg }]}>
-              <AppIcon name={cat.icon} size={52} color={cat.color} weight="duotone" />
-            </View>
-          )}
-
-          <SafeAreaView edges={['top']} style={styles.heroControls}>
+        {/* Full-Landscape Hero Image (clickable to inspect uncropped HD view) */}
+        <View style={[isDesktop && styles.heroStageDesktop]}>
+          <View
+            testID="hover-zoom-card"
+            style={[
+              styles.heroWrap,
+              isDesktop && [
+                styles.heroWrapDesktop,
+                { maxWidth: contentMaxWidth, maxHeight: desktopHeroMaxHeight, borderColor: theme.border },
+              ],
+              { backgroundColor: theme.surfaceMuted },
+            ]}
+          >
             <Pressable
-              onPress={() => router.back()}
-              accessibilityRole="button"
-              accessibilityLabel="Quay lại"
-              style={styles.heroBtn}
+              onPress={() => resolvedImage && setLightboxOpen(true)}
+              disabled={!resolvedImage}
+              accessibilityRole={resolvedImage ? 'button' : undefined}
+              accessibilityLabel={`Xem toàn màn hình ảnh ${place.name}`}
+              style={StyleSheet.absoluteFill}
             >
-              <AppIcon name="arrowLeft" size={20} color="#FFFFFF" weight="bold" />
+              {resolvedImage ? (
+                <View testID="hover-zoom-media-subtle" style={StyleSheet.absoluteFill} pointerEvents="none">
+                  {heroFitMode === 'contain-ambient' && (
+                    <Image
+                      source={{ uri: resolvedImage }}
+                      contentFit="cover"
+                      contentPosition="center"
+                      blurRadius={26}
+                      style={[StyleSheet.absoluteFill, styles.heroAmbientBlur]}
+                    />
+                  )}
+                  <Image
+                    source={{ uri: resolvedImage }}
+                    contentFit={heroFitMode === 'contain-ambient' ? 'contain' : 'cover'}
+                    contentPosition="center"
+                    transition={220}
+                    onLoad={event => {
+                      const w = event.source?.width;
+                      const h = event.source?.height;
+                      if (w > 0 && h > 0) {
+                        setHeroDims({ uri: resolvedImage, width: w, height: h });
+                      }
+                    }}
+                    style={StyleSheet.absoluteFill}
+                  />
+                </View>
+              ) : (
+                <View style={[StyleSheet.absoluteFill, styles.fallbackHero, { backgroundColor: cat.bg }]}>
+                  <AppIcon name={cat.icon} size={52} color={cat.color} weight="duotone" />
+                </View>
+              )}
             </Pressable>
 
-            <Pressable
-              onPress={() => void toggleSavePlace(place)}
-              accessibilityRole="button"
-              accessibilityLabel={isSaved ? 'Bỏ lưu địa điểm' : 'Lưu địa điểm'}
-              style={styles.heroBtn}
-            >
-              <AppIcon
-                name="heart"
-                size={20}
-                color={isSaved ? '#FF6B6B' : '#FFFFFF'}
-                weight={isSaved ? 'fill' : 'regular'}
-              />
-            </Pressable>
-          </SafeAreaView>
+            <SafeAreaView edges={['top']} style={styles.heroControls} pointerEvents="box-none">
+              <Pressable
+                onPress={() => router.back()}
+                accessibilityRole="button"
+                accessibilityLabel="Quay lại"
+                style={styles.heroBtn}
+              >
+                <AppIcon name="arrowLeft" size={20} color="#FFFFFF" weight="bold" />
+              </Pressable>
+
+              <Pressable
+                onPress={() => void toggleSavePlace(place)}
+                accessibilityRole="button"
+                accessibilityLabel={isSaved ? 'Bỏ lưu địa điểm' : 'Lưu địa điểm'}
+                style={styles.heroBtn}
+              >
+                <AppIcon
+                  name="heart"
+                  size={19}
+                  color={isSaved ? '#FF5A5F' : 'rgba(239, 243, 255, 0.65)'}
+                  weight="fill"
+                />
+              </Pressable>
+            </SafeAreaView>
+
+            {resolvedImage ? (
+              <Pressable
+                onPress={() => setLightboxOpen(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Xem ảnh gốc toàn màn hình"
+                style={({ pressed }) => [styles.heroExpandPill, pressed && { opacity: 0.85 }]}
+              >
+                <AppIcon name="eye" size={14} color="#FFFFFF" weight="bold" />
+                <Text style={styles.heroExpandText}>Xem toàn ảnh</Text>
+              </Pressable>
+            ) : null}
+          </View>
         </View>
 
-        <View style={styles.body}>
+        <View
+          style={[
+            styles.body,
+            {
+              maxWidth: detailMaxWidth,
+              paddingHorizontal: isDesktop ? spacing.lg : spacing.md,
+            },
+          ]}
+        >
           {!!toast && (
             <View style={[styles.toastBar, { backgroundColor: theme.successSoft, borderColor: theme.successBorder }]}>
               <AppIcon name="checkCircle" size={16} color={theme.success} weight="fill" />
@@ -315,7 +403,7 @@ export default function PlaceDetailScreen() {
 
       {/* Sticky Bottom Action Bar */}
       <View style={[styles.bottomBar, { backgroundColor: theme.surface, borderTopColor: theme.border }]}>
-        <View style={styles.bottomBarInner}>
+        <View style={[styles.bottomBarInner, { maxWidth: detailMaxWidth }]}>
           <View style={{ flex: 1 }}>
             <Text style={[styles.bottomPriceLabel, { color: theme.muted }]}>Mức giá</Text>
             <Text style={[styles.bottomPrice, { color: theme.primary }]} numberOfLines={1}>
@@ -343,6 +431,55 @@ export default function PlaceDetailScreen() {
         onClose={() => setWizardOpen(false)}
         onCreated={() => router.push('/(tabs)/trip')}
       />
+
+      {/* Full-Resolution Landscape Lightbox Modal */}
+      {resolvedImage ? (
+        <Modal
+          visible={lightboxOpen}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setLightboxOpen(false)}
+        >
+          <View style={styles.lightboxBackdrop}>
+            <Pressable
+              onPress={() => setLightboxOpen(false)}
+              accessibilityRole="button"
+              accessibilityLabel="Đóng chế độ xem ảnh"
+              style={StyleSheet.absoluteFill}
+            />
+            <View style={styles.lightboxHeader} pointerEvents="box-none">
+              <Text numberOfLines={1} style={styles.lightboxTitle}>
+                {place.name}
+              </Text>
+              <Pressable
+                onPress={() => setLightboxOpen(false)}
+                accessibilityRole="button"
+                accessibilityLabel="Đóng xem ảnh toàn màn hình"
+                style={({ pressed }) => [styles.lightboxCloseBtn, pressed && { opacity: 0.85 }]}
+              >
+                <AppIcon name="close" size={20} color="#FFFFFF" weight="bold" />
+              </Pressable>
+            </View>
+            <View style={styles.lightboxStage} pointerEvents="none">
+              <Image
+                source={{ uri: resolvedImage }}
+                contentFit="contain"
+                contentPosition="center"
+                transition={180}
+                style={styles.lightboxImage}
+              />
+            </View>
+            {!!place.address && (
+              <View style={styles.lightboxFooter} pointerEvents="none">
+                <AppIcon name="pin" size={14} color={theme.paletteAzure} weight="fill" />
+                <Text numberOfLines={1} style={styles.lightboxCaption}>
+                  {place.address}
+                </Text>
+              </View>
+            )}
+          </View>
+        </Modal>
+      ) : null}
     </SafeAreaView>
   );
 }
@@ -364,32 +501,137 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingBottom: 28,
   },
+  heroStageDesktop: {
+    width: '100%',
+    paddingHorizontal: spacing.lg,
+    paddingTop: 14,
+  },
   heroWrap: {
     width: '100%',
     height: 270,
     position: 'relative',
+    overflow: 'hidden',
+  },
+  heroWrapDesktop: {
+    height: undefined,
+    aspectRatio: 16 / 9,
+    alignSelf: 'center',
+    borderRadius: 16,
+    borderWidth: 1,
   },
   fallbackHero: {
     alignItems: 'center',
     justifyContent: 'center',
   },
+  heroAmbientBlur: {
+    opacity: 0.72,
+    transform: [{ scale: 1.08 }],
+  },
   heroControls: {
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: spacing.md,
-    paddingTop: 10,
+    paddingHorizontal: 14,
+    paddingTop: 12,
+    zIndex: 2,
   },
   heroBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: radius.pill,
-    backgroundColor: 'rgba(15, 23, 42, 0.56)',
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+    backgroundColor: 'rgba(7, 37, 73, 0.76)',
+    borderWidth: 1,
+    borderColor: 'rgba(158, 202, 225, 0.36)',
     alignItems: 'center',
     justifyContent: 'center',
   },
+  heroExpandPill: {
+    position: 'absolute',
+    right: 14,
+    bottom: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 34,
+    paddingHorizontal: 11,
+    borderRadius: 10,
+    backgroundColor: 'rgba(7, 37, 73, 0.78)',
+    borderWidth: 1,
+    borderColor: 'rgba(158, 202, 225, 0.36)',
+    zIndex: 2,
+  },
+  heroExpandText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontFamily: fonts.sansSemiBold,
+    includeFontPadding: false,
+  },
+  lightboxBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(7, 37, 73, 0.94)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: spacing.lg,
+  },
+  lightboxHeader: {
+    position: 'absolute',
+    top: 18,
+    left: 24,
+    right: 24,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    zIndex: 3,
+  },
+  lightboxTitle: {
+    flex: 1,
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontFamily: fonts.sansBold,
+  },
+  lightboxCloseBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.24)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  lightboxStage: {
+    width: '94%',
+    height: '80%',
+    maxWidth: 1440,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 2,
+  },
+  lightboxImage: {
+    width: '100%',
+    height: '100%',
+  },
+  lightboxFooter: {
+    position: 'absolute',
+    bottom: 20,
+    left: 24,
+    right: 24,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    zIndex: 3,
+  },
+  lightboxCaption: {
+    color: 'rgba(255, 255, 255, 0.84)',
+    fontSize: 13,
+    fontFamily: fonts.sans,
+  },
   body: {
     padding: spacing.md,
-    gap: 14,
+    gap: 18,
     maxWidth: 740,
     width: '100%',
     alignSelf: 'center',
@@ -415,20 +657,22 @@ const styles = StyleSheet.create({
   pill: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 5,
+    height: 28,
     paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: radius.pill,
+    borderRadius: 8,
   },
   pillText: {
     fontSize: 12,
     fontFamily: fonts.sansBold,
+    includeFontPadding: false,
   },
   title: {
-    fontSize: 24,
+    fontSize: 25,
     fontFamily: fonts.sansExtraBold,
     letterSpacing: -0.4,
-    lineHeight: 31,
+    lineHeight: 35,
   },
   addrRow: {
     flexDirection: 'row',
@@ -437,9 +681,9 @@ const styles = StyleSheet.create({
   },
   addrText: {
     flex: 1,
-    fontSize: 13.5,
+    fontSize: 14,
     fontFamily: fonts.sans,
-    lineHeight: 20,
+    lineHeight: 23,
   },
   factsGrid: {
     flexDirection: 'row',
@@ -463,16 +707,16 @@ const styles = StyleSheet.create({
     fontFamily: fonts.sansBold,
   },
   infoCard: {
-    padding: 14,
+    padding: 16,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    gap: 10,
+  },
+  warnCard: {
+    padding: 16,
     borderRadius: radius.lg,
     borderWidth: 1,
     gap: 8,
-  },
-  warnCard: {
-    padding: 14,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    gap: 6,
   },
   cardHeadRow: {
     flexDirection: 'row',
@@ -491,19 +735,21 @@ const styles = StyleSheet.create({
   highlightTag: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 5,
+    height: 28,
     paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: radius.pill,
+    borderRadius: 8,
   },
   highlightText: {
     fontSize: 12,
     fontFamily: fonts.sansSemiBold,
+    includeFontPadding: false,
   },
   bodyText: {
-    fontSize: 13.5,
+    fontSize: 14,
     fontFamily: fonts.sans,
-    lineHeight: 20,
+    lineHeight: 23,
   },
   linksRow: {
     flexDirection: 'row',
@@ -511,21 +757,25 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   extBtn: {
-    minHeight: 40,
+    height: 40,
     paddingHorizontal: 13,
-    borderRadius: radius.md,
+    borderRadius: 10,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    justifyContent: 'center',
+    gap: 7,
   },
   extBtnText: {
     fontSize: 13,
     fontFamily: fonts.sansSemiBold,
+    includeFontPadding: false,
   },
   sectionTitle: {
-    fontSize: 17,
-    fontFamily: fonts.sansBold,
+    fontSize: 20,
+    lineHeight: 28,
+    fontFamily: fonts.sansExtraBold,
+    letterSpacing: -0.3,
   },
   bottomBar: {
     borderTopWidth: 1,

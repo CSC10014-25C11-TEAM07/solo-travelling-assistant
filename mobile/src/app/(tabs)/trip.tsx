@@ -22,6 +22,7 @@ import { TripWizardModal } from '@/components/travel/TripWizardModal';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { ActionButton, WeatherConditionIcon } from '@/components/ui/travel-primitives';
 import { useTravel } from '@/features/travel/context';
+import { useDesktopLayout } from '@/hooks/use-desktop-layout';
 import {
   addBookingV3,
   addChecklistV3,
@@ -52,6 +53,11 @@ import {
 } from '@/services/travel-api';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { fonts, getCategoryMeta, radius, spacing } from '@/theme/highland';
+import {
+  buildItineraryGroups,
+  getFixedMilestoneKind,
+  type ItineraryGroupKey,
+} from '@/utils/itinerary-groups';
 
 type WorkspaceTab = 'ITINERARY' | 'MAP' | 'PREP' | 'BUDGET';
 
@@ -66,6 +72,7 @@ const ESSENTIAL_BUTTONS: { id: TripEssentialKind; label: string }[] = [
 
 export default function TripWorkspaceScreen() {
   const { theme } = useAppTheme();
+  const { isDesktop, contentMaxWidth, floatingDockClearance } = useDesktopLayout();
   const {
     trips,
     activeTrip,
@@ -83,6 +90,7 @@ export default function TripWorkspaceScreen() {
   const [revisitItemId, setRevisitItemId] = useState<string | null>(null);
   const [editingItem, setEditingItem] = useState<TripItemV3 | null>(null);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
 
   // Quick manual stop state
   const [manualTitle, setManualTitle] = useState('');
@@ -140,6 +148,42 @@ export default function TripWorkspaceScreen() {
     () => activeTrip?.days.find(d => d.day_number === effectiveDay) ?? activeTrip?.days[0] ?? null,
     [activeTrip, effectiveDay]
   );
+
+  const groupedDay = useMemo(
+    () => buildItineraryGroups(currentDay?.items ?? []),
+    [currentDay]
+  );
+
+  function isGroupCollapsed(groupKey: ItineraryGroupKey, defaultCollapsed: boolean): boolean {
+    const stateKey = `${activeTrip?.trip_id || ''}:${effectiveDay}:${groupKey}`;
+    if (stateKey in collapsedGroups) {
+      return collapsedGroups[stateKey];
+    }
+    return defaultCollapsed;
+  }
+
+  function toggleGroupCollapsed(groupKey: ItineraryGroupKey, defaultCollapsed: boolean) {
+    const stateKey = `${activeTrip?.trip_id || ''}:${effectiveDay}:${groupKey}`;
+    setCollapsedGroups(prev => ({
+      ...prev,
+      [stateKey]: !(stateKey in prev ? prev[stateKey] : defaultCollapsed),
+    }));
+  }
+
+  function toggleAllGroups() {
+    if (groupedDay.sections.length === 0) return;
+    const anyExpanded = groupedDay.sections.some(
+      sec => !isGroupCollapsed(sec.key, sec.defaultCollapsed)
+    );
+    setCollapsedGroups(prev => {
+      const next = { ...prev };
+      for (const sec of groupedDay.sections) {
+        const stateKey = `${activeTrip?.trip_id || ''}:${effectiveDay}:${sec.key}`;
+        next[stateKey] = anyExpanded;
+      }
+      return next;
+    });
+  }
 
   const mapKey = activeTrip && tab === 'MAP' ? `${activeTrip.trip_id}:${effectiveDay}` : '';
   const loadingMap = Boolean(mapKey) && loadedMapKey !== mapKey;
@@ -464,7 +508,7 @@ export default function TripWorkspaceScreen() {
     <SafeAreaView edges={['top']} style={[styles.screen, { backgroundColor: theme.bg }]}>
       {/* Sticky Trip Header */}
       <View style={[styles.header, { backgroundColor: theme.surface, borderBottomColor: theme.border }]}>
-        <View style={styles.headerTop}>
+        <View style={[styles.headerTop, { maxWidth: contentMaxWidth }]}>
           <Pressable
             onPress={() => setSwitcherOpen(true)}
             style={styles.tripSwitcherBtn}
@@ -493,8 +537,17 @@ export default function TripWorkspaceScreen() {
           </Pressable>
         </View>
 
-        {/* 4-Segment Workspace Tabs */}
-        <View style={[styles.segBar, { backgroundColor: theme.bg }]}>
+        {/* 4-Segment Flat Workspace Tabs */}
+        <View
+          style={[
+            styles.segBar,
+            {
+              backgroundColor: theme.bg,
+              borderColor: theme.border,
+              maxWidth: isDesktop ? 560 : contentMaxWidth,
+            },
+          ]}
+        >
           {(
             [
               { id: 'ITINERARY', label: 'Lịch trình' },
@@ -538,7 +591,17 @@ export default function TripWorkspaceScreen() {
         </View>
       )}
 
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={[
+          styles.content,
+          {
+            maxWidth: contentMaxWidth,
+            paddingBottom: floatingDockClearance,
+            paddingHorizontal: isDesktop ? spacing.xl : spacing.md,
+          },
+        ]}
+      >
         {/* Day Selector shared by Itinerary & Map */}
         {(tab === 'ITINERARY' || tab === 'MAP') && (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dayRow}>
@@ -640,7 +703,7 @@ export default function TripWorkspaceScreen() {
               </ScrollView>
             </View>
 
-            {/* Timeline Stops */}
+            {/* Grouped Accordion Timeline Stops */}
             {currentDay.items.length === 0 ? (
               <View style={[styles.emptyDayCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
                 <AppIcon name="calendar" size={28} color={theme.muted} weight="duotone" />
@@ -665,202 +728,493 @@ export default function TripWorkspaceScreen() {
                 </View>
               </View>
             ) : (
-              <View style={{ gap: 6 }}>
-                {currentDay.items.map((item, idx) => {
-                  const cat = catMap[item.item_type] ?? catMap.SIGHTSEEING;
-                  const visited = item.status === 'VISITED';
-                  const skipped = item.status === 'SKIPPED';
-                  const hasPlaceDetail = Boolean(item.place_id);
-                  return (
-                    <View key={item.item_id} style={{ gap: 6 }}>
-                      {/* Compact Transit Connector Chip */}
-                      {idx > 0 && item.transit_from_prev && (
-                        <View style={styles.transitConnector}>
-                          <View style={[styles.connectorLine, { backgroundColor: theme.borderStrong }]} />
-                          <Pressable
-                            onPress={() =>
-                              item.transit_from_prev?.google_maps_url &&
-                              void Linking.openURL(item.transit_from_prev.google_maps_url)
-                            }
-                            style={[styles.transitChip, { backgroundColor: theme.surfaceMuted, borderColor: theme.border }]}
-                          >
-                            <AppIcon name="navigate" size={12} color={theme.primary} weight="duotone" />
-                            <Text style={[styles.transitText, { color: theme.inkSecondary }]}>
-                              {item.transit_from_prev.distance_km} km · {item.transit_from_prev.duration_minutes} phút
-                              {item.transit_from_prev.source !== "OSRM_LIVE" ? " · ước tính" : ""}
-                            </Text>
-                          </Pressable>
-                        </View>
-                      )}
+              <View style={{ gap: 10 }}>
+                {/* Compact Group Overview & Expand/Collapse-All Bar */}
+                {groupedDay.sections.length > 1 && (
+                  <View style={styles.groupBarRow}>
+                    <Text style={[styles.groupBarHint, { color: theme.muted }]}>
+                      Phân nhóm theo chặng ({groupedDay.sections.length} nhóm)
+                    </Text>
+                    <Pressable
+                      onPress={toggleAllGroups}
+                      accessibilityRole="button"
+                      style={[
+                        styles.collapseAllBtn,
+                        { backgroundColor: theme.surface, borderColor: theme.border },
+                      ]}
+                    >
+                      <AppIcon
+                        name={
+                          groupedDay.sections.some(s => !isGroupCollapsed(s.key, s.defaultCollapsed))
+                            ? 'caretUp'
+                            : 'caretDown'
+                        }
+                        size={13}
+                        color={theme.primary}
+                        weight="bold"
+                      />
+                      <Text style={[styles.collapseAllText, { color: theme.primary }]}>
+                        {groupedDay.sections.some(s => !isGroupCollapsed(s.key, s.defaultCollapsed))
+                          ? 'Thu gọn tất cả'
+                          : 'Mở rộng tất cả'}
+                      </Text>
+                    </Pressable>
+                  </View>
+                )}
 
-                      {/* Stop Card */}
-                      <View
-                        style={[
-                          styles.stopCard,
-                          {
-                            backgroundColor: theme.surface,
-                            borderColor: visited ? theme.successBorder : theme.border,
-                            opacity: skipped ? 0.55 : 1,
-                          },
+                {groupedDay.sections.map(section => {
+                  const collapsed = isGroupCollapsed(section.key, section.defaultCollapsed);
+                  const isPastGroup = section.key === 'PAST';
+                  const firstTime = section.entries[0]?.item.start_time;
+                  const lastTime = section.entries[section.entries.length - 1]?.item.end_time;
+                  const timeSpan = firstTime && lastTime ? `${firstTime}–${lastTime}` : '';
+
+                  return (
+                    <View
+                      key={section.key}
+                      style={[
+                        styles.accordionWrap,
+                        {
+                          backgroundColor: isPastGroup ? theme.surfaceMuted : theme.surface,
+                          borderColor: isPastGroup ? theme.border : theme.primaryBorder,
+                        },
+                      ]}
+                    >
+                      {/* Accordion Toggle Header (zero nested buttons!) */}
+                      <Pressable
+                        onPress={() => toggleGroupCollapsed(section.key, section.defaultCollapsed)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${collapsed ? 'Mở rộng' : 'Thu gọn'} nhóm ${section.title}`}
+                        style={({ pressed }) => [
+                          styles.accordionHeader,
+                          pressed && { opacity: 0.85 },
                         ]}
                       >
-                        <Pressable
-                          disabled={!hasPlaceDetail}
-                          onPress={() => {
-                            if (item.place_id) {
-                              router.push(`/place/${encodeURIComponent(item.place_id)}`);
-                            }
-                          }}
-                          accessibilityRole={hasPlaceDetail ? 'button' : undefined}
-                          accessibilityLabel={
-                            hasPlaceDetail ? `Xem chi tiết địa điểm ${item.title}` : item.title
-                          }
-                          style={({ pressed }) => [
-                            styles.stopMainRow,
-                            hasPlaceDetail && pressed && { opacity: 0.72 },
+                        <View
+                          style={[
+                            styles.accordionIconBox,
+                            {
+                              backgroundColor: isPastGroup ? theme.successSoft : theme.primarySoft,
+                            },
                           ]}
                         >
-                          <View style={styles.stopLeft}>
+                          <AppIcon
+                            name={section.icon}
+                            size={16}
+                            color={isPastGroup ? theme.success : theme.primary}
+                            weight="fill"
+                          />
+                        </View>
+                        <View style={{ flex: 1, gap: 1 }}>
+                          <View style={styles.accordionTitleRow}>
+                            <Text style={[styles.accordionTitle, { color: theme.ink }]}>
+                              {section.title}
+                            </Text>
                             <View
                               style={[
-                                styles.orderBadge,
+                                styles.accordionCountPill,
                                 {
-                                  backgroundColor: visited ? theme.success : theme.primary,
+                                  backgroundColor: isPastGroup ? theme.surface : theme.primarySoft,
                                 },
                               ]}
                             >
-                              {visited ? (
-                                <AppIcon name="check" size={13} color="#FFFFFF" weight="bold" />
-                              ) : (
-                                <Text style={styles.orderNum}>{idx + 1}</Text>
-                              )}
-                            </View>
-                            <Text style={[styles.timeStart, { color: theme.ink }]}>{item.start_time}</Text>
-                            <Text style={[styles.timeEnd, { color: theme.muted }]}>{item.end_time}</Text>
-                          </View>
-
-                          <View style={styles.stopBody}>
-                            <View style={styles.stopTopLine}>
-                              <View style={[styles.stopCatPill, { backgroundColor: cat.bg }]}>
-                                <AppIcon name={cat.icon} size={11} color={cat.color} weight="duotone" />
-                                <Text style={[styles.stopCatText, { color: cat.color }]}>{cat.short}</Text>
-                              </View>
-                              {item.estimated_cost_vnd > 0 && (
-                                <Text style={[styles.stopCost, { color: theme.primary }]}>
-                                  {formatCompactVnd(item.estimated_cost_vnd)}
-                                </Text>
-                              )}
-                              {!!item.booking_code && (
-                                <View style={[styles.codePill, { backgroundColor: theme.warningSoft }]}>
-                                  <Text style={[styles.codeText, { color: theme.warning }]}>
-                                    #{item.booking_code}
-                                  </Text>
-                                </View>
-                              )}
-                              {hasPlaceDetail && (
-                                <View style={styles.stopDetailCaret}>
-                                  <AppIcon name="caretRight" size={14} color={theme.muted} weight="bold" />
-                                </View>
-                              )}
-                            </View>
-
-                            <Text style={[styles.stopTitle, { color: theme.ink }]}>{item.title}</Text>
-
-                            {!!item.address && (
-                              <Text numberOfLines={1} style={[styles.stopAddr, { color: theme.muted }]}>
-                                {item.address}
+                              <Text
+                                style={[
+                                  styles.accordionCountText,
+                                  { color: isPastGroup ? theme.muted : theme.primary },
+                                ]}
+                              >
+                                {section.entries.length} điểm
                               </Text>
-                            )}
-
-                            {!!item.notes && (
-                              <Text numberOfLines={2} style={[styles.stopNote, { color: theme.inkSecondary }]}>
-                                {item.notes}
-                              </Text>
-                            )}
+                            </View>
                           </View>
-                        </Pressable>
-
-                        <View style={[styles.stopControls, { borderTopColor: theme.border }]}>
-                          <Pressable
-                            onPress={() => void handleToggleVisited(item)}
-                            style={[
-                              styles.miniCtrl,
-                              {
-                                backgroundColor: visited ? theme.successSoft : theme.bg,
-                                borderColor: visited ? theme.successBorder : theme.border,
-                              },
-                            ]}
-                          >
-                            <AppIcon
-                              name="checkCircle"
-                              size={13}
-                              color={visited ? theme.success : theme.muted}
-                              weight={visited ? 'fill' : 'regular'}
-                            />
-                            <Text
-                              style={[
-                                styles.miniCtrlText,
-                                { color: visited ? theme.success : theme.inkSecondary },
-                              ]}
-                            >
-                              {visited ? 'Đã đến' : 'Đánh dấu đến'}
-                            </Text>
-                          </Pressable>
-
-                          <View style={styles.orderArrows}>
-                            <Pressable
-                              disabled={idx === 0 || busyAction}
-                              onPress={() => void handleMoveOrder(idx, -1)}
-                              style={[
-                                styles.arrowBtn,
-                                { backgroundColor: theme.bg, borderColor: theme.border, opacity: idx === 0 ? 0.35 : 1 },
-                              ]}
-                              accessibilityLabel="Đưa lên trước"
-                            >
-                              <AppIcon name="caretUp" size={14} color={theme.ink} weight="bold" />
-                            </Pressable>
-                            <Pressable
-                              disabled={idx === currentDay.items.length - 1 || busyAction}
-                              onPress={() => void handleMoveOrder(idx, 1)}
-                              style={[
-                                styles.arrowBtn,
-                                {
-                                  backgroundColor: theme.bg,
-                                  borderColor: theme.border,
-                                  opacity: idx === currentDay.items.length - 1 ? 0.35 : 1,
-                                },
-                              ]}
-                              accessibilityLabel="Đưa xuống sau"
-                            >
-                              <AppIcon name="caretDown" size={14} color={theme.ink} weight="bold" />
-                            </Pressable>
-                            <Pressable
-                              onPress={() => setEditingItem(item)}
-                              style={[styles.arrowBtn, { backgroundColor: theme.bg, borderColor: theme.border }]}
-                              accessibilityLabel="Sửa điểm"
-                            >
-                              <AppIcon name="pencil" size={13} color={theme.primary} weight="duotone" />
-                            </Pressable>
-                          </View>
+                          <Text numberOfLines={1} style={[styles.accordionSub, { color: theme.muted }]}>
+                            {timeSpan ? `${timeSpan} · ` : ''}
+                            {section.subtitle}
+                          </Text>
                         </View>
-                        {visited && hasPlaceDetail && currentDay.day_number < activeTrip.days.length && (
-                          <View style={{ gap: 6, padding: 10 }}>
-                            <ActionButton label="Ghé lại vào ngày sau" variant="secondary"
-                              onPress={() => setRevisitItemId(prev => prev === item.item_id ? null : item.item_id)} />
-                            {revisitItemId === item.item_id && (
-                              <ScrollView horizontal contentContainerStyle={styles.actionRow}>
-                                {activeTrip.days.filter(day => day.day_number > currentDay.day_number).map(day => (
-                                  <ActionButton key={day.day_number} label={'Ngày ' + day.day_number} disabled={busyAction}
-                                    variant="secondary" onPress={() => void handleRevisit(item, day.day_number)} />
-                                ))}
-                              </ScrollView>
-                            )}
-                          </View>
-                        )}
-                      </View>
+                        <View
+                          style={[
+                            styles.accordionChevron,
+                            { backgroundColor: theme.bg, borderColor: theme.border },
+                          ]}
+                        >
+                          <AppIcon
+                            name={collapsed ? 'caretDown' : 'caretUp'}
+                            size={14}
+                            color={theme.primary}
+                            weight="bold"
+                          />
+                        </View>
+                      </Pressable>
+
+                      {/* Expanded Entries */}
+                      {!collapsed && (
+                        <View style={[styles.accordionBody, { borderTopColor: theme.border }]}>
+                          {section.entries.map(({ item, originalIndex, orderNumber }) => {
+                            const cat = catMap[item.item_type] ?? catMap.SIGHTSEEING;
+                            const visited = item.status === 'VISITED';
+                            const skipped = item.status === 'SKIPPED';
+                            const hasPlaceDetail = Boolean(item.place_id);
+                            const fixedKind = getFixedMilestoneKind(item);
+                            const isFixed = fixedKind !== null;
+
+                            return (
+                              <View key={item.item_id} style={{ gap: 6 }}>
+                                {/* Compact Transit Connector Chip */}
+                                {originalIndex > 0 && item.transit_from_prev && (
+                                  <View style={styles.transitConnector}>
+                                    <View style={[styles.connectorLine, { backgroundColor: theme.borderStrong }]} />
+                                    <Pressable
+                                      onPress={() =>
+                                        item.transit_from_prev?.google_maps_url &&
+                                        void Linking.openURL(item.transit_from_prev.google_maps_url)
+                                      }
+                                      style={[styles.transitChip, { backgroundColor: theme.surfaceMuted, borderColor: theme.border }]}
+                                    >
+                                      <AppIcon name="navigate" size={12} color={theme.primary} weight="fill" />
+                                      <Text style={[styles.transitText, { color: theme.inkSecondary }]}>
+                                        {item.transit_from_prev.distance_km} km · {item.transit_from_prev.duration_minutes} phút
+                                        {item.transit_from_prev.source !== 'OSRM_LIVE' ? ' · ước tính' : ''}
+                                      </Text>
+                                    </Pressable>
+                                  </View>
+                                )}
+
+                                {/* Stop Card (Distinct Highlighting for Fixed Check-in / Check-out) */}
+                                <View
+                                  style={[
+                                    styles.stopCard,
+                                    isFixed && styles.fixedStopCard,
+                                    {
+                                      backgroundColor: isFixed
+                                        ? fixedKind === 'CHECK_OUT'
+                                          ? '#E5EFFB'
+                                          : theme.primarySoft
+                                        : theme.surface,
+                                      borderColor: isFixed
+                                        ? theme.primary
+                                        : visited
+                                          ? theme.successBorder
+                                          : theme.border,
+                                      borderLeftColor: isFixed ? theme.primary : undefined,
+                                      opacity: skipped ? 0.55 : 1,
+                                    },
+                                  ]}
+                                >
+                                  <Pressable
+                                    disabled={!hasPlaceDetail}
+                                    onPress={() => {
+                                      if (item.place_id) {
+                                        router.push(`/place/${encodeURIComponent(item.place_id)}`);
+                                      }
+                                    }}
+                                    accessibilityRole={hasPlaceDetail ? 'button' : undefined}
+                                    accessibilityLabel={
+                                      hasPlaceDetail ? `Xem chi tiết địa điểm ${item.title}` : item.title
+                                    }
+                                    style={({ pressed }) => [
+                                      styles.stopMainRow,
+                                      hasPlaceDetail && pressed && { opacity: 0.72 },
+                                    ]}
+                                  >
+                                    <View style={styles.stopLeft}>
+                                      <View
+                                        style={[
+                                          styles.orderBadge,
+                                          {
+                                            backgroundColor: visited
+                                              ? theme.success
+                                              : isFixed
+                                                ? theme.paletteNavy
+                                                : theme.primary,
+                                          },
+                                        ]}
+                                      >
+                                        {visited ? (
+                                          <AppIcon name="check" size={13} color="#FFFFFF" weight="bold" />
+                                        ) : isFixed ? (
+                                          <AppIcon
+                                            name={fixedKind === 'CHECK_OUT' ? 'suitcase' : 'lock'}
+                                            size={13}
+                                            color="#FFFFFF"
+                                            weight="fill"
+                                          />
+                                        ) : (
+                                          <Text style={styles.orderNum}>{orderNumber}</Text>
+                                        )}
+                                      </View>
+                                      <Text
+                                        style={[
+                                          styles.timeStart,
+                                          { color: isFixed ? theme.primary : theme.ink },
+                                        ]}
+                                      >
+                                        {item.start_time}
+                                      </Text>
+                                      <Text style={[styles.timeEnd, { color: theme.muted }]}>
+                                        {item.end_time}
+                                      </Text>
+                                    </View>
+
+                                    <View style={styles.stopBody}>
+                                      <View style={styles.stopTopLine}>
+                                        {isFixed ? (
+                                          <View
+                                            style={[
+                                              styles.fixedBadgePill,
+                                              {
+                                                backgroundColor:
+                                                  fixedKind === 'CHECK_OUT'
+                                                    ? theme.paletteAzure
+                                                    : theme.paletteNavy,
+                                              },
+                                            ]}
+                                          >
+                                            <AppIcon
+                                              name={fixedKind === 'CHECK_OUT' ? 'suitcase' : 'home'}
+                                              size={11}
+                                              color="#FFFFFF"
+                                              weight="fill"
+                                            />
+                                            <Text style={styles.fixedBadgeText}>
+                                              {fixedKind === 'CHECK_OUT'
+                                                ? 'CHECK-OUT CỐ ĐỊNH'
+                                                : 'CHECK-IN CỐ ĐỊNH'}
+                                            </Text>
+                                          </View>
+                                        ) : (
+                                          <View style={[styles.stopCatPill, { backgroundColor: cat.bg }]}>
+                                            <AppIcon name={cat.icon} size={11} color={cat.color} weight="fill" />
+                                            <Text style={[styles.stopCatText, { color: cat.color }]}>
+                                              {cat.short}
+                                            </Text>
+                                          </View>
+                                        )}
+
+                                        {item.estimated_cost_vnd > 0 && (
+                                          <Text style={[styles.stopCost, { color: theme.primary }]}>
+                                            {formatCompactVnd(item.estimated_cost_vnd)}
+                                          </Text>
+                                        )}
+                                        {!!item.booking_code && (
+                                          <View style={[styles.codePill, { backgroundColor: theme.warningSoft }]}>
+                                            <Text style={[styles.codeText, { color: theme.warning }]}>
+                                              #{item.booking_code}
+                                            </Text>
+                                          </View>
+                                        )}
+                                        {hasPlaceDetail && (
+                                          <View style={styles.stopDetailCaret}>
+                                            <AppIcon name="caretRight" size={14} color={theme.muted} weight="bold" />
+                                          </View>
+                                        )}
+                                      </View>
+
+                                      <Text
+                                        style={[
+                                          styles.stopTitle,
+                                          { color: isFixed ? theme.paletteNavy : theme.ink },
+                                        ]}
+                                      >
+                                        {item.title}
+                                      </Text>
+
+                                      {!!item.address && (
+                                        <Text numberOfLines={1} style={[styles.stopAddr, { color: theme.muted }]}>
+                                          {item.address}
+                                        </Text>
+                                      )}
+
+                                      {!!item.notes && (
+                                        <Text
+                                          numberOfLines={2}
+                                          style={[styles.stopNote, { color: theme.inkSecondary }]}
+                                        >
+                                          {item.notes}
+                                        </Text>
+                                      )}
+                                    </View>
+                                  </Pressable>
+
+                                  <View
+                                    style={[
+                                      styles.stopControls,
+                                      {
+                                        borderTopColor: isFixed ? theme.primaryBorder : theme.border,
+                                      },
+                                    ]}
+                                  >
+                                    <Pressable
+                                      onPress={() => void handleToggleVisited(item)}
+                                      style={[
+                                        styles.miniCtrl,
+                                        {
+                                          backgroundColor: visited ? theme.successSoft : theme.bg,
+                                          borderColor: visited ? theme.successBorder : theme.border,
+                                        },
+                                      ]}
+                                    >
+                                      <AppIcon
+                                        name="checkCircle"
+                                        size={14}
+                                        color={visited ? theme.success : theme.paletteAzure}
+                                        weight="fill"
+                                      />
+                                      <Text
+                                        style={[
+                                          styles.miniCtrlText,
+                                          { color: visited ? theme.success : theme.inkSecondary },
+                                        ]}
+                                      >
+                                        {visited ? 'Đã đến' : 'Đánh dấu đến'}
+                                      </Text>
+                                    </Pressable>
+
+                                    <View style={styles.orderArrows}>
+                                      <Pressable
+                                        disabled={originalIndex === 0 || busyAction}
+                                        onPress={() => void handleMoveOrder(originalIndex, -1)}
+                                        style={[
+                                          styles.arrowBtn,
+                                          {
+                                            backgroundColor: theme.surface,
+                                            borderColor: theme.border,
+                                            opacity: originalIndex === 0 ? 0.35 : 1,
+                                          },
+                                        ]}
+                                        accessibilityLabel="Đưa lên trước"
+                                      >
+                                        <AppIcon name="caretUp" size={14} color={theme.ink} weight="bold" />
+                                      </Pressable>
+                                      <Pressable
+                                        disabled={originalIndex >= groupedDay.lastMovableIndex || busyAction}
+                                        onPress={() => void handleMoveOrder(originalIndex, 1)}
+                                        style={[
+                                          styles.arrowBtn,
+                                          {
+                                            backgroundColor: theme.surface,
+                                            borderColor: theme.border,
+                                            opacity:
+                                              originalIndex >= groupedDay.lastMovableIndex ? 0.35 : 1,
+                                          },
+                                        ]}
+                                        accessibilityLabel="Đưa xuống sau"
+                                      >
+                                        <AppIcon name="caretDown" size={14} color={theme.ink} weight="bold" />
+                                      </Pressable>
+                                      {/* Prominent Bottom-Right Edit Button */}
+                                      <Pressable
+                                        onPress={() => setEditingItem(item)}
+                                        accessibilityRole="button"
+                                        accessibilityLabel={`Chỉnh sửa ${item.title}`}
+                                        style={({ pressed }) => [
+                                          styles.editPillBtn,
+                                          {
+                                            backgroundColor: pressed ? theme.primary : theme.primarySoft,
+                                            borderColor: theme.primary,
+                                          },
+                                        ]}
+                                      >
+                                        {({ pressed }) => (
+                                          <>
+                                            <AppIcon
+                                              name="pencil"
+                                              size={13}
+                                              color={pressed ? '#FFFFFF' : theme.primary}
+                                              weight="fill"
+                                            />
+                                            <Text
+                                              style={[
+                                                styles.editPillText,
+                                                { color: pressed ? '#FFFFFF' : theme.primary },
+                                              ]}
+                                            >
+                                              Chỉnh sửa
+                                            </Text>
+                                          </>
+                                        )}
+                                      </Pressable>
+                                    </View>
+                                  </View>
+
+                                  {visited && hasPlaceDetail && currentDay.day_number < activeTrip.days.length && (
+                                    <View style={{ gap: 6, padding: 10 }}>
+                                      <ActionButton
+                                        label="Ghé lại vào ngày sau"
+                                        variant="secondary"
+                                        onPress={() =>
+                                          setRevisitItemId(prev => (prev === item.item_id ? null : item.item_id))
+                                        }
+                                      />
+                                      {revisitItemId === item.item_id && (
+                                        <ScrollView horizontal contentContainerStyle={styles.actionRow}>
+                                          {activeTrip.days
+                                            .filter(day => day.day_number > currentDay.day_number)
+                                            .map(day => (
+                                              <ActionButton
+                                                key={day.day_number}
+                                                label={'Ngày ' + day.day_number}
+                                                disabled={busyAction}
+                                                variant="secondary"
+                                                onPress={() => void handleRevisit(item, day.day_number)}
+                                              />
+                                            ))}
+                                        </ScrollView>
+                                      )}
+                                    </View>
+                                  )}
+                                </View>
+                              </View>
+                            );
+                          })}
+                        </View>
+                      )}
                     </View>
                   );
                 })}
+
+                {/* Pinned Non-Editable End-of-Day "Về nơi lưu trú" Footer Node (omitted on final checkout day) */}
+                {groupedDay.returnToStayItem && (
+                  <View
+                    accessibilityLabel={`${groupedDay.returnToStayItem.title} — Linh hoạt cuối ngày`}
+                    style={[
+                      styles.returnStayCard,
+                      {
+                        backgroundColor: theme.primarySoft,
+                        borderColor: theme.paletteSky,
+                      },
+                    ]}
+                  >
+                    <View style={[styles.returnStayIcon, { backgroundColor: theme.paletteAzure }]}>
+                      <AppIcon name="home" size={18} color="#FFFFFF" weight="fill" />
+                    </View>
+                    <View style={{ flex: 1, gap: 3 }}>
+                      <View style={styles.returnStayTopRow}>
+                        <View style={[styles.flexibleTimePill, { backgroundColor: theme.surface, borderColor: theme.primaryBorder }]}>
+                          <AppIcon name="moon" size={11} color={theme.primary} weight="fill" />
+                          <Text style={[styles.flexibleTimeText, { color: theme.primary }]}>
+                            Linh hoạt cuối ngày
+                          </Text>
+                        </View>
+                        <Text style={[styles.returnPinnedTag, { color: theme.muted }]}>
+                          Tự động ghim cuối ngày
+                        </Text>
+                      </View>
+                      <Text style={[styles.returnStayTitle, { color: theme.ink }]}>
+                        {groupedDay.returnToStayItem.title}
+                      </Text>
+                      {!!groupedDay.returnToStayItem.address && (
+                        <Text numberOfLines={1} style={[styles.stopAddr, { color: theme.muted }]}>
+                          {groupedDay.returnToStayItem.address}
+                        </Text>
+                      )}
+                      <Text style={[styles.returnStayHint, { color: theme.inkSecondary }]}>
+                        Không cố định giờ — bạn có thể linh hoạt thay đổi kế hoạch buổi tối trước khi về nghỉ.
+                      </Text>
+                    </View>
+                  </View>
+                )}
               </View>
             )}
           </>
@@ -1634,32 +1988,38 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   headerTitle: {
-    fontSize: 18,
+    fontSize: 19,
+    lineHeight: 26,
     fontFamily: fonts.sansExtraBold,
     letterSpacing: -0.3,
     flexShrink: 1,
   },
   headerSub: {
-    fontSize: 12,
+    fontSize: 12.5,
+    lineHeight: 19,
     fontFamily: fonts.sans,
-    marginTop: 2,
+    marginTop: 3,
   },
   createPill: {
-    minHeight: 38,
-    paddingHorizontal: 12,
-    borderRadius: radius.pill,
+    height: 38,
+    paddingHorizontal: 13,
+    borderRadius: 10,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    justifyContent: 'center',
+    gap: 5,
+    flexShrink: 0,
   },
   createPillText: {
     color: '#FFFFFF',
     fontSize: 12.5,
     fontFamily: fonts.sansBold,
+    includeFontPadding: false,
   },
   segBar: {
     flexDirection: 'row',
-    borderRadius: radius.md,
+    borderRadius: 10,
+    borderWidth: 1,
     padding: 3,
     gap: 3,
     maxWidth: 760,
@@ -1668,14 +2028,15 @@ const styles = StyleSheet.create({
   },
   segBtn: {
     flex: 1,
-    minHeight: 36,
-    borderRadius: radius.sm,
+    height: 34,
+    borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 4,
   },
   segLabel: {
     fontSize: 12,
+    includeFontPadding: false,
   },
   toastBar: {
     flexDirection: 'row',
@@ -1695,7 +2056,7 @@ const styles = StyleSheet.create({
   content: {
     padding: spacing.md,
     paddingBottom: 32,
-    gap: 14,
+    gap: 18,
     maxWidth: 760,
     width: '100%',
     alignSelf: 'center',
@@ -1731,11 +2092,13 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   dayTitle: {
-    fontSize: 16,
+    fontSize: 17,
+    lineHeight: 25,
     fontFamily: fonts.sansBold,
   },
   dayMeta: {
-    fontSize: 12,
+    fontSize: 12.5,
+    lineHeight: 19,
     fontFamily: fonts.sans,
   },
   dayWeatherPill: {
@@ -1755,17 +2118,19 @@ const styles = StyleSheet.create({
     paddingRight: 6,
   },
   dayActionBtn: {
-    minHeight: 34,
+    height: 34,
     paddingHorizontal: 11,
-    borderRadius: radius.pill,
+    borderRadius: 8,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    justifyContent: 'center',
+    gap: 6,
   },
   dayActionText: {
     fontSize: 12,
     fontFamily: fonts.sansBold,
+    includeFontPadding: false,
   },
   emptyDayCard: {
     padding: 24,
@@ -1779,9 +2144,9 @@ const styles = StyleSheet.create({
     fontFamily: fonts.sansBold,
   },
   emptyDaySub: {
-    fontSize: 13,
+    fontSize: 13.5,
     fontFamily: fonts.sans,
-    lineHeight: 19,
+    lineHeight: 22,
   },
   transitConnector: {
     flexDirection: 'row',
@@ -1854,7 +2219,7 @@ const styles = StyleSheet.create({
   },
   stopBody: {
     flex: 1,
-    gap: 5,
+    gap: 7,
   },
   stopTopLine: {
     flexDirection: 'row',
@@ -1888,18 +2253,19 @@ const styles = StyleSheet.create({
     fontFamily: fonts.monoBold,
   },
   stopTitle: {
-    fontSize: 15,
+    fontSize: 15.5,
     fontFamily: fonts.sansBold,
-    lineHeight: 20,
+    lineHeight: 23,
   },
   stopAddr: {
-    fontSize: 12,
+    fontSize: 12.5,
+    lineHeight: 19,
     fontFamily: fonts.sans,
   },
   stopNote: {
-    fontSize: 12,
+    fontSize: 12.5,
     fontFamily: fonts.sans,
-    lineHeight: 17,
+    lineHeight: 21,
   },
   stopControls: {
     flexDirection: 'row',
@@ -1910,39 +2276,43 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   miniCtrl: {
-    minHeight: 30,
-    paddingHorizontal: 9,
-    borderRadius: radius.pill,
+    height: 32,
+    paddingHorizontal: 10,
+    borderRadius: 8,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    justifyContent: 'center',
+    gap: 5,
   },
   miniCtrlText: {
     fontSize: 11.5,
     fontFamily: fonts.sansSemiBold,
+    includeFontPadding: false,
   },
   orderArrows: {
     flexDirection: 'row',
-    gap: 5,
+    alignItems: 'center',
+    gap: 6,
   },
   arrowBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: radius.sm,
+    width: 32,
+    height: 32,
+    borderRadius: 8,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
   mapActionsBar: {
     flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
   },
   mapChipBtn: {
     flex: 1,
-    minHeight: 40,
+    height: 40,
     paddingHorizontal: 12,
-    borderRadius: radius.md,
+    borderRadius: 10,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
@@ -1952,6 +2322,7 @@ const styles = StyleSheet.create({
   mapChipText: {
     fontSize: 12.5,
     fontFamily: fonts.sansBold,
+    includeFontPadding: false,
   },
   mapLoader: {
     height: 300,
@@ -2032,19 +2403,21 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   miniChip: {
-    minHeight: 32,
+    height: 32,
     paddingHorizontal: 10,
-    borderRadius: radius.pill,
+    borderRadius: 8,
     borderWidth: 1,
+    alignItems: 'center',
     justifyContent: 'center',
   },
   miniChipText: {
     fontSize: 12,
     fontFamily: fonts.sansSemiBold,
+    includeFontPadding: false,
   },
   input: {
     minHeight: 42,
-    borderRadius: radius.md,
+    borderRadius: 10,
     borderWidth: 1,
     paddingHorizontal: 12,
     fontSize: 13.5,
@@ -2053,7 +2426,7 @@ const styles = StyleSheet.create({
   squareAddBtn: {
     width: 42,
     height: 42,
-    borderRadius: radius.md,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -2156,5 +2529,167 @@ const styles = StyleSheet.create({
     padding: 12,
     borderRadius: radius.md,
     borderWidth: 1,
+  },
+  groupBarRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    paddingHorizontal: 2,
+  },
+  groupBarHint: {
+    fontSize: 12,
+    fontFamily: fonts.sansSemiBold,
+  },
+  collapseAllBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+  },
+  collapseAllText: {
+    fontSize: 12,
+    fontFamily: fonts.sansBold,
+  },
+  accordionWrap: {
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  accordionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 13,
+    paddingVertical: 12,
+  },
+  accordionIconBox: {
+    width: 34,
+    height: 34,
+    borderRadius: radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  accordionTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    flexWrap: 'wrap',
+  },
+  accordionTitle: {
+    fontSize: 14.5,
+    fontFamily: fonts.sansBold,
+  },
+  accordionCountPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: radius.pill,
+  },
+  accordionCountText: {
+    fontSize: 11,
+    fontFamily: fonts.sansBold,
+  },
+  accordionSub: {
+    fontSize: 11.5,
+    fontFamily: fonts.sans,
+    lineHeight: 16,
+  },
+  accordionChevron: {
+    width: 28,
+    height: 28,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  accordionBody: {
+    borderTopWidth: 1,
+    padding: 10,
+    gap: 8,
+  },
+  fixedStopCard: {
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderLeftWidth: 4,
+  },
+  fixedBadgePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+  },
+  fixedBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontFamily: fonts.sansExtraBold,
+    letterSpacing: 0.4,
+  },
+  editPillBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    height: 34,
+    borderRadius: radius.pill,
+    borderWidth: 1.25,
+  },
+  editPillText: {
+    fontSize: 12,
+    fontFamily: fonts.sansBold,
+  },
+  returnStayCard: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+    padding: 14,
+    borderRadius: radius.lg,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+  },
+  returnStayIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 2,
+  },
+  returnStayTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  flexibleTimePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+  },
+  flexibleTimeText: {
+    fontSize: 11,
+    fontFamily: fonts.sansBold,
+  },
+  returnPinnedTag: {
+    fontSize: 11,
+    fontFamily: fonts.sansSemiBold,
+  },
+  returnStayTitle: {
+    fontSize: 14.5,
+    fontFamily: fonts.sansBold,
+    lineHeight: 20,
+  },
+  returnStayHint: {
+    fontSize: 12,
+    fontFamily: fonts.sans,
+    lineHeight: 17,
   },
 });

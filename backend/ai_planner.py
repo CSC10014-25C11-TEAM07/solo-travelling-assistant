@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import time
 from typing import Any
 
@@ -64,26 +65,384 @@ def _place_tokens(place: dict[str, Any]) -> set[str]:
     return toks
 
 
+def celestial_pin_window(place: dict[str, Any]) -> str | None:
+    """Return `'sunrise'`, `'sunset'`, `'both'`, or `None` when `sunset_sunrise_dependent` is True."""
+    if not place.get("sunset_sunrise_dependent"):
+        return None
+    cw = str(place.get("celestial_window") or "").strip().lower()
+    if cw in ("sunrise", "sunset", "both"):
+        return cw
+    tod = {str(t).strip().lower() for t in (place.get("time_of_day_tags") or [])}
+    if "early_morning" in tod and "late_afternoon" in tod:
+        return "both"
+    if "early_morning" in tod:
+        return "sunrise"
+    if "late_afternoon" in tod:
+        return "sunset"
+    return "sunset"
+
+
+def rain_tolerance(place: dict[str, Any]) -> float:
+    """Continuous rain-tolerance weight `0.0..1.0` (`1.0` = fully rainproof indoor, `0.0` = exposed trek)."""
+    raw = place.get("rain_tolerance_score")
+    if raw is not None:
+        try:
+            return max(0.0, min(1.0, float(raw)))
+        except Exception:
+            pass
+    if place.get("rain_friendly") is True:
+        return 0.85
+    if place.get("rain_friendly") is False:
+        return 0.20
+    vt = str(place.get("venue_type") or place.get("environment") or "mixed").strip().lower()
+    if vt == "indoor":
+        return 0.92
+    if vt == "mixed":
+        return 0.65
+    return 0.20
+
+
+def is_rain_friendly(place: dict[str, Any]) -> bool:
+    if place.get("rain_friendly") is not None:
+        return bool(place["rain_friendly"])
+    return rain_tolerance(place) >= 0.65
+
+
+def elevation_level(place: dict[str, Any]) -> int:
+    """Concrete 1..5 steepness/elevation scale (`1` = flat walkable/cyclable, `5` = steep mountain pass)."""
+    raw = place.get("elevation_level")
+    if raw is not None:
+        try:
+            return max(1, min(5, int(raw)))
+        except Exception:
+            pass
+    road = str(place.get("road_difficulty") or "EASY").upper()
+    if road == "STEEP_PASS":
+        return 5
+    if road == "MODERATE":
+        return 3
+    return 2
+
+
+def night_safety_level(place: dict[str, Any]) -> int:
+    """Concrete 1..5 solo night-safety scale (`1` = dark mountain pass, `5` = bright busy city center)."""
+    raw = place.get("safety_level_night")
+    if raw is not None:
+        try:
+            return max(1, min(5, int(raw)))
+        except Exception:
+            pass
+    road = str(place.get("road_difficulty") or "EASY").upper()
+    if road == "STEEP_PASS":
+        return 1
+    area = str(place.get("area") or "").upper()
+    if area in ("DALAT_CENTER", "CENTER"):
+        return 5
+    if area in ("DALAT_TANUNG", "DALAT_CAUDAT", "DALAT_NORTH", "DALAT_SOUTH"):
+        return 2
+    return 3
+
+
+def night_safety_score(place: dict[str, Any]) -> float:
+    raw = place.get("safety_score_night")
+    if raw is not None:
+        try:
+            return max(0.0, min(1.0, float(raw)))
+        except Exception:
+            pass
+    return {1: 0.18, 2: 0.38, 3: 0.58, 4: 0.80, 5: 0.95}.get(night_safety_level(place), 0.70)
+
+
 def is_sunrise_spot(place: dict[str, Any]) -> bool:
+    if is_nightlife_bar(place):
+        return False
+    if place.get("sunset_sunrise_dependent"):
+        cw = celestial_pin_window(place)
+        if cw in ("sunrise", "both"):
+            return True
+    tod = {str(t).strip().lower() for t in (place.get("time_of_day_tags") or [])}
+    if "early_morning" in tod and str(place.get("category") or "").upper() not in ("FOOD", "STAY", "UTILITY"):
+        return True
     slots = {str(x).upper() for x in (place.get("ideal_time_slots") or [])}
     if "SUNRISE" in slots:
         return True
     toks = _place_tokens(place)
-    if toks & {"sunrise", "cloud_hunting", "dawn"}:
+    if toks & {"sunrise", "cloud_hunting"}:
         return True
     name_low = (place.get("name") or "").lower()
-    return any(k in name_low for k in ("săn mây", "đồi chè cầu đất", "cầu đất", "đồi đa phú", "thiên phúc đức", "bình minh"))
+    return any(
+        k in name_low
+        for k in (
+            "săn mây", "đồi chè cầu đất", "cầu đất", "đồi đa phú",
+            "thiên phúc đức", "bình minh", "đỉnh pinhatt",
+        )
+    )
+
+
+_NIGHTLIFE_BAR_RE = re.compile(
+    r"\b(cocktail|speakeasy|nightclub|beer\s*club|wine\s*bar|sky\s*bar|rooftop\s*bar|"
+    r"roof\s*bar|cocktail\s*bar|pub|lounge|mixology|taproom|club|bar|nobar|mactail)\b"
+)
+_NON_BAR_CAFE_RE = re.compile(
+    r"\b(coffee\s*bar|espresso\s*bar|tea\s*bar|juice\s*bar|salad\s*bar|snack\s*bar|sushi\s*bar|milk\s*bar|matcha\s*bar)\b"
+)
+
+
+def is_nightlife_bar(place: dict[str, Any]) -> bool:
+    """True for late-evening nightlife bar venues (cocktail bars, speakeasies, pubs, lounges, clubs)
+    that must be scheduled strictly in late evening (22:00–00:00) and capped at max 1 per night.
+    """
+    if str(place.get("category") or "").upper() in ("STAY", "UTILITY", "EN_ROUTE_REST"):
+        return False
+    name_n = _norm_notes(str(place.get("name") or ""))
+    if _NON_BAR_CAFE_RE.search(name_n):
+        return False
+    if _NIGHTLIFE_BAR_RE.search(name_n):
+        return True
+    toks = _place_tokens(place)
+    if toks & {"cocktail", "bar", "pub", "speakeasy", "lounge", "nightclub", "wine_bar", "rooftop_bar"}:
+        return True
+    return False
+
+
+def is_sunset_spot(place: dict[str, Any]) -> bool:
+    if is_nightlife_bar(place):
+        return False
+    if place.get("sunset_sunrise_dependent"):
+        cw = celestial_pin_window(place)
+        if cw in ("sunset", "both"):
+            return True
+    slots = {str(x).upper() for x in (place.get("ideal_time_slots") or [])}
+    if "SUNSET" in slots:
+        return True
+    toks = _place_tokens(place)
+    if toks & {"sunset", "golden_hour"}:
+        return True
+    name_low = (place.get("name") or "").lower()
+    if any(
+        k in name_low
+        for k in (
+            "hoàng hôn", "sunset", "túi mơ to", "bình minh ơi", "cầu hôn",
+            "cầu tình yêu", "sông hàn", "hồ tây", "đầm lập an", "bến ninh kiều",
+            "sunset sanato", "mũi điện", "eo gió", "ghềnh bàng", "đồi vọng cảnh",
+        )
+    ):
+        return True
+    best = {str(x).upper() for x in (place.get("best_time_of_day") or [])}
+    return bool(
+        place.get("category") == "CAFE"
+        and "AFTERNOON" in best
+        and any(k in name_low for k in ("view đồi", "đồi thông", "thung lũng", "rừng thông"))
+    )
 
 
 def is_night_spot(place: dict[str, Any]) -> bool:
-    slots = {str(x).upper() for x in (place.get("ideal_time_slots") or [])}
-    if "NIGHT" in slots:
+    if is_nightlife_bar(place):
         return True
+    slots = {str(x).upper() for x in (place.get("ideal_time_slots") or [])}
+    if "NIGHT" in slots or "EVENING" in slots:
+        if place.get("category") not in ("FOOD", "STAY"):
+            return True
     toks = _place_tokens(place)
-    if "nightlife" in toks or "bar" in toks:
+    if toks & {"nightlife", "night_market", "bar", "pub", "cocktail", "acoustic"}:
         return True
     name_low = (place.get("name") or "").lower()
-    return any(k in name_low for k in ("chợ đêm", "phố đi bộ", "pub", "bar ", "cocktail", "beer", "lounge"))
+    if any(
+        k in name_low
+        for k in (
+            "chợ đêm", "night market", "phố đi bộ", "đèn lồng", "cầu rồng",
+            "bùi viện", "tạ hiện", "nhạc sống", "acoustic", "pub", "bar ",
+            "cocktail", "beer", "lounge", "rooftop",
+        )
+    ):
+        return True
+    om, _, is_24h = _open_close_hm(place)
+    if not is_24h and om >= 16 * 60 + 30 and place.get("category") not in ("FOOD", "STAY"):
+        return True
+    best = {str(x).upper() for x in (place.get("best_time_of_day") or [])}
+    return bool(best == {"EVENING"} and place.get("category") not in ("FOOD", "STAY"))
+
+
+def is_heat_sensitive_outdoor(place: dict[str, Any]) -> bool:
+    """True for sun-exposed outdoor sights/beaches/hills/waterfalls that should avoid 11:30-14:30 peak heat."""
+    env = str(place.get("environment") or "MIXED").upper()
+    if env == "INDOOR":
+        return False
+    if place.get("category") in ("STAY", "FOOD"):
+        return False
+    if env == "OUTDOOR":
+        return True
+    name_low = (place.get("name") or "").lower()
+    toks = _place_tokens(place)
+    if toks & {"nature", "hiking", "trekking", "beach", "waterfall", "garden", "adventure", "sunrise"}:
+        return True
+    return any(
+        k in name_low
+        for k in (
+            "thác", "đồi", "vườn", "bãi biển", "bãi ", "biển", "công viên",
+            "trek", "leo núi", "langbiang", "đỉnh", "thung lũng", "làng hoa",
+            "cầu vàng", "suối", "rừng", "đảo", "bán đảo", "hồ tuyền lâm",
+            "hồ xuân hương", "quảng trường", "bà nà", "ngũ hành sơn",
+        )
+    )
+
+
+def classify_exertion_level(place: dict[str, Any]) -> str:
+    """Classify physical exertion required (`LOW`, `MODERATE`, `HIGH`) honoring DB `energy_level` first."""
+    explicit = str(place.get("energy_level") or "").strip().lower()
+    if explicit == "low":
+        return "LOW"
+    if explicit == "medium":
+        return "MODERATE"
+    if explicit == "high":
+        return "HIGH"
+
+    cat = str(place.get("category") or "SIGHTSEEING").upper()
+    env = str(place.get("environment") or "MIXED").upper()
+    road = str(place.get("road_difficulty") or "EASY").upper()
+    name_low = (place.get("name") or "").lower()
+    tips_low = (place.get("tips") or "").lower()
+    hay = f"{name_low} {tips_low}"
+    toks = _place_tokens(place)
+
+    if cat in ("FOOD", "CAFE", "STAY"):
+        return "LOW"
+    if any(k in hay for k in ("spa", "massage", "onsen", "tắm khoáng", "suối khoáng", "xông hơi", "tiệm trà", "trà đạo", "thiền")):
+        return "LOW"
+    if road == "STEEP_PASS" or (toks & {"trekking", "hiking", "adventure", "canyoning", "climbing"}) or any(
+        k in hay
+        for k in (
+            "trek", "leo núi", "langbiang", "pinhatt", "canyoning", "zipline",
+            "trượt thác", "chèo sup", "kayak", "vượt thác", "đèo ", "thác datanla",
+            "thác pongour", "thác voi", "ngũ hành sơn", "fansipan", "hàm rồng",
+            "walking tour", "đi bộ khám phá", "chinh phục", "đỉnh ", "bà nà",
+            "vinwonders", "theme park", "khu du lịch mạo hiểm", "địa đạo", "hang động",
+        )
+    ):
+        return "HIGH"
+    if env == "INDOOR" or any(
+        k in name_low
+        for k in ("bảo tàng", "museum", "nhà thờ", "chùa", "dinh ", "gallery", "triển lãm", "viewpoint", "góc ngắm", "quảng trường")
+    ):
+        return "LOW"
+    return "MODERATE"
+
+
+def classify_activity_archetype(place: dict[str, Any]) -> str:
+    """Classify a venue into a fine-grained experiential archetype to prevent monotonous clustering.
+
+    Returns one of:
+    `NIGHTLIFE_BAR`, `DINING`, `SNACK_DESSERT`, `WELLNESS_RELAX`, `CAFE_RELAX`,
+    `MARKET_NIGHT`, `CULTURE_HERITAGE`, `NATURE_ACTIVE`, `NATURE_SCENIC`, `URBAN_LEISURE`.
+    """
+    if is_nightlife_bar(place):
+        return "NIGHTLIFE_BAR"
+    cat = str(place.get("category") or "SIGHTSEEING").upper()
+    name_low = (place.get("name") or "").lower()
+    tips_low = (place.get("tips") or "").lower()
+    hay = f"{name_low} {tips_low}"
+    toks = _place_tokens(place)
+
+    if cat == "FOOD":
+        return "SNACK_DESSERT" if is_dessert_or_snack(place) else "DINING"
+    if any(k in hay for k in ("spa", "massage", "onsen", "tắm khoáng", "suối khoáng", "xông hơi", "wellness", "yoga")):
+        return "WELLNESS_RELAX"
+    if cat == "CAFE" or any(k in name_low for k in ("cà phê", "coffee", "cafe", "tiệm trà", "bakery", "roastery")):
+        return "CAFE_RELAX"
+    if is_night_spot(place) or any(k in name_low for k in ("chợ đêm", "phố đi bộ", "night market", "chợ ", "trung tâm thương mại")):
+        return "MARKET_NIGHT"
+    if (toks & {"culture", "history", "architecture", "art", "museum", "workshop"}) or any(
+        k in name_low
+        for k in (
+            "bảo tàng", "museum", "nhà thờ", "chùa", "thiền viện", "dinh ", "biệt thự",
+            "ga ", "nhà ga", "làng cổ", "phố cổ", "di tích", "cung điện", "triển lãm",
+            "gallery", "workshop", "làng nghề", "tháp ", "đền ", "miếu ", "crazy house",
+        )
+    ):
+        return "CULTURE_HERITAGE"
+    exertion = classify_exertion_level(place)
+    if exertion == "HIGH" or (toks & {"trekking", "hiking", "adventure", "waterfall", "canyoning", "climbing"}) or any(
+        k in name_low for k in ("thác", "leo núi", "trek", "langbiang", "đỉnh ", "mạo hiểm", "cáp treo", "walking tour")
+    ):
+        return "NATURE_ACTIVE"
+    if (toks & {"nature", "garden", "lake", "beach", "view", "sunset", "sunrise", "cloud_hunting", "photo"}) or any(
+        k in name_low
+        for k in ("hồ ", "vườn", "đồi", "thung lũng", "rừng", "biển", "bãi ", "suối", "cầu ", "viewpoint", "hoàng hôn", "bình minh", "săn mây", "làng hoa", "công viên")
+    ):
+        return "NATURE_SCENIC"
+    return "URBAN_LEISURE"
+
+
+def is_relaxing_recovery_stop(place: dict[str, Any]) -> bool:
+    """True when a venue serves as a restorative / low-energy recovery stop for biological pacing."""
+    arch = classify_activity_archetype(place)
+    if arch in ("CAFE_RELAX", "WELLNESS_RELAX", "DINING", "SNACK_DESSERT"):
+        return True
+    if classify_exertion_level(place) == "LOW" and arch in ("CULTURE_HERITAGE", "NATURE_SCENIC"):
+        return True
+    return False
+
+
+def recommended_visit_slot(
+    place: dict[str, Any],
+    *,
+    temp_max_c: float = 26.0,
+    rain_prob_pct: int = 20,
+) -> str:
+    """Determine the optimal time-of-day slot role for a place given opening hours, venue nature & climate."""
+    cat = str(place.get("category") or "SIGHTSEEING").upper()
+    om, cm, is_24h = _open_close_hm(place)
+
+    if is_nightlife_bar(place):
+        return "LATE_NIGHT"
+    if is_night_spot(place):
+        return "EVENING"
+    if is_sunrise_spot(place):
+        return "SUNRISE"
+
+    if cat == "FOOD":
+        if not is_24h and om >= 16 * 60:
+            return "DINNER"
+        if not is_24h and cm <= 12 * 60:
+            return "BREAKFAST"
+        if is_dessert_or_snack(place):
+            return "AFTERNOON_SIGHT"
+        roles = infer_meal_roles(place)
+        if roles == ["DINNER"]:
+            return "DINNER"
+        if roles == ["BREAKFAST"]:
+            return "BREAKFAST"
+        if "LUNCH" in roles:
+            return "LUNCH"
+        if "DINNER" in roles:
+            return "DINNER"
+        if "BREAKFAST" in roles:
+            return "BREAKFAST"
+        return "AFTERNOON_SIGHT"
+
+    if not is_24h and om >= 16 * 60 + 30:
+        return "EVENING"
+    if not is_24h and cm <= 12 * 60 + 30:
+        return "MORNING_SIGHT"
+
+    if is_sunset_spot(place):
+        return "SUNSET"
+
+    env = str(place.get("environment") or "MIXED").upper()
+    best = {str(x).upper() for x in (place.get("best_time_of_day") or [])}
+    hot_or_rainy = temp_max_c >= 29.0 or rain_prob_pct >= 50
+
+    if env == "INDOOR" and hot_or_rainy and cat in ("SIGHTSEEING", "EXPERIENCE"):
+        return "MIDDAY_INDOOR"
+    if cat == "CAFE":
+        return "MIDDAY_INDOOR" if (env == "INDOOR" and temp_max_c >= 30.0) else "CAFE"
+    if is_heat_sensitive_outdoor(place) and temp_max_c >= 29.0:
+        return "MORNING_SIGHT"
+    if best == {"AFTERNOON"}:
+        return "AFTERNOON_SIGHT"
+    if best == {"EVENING"}:
+        return "EVENING"
+    return "MORNING_SIGHT"
 
 
 def is_dessert_or_snack(place: dict[str, Any]) -> bool:
@@ -110,14 +469,14 @@ def _open_close_hm(place: dict[str, Any]) -> tuple[int, int, bool]:
     close_s = str(hours.get("close") or "21:30")
     is_24h = open_s == "00:00" and close_s in ("23:59", "24:00")
     if is_24h:
-        return 0, 23 * 60 + 55, True
+        return 0, 23 * 60 + 59, True
     try:
         oh, om = map(int, open_s.split(":")[:2])
         ch, cm = map(int, close_s.split(":")[:2])
         o_min = oh * 60 + om
         c_min = ch * 60 + cm
         if c_min <= o_min:
-            c_min = min(23 * 60 + 55, c_min + 24 * 60)
+            c_min = min(23 * 60 + 59, c_min + 24 * 60)
         return o_min, c_min, False
     except Exception:
         return 7 * 60, 21 * 60 + 30, False
@@ -244,7 +603,539 @@ def group_affinity_score(place: dict[str, Any], travel_group: str) -> float:
             score -= 0.15
         if toks & {"coffee", "chill", "culture", "nature"}:
             score += 0.25
+
+    # Database solo_vibe & continuous solo_suitability_score weighting
+    solo_vibe = str(place.get("solo_vibe") or "").strip().lower()
+    raw_solo_score = place.get("solo_suitability_score")
+    if grp == "SOLO":
+        if solo_vibe == "romantic":
+            score -= 1.45
+        elif solo_vibe == "group_oriented":
+            score -= 0.65
+        elif solo_vibe == "introvert_friendly":
+            score += 0.55
+        if raw_solo_score is not None:
+            try:
+                score += (float(raw_solo_score) - 0.65) * 1.4
+            except Exception:
+                pass
+    elif grp == "COUPLE" and solo_vibe == "romantic":
+        score += 0.70
+    elif grp in ("FRIENDS", "FAMILY") and solo_vibe == "group_oriented":
+        score += 0.45
+
     return score
+
+
+# ==================== END-USER PROFILE FEASIBILITY & PERSONALIZATION ====================
+
+
+def _norm_notes(text: str) -> str:
+    import unicodedata
+
+    s = (text or "").lower().replace("đ", "d")
+    s = unicodedata.normalize("NFD", s)
+    return "".join(ch for ch in s if unicodedata.category(ch) != "Mn")
+
+
+def analyze_traveler_profile_context(
+    *,
+    profile: dict[str, Any] | None,
+    rider_profile: dict[str, Any] | None = None,
+    travel_group: str = "SOLO",
+    party: dict[str, int] | None = None,
+    pace: str = "BALANCED",
+    transport_mode: str = "LOCAL_ONLY",
+    trip_interests: set[str] | list[str] | None = None,
+) -> dict[str, Any]:
+    """Analyze the end-user profile, party composition, transport safety & dietary notes into
+    concrete scheduling constraints so every day is personalized, well-paced & physically feasible.
+    """
+    prof = profile or {}
+    rider = rider_profile or {}
+    grp = (travel_group or prof.get("default_group") or "SOLO").upper()
+    pace_key = (pace or prof.get("preferred_pace") or "BALANCED").upper()
+    mode = (transport_mode or prof.get("default_transport") or "LOCAL_ONLY").upper()
+    children = int((party or {}).get("children") or 0)
+    adults = max(1, int((party or {}).get("adults") or 1))
+
+    raw_notes = " ".join(
+        filter(None, [str(prof.get("dietary_notes") or ""), str(rider.get("dietary_or_notes") or "")])
+    ).strip()
+    notes_n = _norm_notes(raw_notes)
+
+    # 1. Fitness / physical exertion capacity
+    fitness = str(prof.get("fitness_level") or "MODERATE").upper()
+    if fitness not in ("LIGHT", "MODERATE", "ACTIVE"):
+        fitness = "MODERATE"
+    light_mobility_cues = (
+        "nguoi lon tuoi", "cao tuoi", "ong ba", "tre nho", "em be", "it di bo",
+        "khong di bo nhieu", "dau chan", "dau goi", "xe lan", "mang thai",
+        "bau", "suc khoe yeu", "met", "nhe nhang", "elderly", "wheelchair", "light walking",
+    )
+    if children > 0 or any(c in notes_n for c in light_mobility_cues):
+        fitness = "LIGHT"
+
+    # 2. Biological daily rhythm (wake-up & wrap-up clock)
+    rhythm = str(prof.get("daily_rhythm") or "BALANCED").upper()
+    if rhythm not in ("EARLY_BIRD", "BALANCED", "LATE_RISER"):
+        rhythm = "BALANCED"
+    if any(c in notes_n for c in ("day muon", "ngu nuong", "late riser", "khong day som")):
+        rhythm = "LATE_RISER"
+    elif any(c in notes_n for c in ("day som", "early bird", "san may som")):
+        rhythm = "EARLY_BIRD"
+
+    # 3. Rider / mountain-pass / night-riding safety constraints
+    experience = str(rider.get("experience_level") or "INTERMEDIATE").upper()
+    pass_comfort = str(rider.get("mountain_pass_comfort") or "MEDIUM").upper()
+    avoid_night_riding = bool(rider.get("avoid_night_riding", mode == "MOTORBIKE" and experience == "BEGINNER"))
+    if any(c in notes_n for c in ("khong di khuya", "ve som", "ngu som", "no late night")):
+        avoid_night_riding = True
+
+    allow_steep_pass = (
+        fitness != "LIGHT"
+        and grp != "FAMILY"
+        and children == 0
+        and not (mode == "MOTORBIKE" and (experience == "BEGINNER" or pass_comfort == "LOW"))
+        and not any(c in notes_n for c in ("so do cao", "khong di deo", "tranh deo"))
+    )
+    avoid_high_exertion = (
+        fitness == "LIGHT"
+        or (grp == "FAMILY" and children > 0)
+        or any(c in notes_n for c in ("khong leo nui", "khong trek", "tranh leo doc"))
+    )
+
+    # 4. Daily start/end window & pacing budgets
+    if rhythm == "EARLY_BIRD":
+        full_start_m = 7 * 60 + 30
+        full_end_m = 20 * 60 + 45
+    elif rhythm == "LATE_RISER":
+        full_start_m = 9 * 60 + 30
+        full_end_m = 22 * 60 + 15
+    else:
+        full_start_m = (8 * 60) if pace_key == "PACKED" else (8 * 60 + 30)
+        full_end_m = 21 * 60 + 30
+
+    if fitness == "LIGHT" or children > 0:
+        full_start_m = max(full_start_m, 8 * 60 + 30)
+        full_end_m = min(full_end_m, 20 * 60 + 45)
+    if any(c in notes_n for c in ("khong di khuya", "ve som", "ngu som")):
+        full_end_m = min(full_end_m, 20 * 60 + 30)
+
+    allow_sunrise = (
+        rhythm != "LATE_RISER"
+        and fitness != "LIGHT"
+        and children == 0
+    )
+    allow_late_night = (
+        children == 0
+        and not any(c in notes_n for c in ("khong di khuya", "ve som", "ngu som"))
+    )
+
+    stop_caps = {
+        "LIGHT": {"RELAXED": 4, "BALANCED": 5, "PACKED": 6},
+        "MODERATE": {"RELAXED": 5, "BALANCED": 6, "PACKED": 7},
+        "ACTIVE": {"RELAXED": 5, "BALANCED": 6, "PACKED": 8},
+    }
+    max_stops_full_day = stop_caps[fitness].get(pace_key, 6)
+    if children > 0:
+        max_stops_full_day = min(max_stops_full_day, 5 if pace_key != "PACKED" else 6)
+
+    min_rest_buffer_min = (
+        15 if (fitness == "LIGHT" or children > 0 or pace_key == "RELAXED")
+        else (5 if (fitness == "ACTIVE" and pace_key == "PACKED") else 10)
+    )
+    duration_scale = (
+        1.12 if (fitness == "LIGHT" or pace_key == "RELAXED")
+        else (0.95 if (fitness == "ACTIVE" and pace_key == "PACKED") else 1.0)
+    )
+    max_daily_transit_min = 95 if (fitness == "LIGHT" or children > 0) else (165 if fitness == "ACTIVE" else 135)
+    max_evening_radius_km = 3.5 if (mode == "MOTORBIKE" and avoid_night_riding) else 15.0
+
+    # 5. Dietary & atmosphere preferences parsed from user notes
+    dietary_flags = {
+        "vegetarian": any(k in notes_n for k in ("an chay", "chay", "vegetarian", "vegan", "thuan chay")),
+        "no_seafood": any(k in notes_n for k in ("khong hai san", "di ung hai san", "khong an hai san", "no seafood")),
+        "no_alcohol": any(k in notes_n for k in ("khong ruou", "khong bia", "khong bar", "no alcohol")),
+        "quiet_preference": any(k in notes_n for k in ("yen tinh", "it dong", "tranh on", "quiet", "calm")),
+        "avoid_spicy": any(k in notes_n for k in ("khong cay", "khong an cay", "no spicy")),
+    }
+
+    profile_styles = expand_interests(prof.get("travel_styles") or [])
+    trip_exp = expand_interests(trip_interests or [])
+    preferred_stay_style = str(prof.get("preferred_stay_style") or "HOTEL").upper()
+
+    summary_parts = [
+        f"thể lực {'nhẹ nhàng' if fitness == 'LIGHT' else ('năng động' if fitness == 'ACTIVE' else 'vừa phải')}",
+        f"giờ giấc {'dậy sớm' if rhythm == 'EARLY_BIRD' else ('khởi hành muộn' if rhythm == 'LATE_RISER' else 'cân bằng')}",
+    ]
+    if children > 0:
+        summary_parts.append(f"có {children} trẻ em")
+    if dietary_flags["vegetarian"]:
+        summary_parts.append("ưu tiên món chay")
+    if dietary_flags["no_seafood"]:
+        summary_parts.append("tránh hải sản")
+    if dietary_flags["no_alcohol"]:
+        summary_parts.append("tránh bar/rượu bia")
+    if not allow_steep_pass:
+        summary_parts.append("tránh đường đèo dốc")
+
+    return {
+        "fitness_level": fitness,
+        "daily_rhythm": rhythm,
+        "preferred_pace": pace_key,
+        "preferred_stay_style": preferred_stay_style,
+        "budget_tier": str(prof.get("budget_tier") or "MODERATE").upper(),
+        "travel_group": grp,
+        "adults": adults,
+        "children": children,
+        "full_day_start_m": full_start_m,
+        "full_day_end_m": full_end_m,
+        "allow_sunrise": allow_sunrise,
+        "allow_late_night": allow_late_night,
+        "allow_steep_pass": allow_steep_pass,
+        "avoid_high_exertion": avoid_high_exertion,
+        "avoid_night_riding": avoid_night_riding,
+        "max_stops_full_day": max_stops_full_day,
+        "min_rest_buffer_min": min_rest_buffer_min,
+        "duration_scale": duration_scale,
+        "max_daily_transit_min": max_daily_transit_min,
+        "max_evening_radius_km": max_evening_radius_km,
+        "dietary_flags": dietary_flags,
+        "raw_notes": raw_notes[:300],
+        "profile_interests": profile_styles,
+        "combined_interests": trip_exp | profile_styles,
+        "summary_vi": ", ".join(summary_parts),
+    }
+
+
+def profile_place_affinity(
+    place: dict[str, Any],
+    profile_ctx: dict[str, Any] | None,
+    stay_coords: tuple[float, float] | None = None,
+) -> float:
+    """Compute physical feasibility, dietary compliance, and personal preference score for a place."""
+    if not profile_ctx:
+        return 0.0
+
+    score = 0.0
+    name_n = _norm_notes(str(place.get("name") or ""))
+    tips_n = _norm_notes(str(place.get("tips") or ""))
+    hay = f"{name_n} {tips_n}"
+    cat = str(place.get("category") or "SIGHTSEEING").upper()
+    road = str(place.get("road_difficulty") or "EASY").upper()
+    exertion = classify_exertion_level(place)
+    toks = _place_tokens(place)
+
+    # Physical feasibility, elevation steepness & road safety
+    elev = elevation_level(place)
+    raw_notes_n = _norm_notes(str(profile_ctx.get("raw_notes") or ""))
+    wants_walk_or_cycle = any(
+        k in raw_notes_n for k in ("di bo", "walking", "xe dap", "cycling", "dap xe", "walk")
+    )
+    if not profile_ctx.get("allow_steep_pass", True) and (road == "STEEP_PASS" or elev >= 5):
+        score -= 2.4
+    if (wants_walk_or_cycle or profile_ctx.get("fitness_level") == "LIGHT") and elev >= 4:
+        score -= 2.2 if elev == 5 else 1.4
+    elif wants_walk_or_cycle and elev <= 2:
+        score += 0.45
+    if profile_ctx.get("avoid_high_exertion", False):
+        if exertion == "HIGH":
+            score -= 2.6
+        elif exertion == "LOW":
+            score += 0.45
+    elif profile_ctx.get("fitness_level") == "ACTIVE" and exertion == "HIGH":
+        score += 0.45
+
+    if stay_coords and profile_ctx.get("fitness_level") == "LIGHT":
+        dist = tstore.haversine_km(stay_coords[0], stay_coords[1], float(place["lat"]), float(place["lng"]))
+        if dist <= 4.0:
+            score += 0.35
+        elif dist > 12.0:
+            score -= min(1.5, (dist - 12.0) * 0.1)
+
+    # Dietary & atmosphere restrictions
+    diet = profile_ctx.get("dietary_flags") or {}
+    if diet.get("vegetarian") and cat == "FOOD":
+        if any(k in hay for k in ("chay", "buffet rau", "rau ", "vegetarian", "vegan", "nam ")):
+            score += 2.2
+        elif any(k in hay for k in ("lau bo", "lau ga", "ga nuong", "nuong", "bbq", "hai san", "oc ", "thit", "bun bo", "steak", "bo to", "de ")):
+            score -= 2.8
+    if diet.get("no_seafood") and cat == "FOOD":
+        if any(k in hay for k in ("hai san", "oc ", "tom ", "cua ", "ghe ", "muc ", "ca hoi", "ca tam", "seafood")):
+            score -= 2.8
+    if diet.get("no_alcohol"):
+        if any(k in hay for k in ("pub", "bar ", "cocktail", "beer", "bia ", "wine", "lounge", "nhau")):
+            score -= 2.6
+    if diet.get("quiet_preference"):
+        if toks & {"chill", "relax", "garden", "nature", "culture"} or any(k in hay for k in ("yen tinh", "vuon", "chua", "ho ")):
+            score += 0.5
+        if any(k in hay for k in ("bar ", "club", "pub", "cho dem")):
+            score -= 0.8
+
+    # Secondary affinity from saved profile travel_styles
+    prof_interests = profile_ctx.get("profile_interests") or set()
+    if prof_interests:
+        score += min(0.75, len(prof_interests & toks) * 0.25)
+
+    return score
+
+
+# ==================== CHARACTERISTIC-AWARE DURATION ALLOCATION ====================
+
+_GENERIC_CATALOG_DURATIONS: dict[str, set[int]] = {
+    "SIGHTSEEING": {60, 75, 90},
+    "EXPERIENCE": {60, 75, 90},
+    "ACTIVITY": {60, 75, 90},
+    "CAFE": {60},
+    "FOOD": {50, 60},
+}
+
+
+def classify_duration_profile(place: dict[str, Any]) -> dict[str, Any]:
+    """Infer realistic visit duration bounds `(min_min, default_min, max_min, kind, label_vi)`
+    from the specific nature and scale of a venue rather than flat category defaults.
+    """
+    cat = str(place.get("category") or "SIGHTSEEING").upper()
+    subcat = str(place.get("subcategory") or "").upper()
+    name_n = f" {_norm_notes(str(place.get('name') or ''))} "
+    tips_n = _norm_notes(str(place.get("tips") or ""))
+    highlights_n = _norm_notes(" ".join(str(x) for x in (place.get("highlights") or [])))
+    hay = f"{name_n} {tips_n} {highlights_n}"
+    toks = _place_tokens(place)
+    raw_dur = int(place.get("visit_duration_minutes") or 0)
+    explicit_min = place.get("typical_duration_min")
+    explicit_max = place.get("typical_duration_max")
+    if explicit_min is not None and explicit_max is not None and not is_nightlife_bar(place):
+        try:
+            emin = max(15, int(explicit_min))
+            emax = max(emin, int(explicit_max))
+            if raw_dur and emin <= raw_dur <= emax and raw_dur not in _GENERIC_CATALOG_DURATIONS.get(cat, set()):
+                edef = raw_dur
+            else:
+                edef = int(round(((emin + emax) / 2.0) / 5.0) * 5)
+            return {
+                "kind": "DB_TYPED_DURATION",
+                "min_min": emin,
+                "default_min": max(emin, min(emax, edef)),
+                "max_min": emax,
+                "label_vi": "Thời lượng chuẩn theo cơ sở dữ liệu",
+            }
+        except Exception:
+            pass
+
+    if cat == "UTILITY" or subcat in ("EV_CHARGING", "FUEL", "REPAIR", "MEDICAL"):
+        if subcat == "EV_CHARGING" or "ev_charging" in toks or "tram sac" in name_n:
+            return {"kind": "EV_CHARGING", "min_min": 25, "default_min": 35, "max_min": 45, "label_vi": "Sạc xe điện"}
+        return {"kind": "UTILITY_STOP", "min_min": 15, "default_min": 20, "max_min": 35, "label_vi": "Điểm tiện ích"}
+
+    if cat == "EN_ROUTE_REST":
+        return {"kind": "EN_ROUTE_REST", "min_min": 20, "default_min": 25, "max_min": 40, "label_vi": "Trạm dừng chân"}
+
+    if cat == "STAY":
+        return {"kind": "STAY_MILESTONE", "min_min": 20, "default_min": 30, "max_min": 45, "label_vi": "Nhận / trả phòng"}
+
+    if is_nightlife_bar(place):
+        return {
+            "kind": "NIGHTLIFE_BAR",
+            "min_min": 90,
+            "default_min": 115,
+            "max_min": 120,
+            "label_vi": "Cocktail bar / Nightlife",
+        }
+
+    if cat in ("CAFE", "COFFEE"):
+        if any(k in name_n for k in ("tra sua", "take away", "mang di", "tra chanh")):
+            return {"kind": "CAFE_QUICK", "min_min": 30, "default_min": 40, "max_min": 55, "label_vi": "Giải khát nhanh"}
+        if any(
+            k in hay
+            for k in (
+                "view", "san may", "hoang hon", "rung thong", "thung lung",
+                "doi thong", "vuon hoa", "tui mo to", "binh minh oi", "cheo veooo", "roastery",
+            )
+        ):
+            return {"kind": "CAFE_SCENIC", "min_min": 50, "default_min": 65, "max_min": 85, "label_vi": "Cà phê ngắm cảnh"}
+        return {"kind": "CAFE_STANDARD", "min_min": 45, "default_min": 55, "max_min": 75, "label_vi": "Quán cà phê"}
+
+    if cat == "FOOD":
+        if any(
+            k in name_n
+            for k in (
+                " kem ", " che ", "sua dau nanh", "banh trang nuong", "an vat",
+                "bakery", "tiem banh", "yaourt", "sua chua", "tra sua",
+            )
+        ):
+            return {"kind": "FOOD_SNACK", "min_min": 25, "default_min": 35, "max_min": 50, "label_vi": "Ăn vặt / tráng miệng"}
+        if any(
+            k in name_n
+            for k in (
+                " lau ", "nuong", "bbq", "buffet", "nha hang", "restaurant",
+                "bistro", "steak", "hai san", "com nieu", "fine dining", "ga nuong", "tiec",
+            )
+        ):
+            return {"kind": "FOOD_SITDOWN", "min_min": 60, "default_min": 75, "max_min": 95, "label_vi": "Bữa ăn chính / lẩu nướng"}
+        if any(
+            k in name_n
+            for k in (
+                " pho ", " bun ", "banh can", "banh uot", "banh mi", "mi quang",
+                "hu tieu", " xoi ", "chao ", "com tam", "com ga", "com chay", "cao lau",
+            )
+        ):
+            return {"kind": "FOOD_CASUAL", "min_min": 35, "default_min": 45, "max_min": 60, "label_vi": "Quán ăn địa phương"}
+        return {"kind": "FOOD_STANDARD", "min_min": 45, "default_min": 55, "max_min": 75, "label_vi": "Ẩm thực"}
+
+    # SIGHTSEEING / EXPERIENCE / ACTIVITY — match specific venue scale & nature first!
+    # 1. Major theme parks, sprawling eco-villages, zoos, mountain summits & large adventure complexes (2h–3.5h)
+    if any(
+        k in name_n
+        for k in (
+            "thung lung tinh yeu", "lang cu lan", "langbiang", "lang biang",
+            "ba na", "vinwonders", "vinpearl", "sun world", "asia park",
+            "vuon thu", "zoodoo", " zoo ", "safari", "puppy farm",
+            "cong vien nuoc", "water park", "theme park", "amusement",
+            "to hop vui choi", "leo nui", "trekking", "chinh phuc dinh",
+            "suoi tien", "dam sen", "hon thom",
+        )
+    ):
+        return {
+            "kind": "MAJOR_COMPLEX_PARK",
+            "min_min": 120,
+            "default_min": 150,
+            "max_min": 210,
+            "label_vi": "Khu du lịch / tổ hợp lớn",
+        }
+
+    # 2. Cable car / adventure waterfall coaster complexes (1.5h–2.5h)
+    if any(k in name_n for k in ("cap treo", "cable car", "mang truot", "alpine coaster", "khu du lich")):
+        return {
+            "kind": "ADVENTURE_COMPLEX",
+            "min_min": 90,
+            "default_min": 115,
+            "max_min": 150,
+            "label_vi": "Khu du lịch / trải nghiệm tổng hợp",
+        }
+
+    # 3. Museums, historical palaces, art galleries, heritage complexes (1h20–2h15)
+    if any(
+        k in name_n
+        for k in (
+            "bao tang", "museum", "trien lam", "exhibition", "gallery", "art space",
+            "dinh bao dai", "dinh i", "dinh ii", "dinh iii", "dinh 1", "dinh 2", "dinh 3",
+            "dinh tinh truong", "biet dien", "hoang thanh", "kinh thanh", "di tich",
+            "crazy house", "biet thu hang nga", "nha tu", "di san", "pho co",
+            "ancient town", "van mieu", "bao dai", "lang khong", "lang tu duc", "lang minh mang",
+        )
+    ):
+        return {
+            "kind": "MUSEUM_HERITAGE",
+            "min_min": 80,
+            "default_min": 105,
+            "max_min": 135,
+            "label_vi": "Bảo tàng / dinh thự / di tích",
+        }
+
+    # 4. Night markets & evening walking streets (1h05–2h)
+    if any(k in name_n for k in ("cho dem", "cho am phu", "pho di bo", "night market", "walking street")):
+        return {
+            "kind": "NIGHT_MARKET",
+            "min_min": 65,
+            "default_min": 90,
+            "max_min": 120,
+            "label_vi": "Chợ đêm / phố đi bộ",
+        }
+
+    # 5. Quick photo stops, scenic squares, iconic statues/gates, viewpoints, bridges, mural alleys (20–45 min)
+    if any(
+        k in name_n
+        for k in (
+            "quang truong", " square ", "cong troi", "cay thong co don",
+            "photo stop", "quick photo", "chup anh", "check-in", "check in",
+            "song ao", "viewpoint", "diem ngam", "dai quan sat", "tuong dai",
+            "monument", "statue", "thap dong ho", "clock tower", "con doc",
+            "doc nha bo", "doc suong", " hem ", "bich hoa", "cau tinh yeu",
+            "cau xoay", "cau rong", "cau vang", "vong xoay", "cot moc",
+            " gate ", " tower ", "lookout", "scenic point", "landmark",
+        )
+    ) or (0 < raw_dur <= 35):
+        return {
+            "kind": "QUICK_PHOTO_STOP",
+            "min_min": 20,
+            "default_min": 30,
+            "max_min": 45,
+            "label_vi": "Điểm check-in / chụp ảnh nhanh",
+        }
+
+    # 6. Churches, cathedrals, pagodas, monasteries, historic railway stations (35–70 min)
+    if any(
+        k in name_n
+        for k in (
+            "nha tho", "chinh toa", "domaine", "chua ", "thien vien", "tu vien",
+            "pagoda", "temple", "cathedral", "church", "ga da lat", "nha ga",
+            "nha hat", "cao dang su pham", "den tho", "mieu ",
+        )
+    ):
+        return {
+            "kind": "TEMPLE_CHURCH_ARCH",
+            "min_min": 35,
+            "default_min": 50,
+            "max_min": 70,
+            "label_vi": "Nhà thờ / chùa / kiến trúc",
+        }
+
+    # 7. Waterfalls, botanical gardens, tea hills, lakes/beaches, workshops & active outdoor nature (1h15–2h10)
+    if any(
+        k in name_n
+        for k in (
+            "thac ", "waterfall", "vuon hoa", "vuon ", "botanical", "doi che",
+            "tea hill", "farm", "nong trai", "kayak", " sup ", "cheo thuyen",
+            "truot co", "truot phao", "workshop", "lam gom", "lam nen", "candle",
+            "bai bien", "beach", " dao ", "island", "suoi ", "ho tuyen lam",
+            "rung thong", "thung lung", "duong ham dieu khac", "san may",
+            "binh minh", "cong vien", "lang hoa", "doi co hong",
+        )
+    ):
+        return {
+            "kind": "NATURE_ACTIVITY",
+            "min_min": 75,
+            "default_min": 95,
+            "max_min": 130,
+            "label_vi": "Thiên nhiên / vườn / trải nghiệm",
+        }
+
+    return {
+        "kind": "STANDARD_SIGHT",
+        "min_min": 45,
+        "default_min": 65,
+        "max_min": 90,
+        "label_vi": "Điểm tham quan",
+    }
+
+
+def estimate_visit_duration_minutes(
+    place: dict[str, Any],
+    *,
+    duration_scale: float = 1.0,
+    suggested_duration_min: int | None = None,
+) -> int:
+    """Allocate a realistic visit duration (rounded to 5 min) tailored to the venue's nature & traveler pace."""
+    prof = classify_duration_profile(place)
+    min_m = int(prof["min_min"])
+    default_m = int(prof["default_min"])
+    max_m = int(prof["max_min"])
+    cat = str(place.get("category") or "SIGHTSEEING").upper()
+
+    if suggested_duration_min is not None and suggested_duration_min > 0:
+        base = max(min_m, min(max_m, int(suggested_duration_min)))
+    else:
+        raw_dur = int(place.get("visit_duration_minutes") or 0)
+        generic_vals = _GENERIC_CATALOG_DURATIONS.get(cat, set())
+        if raw_dur > 0 and min_m <= raw_dur <= max_m and raw_dur not in generic_vals:
+            base = raw_dur
+        else:
+            base = default_m
+
+    scaled = int(round((base * float(duration_scale)) / 5.0)) * 5
+    return max(min_m, min(max_m, scaled))
 
 
 # ==================== BALANCED MULTI-ZONE SHORTLISTING ====================
@@ -260,13 +1151,14 @@ def build_planner_shortlist(
     must_include_ids: set[str],
     days_count: int,
     max_items: int = 56,
+    profile_ctx: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Build a diverse, multi-zone, multi-meal-role shortlist (~48-60 places) for LLM curation.
 
     Guarantees:
     - 100% of `must_include_ids` are always included.
     - Every available geographic cluster gets balanced representation (never starved by center POIs).
-    - Every key role (breakfast, lunch, dinner, cafe, sightseeing/sunrise) is represented.
+    - Every key role (breakfast, lunch, dinner, cafe, sightseeing/sunrise/night market/indoor) is represented.
     """
     expanded = expand_interests(interests)
     target_size = max(32, min(max_items, max(44, days_count * 12)))
@@ -276,12 +1168,14 @@ def build_planner_shortlist(
         ihits = len(expanded & toks)
         dist = tstore.haversine_km(stay_coords[0], stay_coords[1], float(p["lat"]), float(p["lng"]))
         g_bonus = group_affinity_score(p, travel_group)
+        p_bonus = profile_place_affinity(p, profile_ctx, stay_coords=stay_coords)
         rating = float(p.get("rating") or 4.5)
-        sunrise_bonus = 0.8 if ("cloud_hunting" in expanded and is_sunrise_spot(p)) else 0.0
+        allow_sun = True if not profile_ctx else bool(profile_ctx.get("allow_sunrise", True))
+        sunrise_bonus = 0.8 if (allow_sun and "cloud_hunting" in expanded and is_sunrise_spot(p)) else 0.0
         # Slight penalty for suspicious 24h default hours on food venues unless clearly named
         _, _, is_24h = _open_close_hm(p)
         h_pen = -0.25 if (is_24h and p.get("category") == "FOOD") else 0.0
-        return rating + ihits * 0.55 + g_bonus + sunrise_bonus + h_pen - min(dist, 25.0) * 0.025
+        return rating + ihits * 0.55 + g_bonus + p_bonus + sunrise_bonus + h_pen - min(dist, 25.0) * 0.025
 
     chosen: list[dict[str, Any]] = []
     chosen_ids: set[str] = set()
@@ -327,6 +1221,7 @@ def build_planner_shortlist(
 
     role_buckets: list[tuple[str, Any, int]] = [
         ("SUNRISE", lambda p: is_sunrise_spot(p), 3),
+        ("NIGHT_EVENING", lambda p: is_night_spot(p), 3),
         ("BREAKFAST", lambda p: p["category"] == "FOOD" and "BREAKFAST" in infer_meal_roles(p), max(4, days_count + 1)),
         ("LUNCH", lambda p: p["category"] == "FOOD" and "LUNCH" in infer_meal_roles(p), max(5, days_count + 2)),
         ("DINNER", lambda p: p["category"] == "FOOD" and "DINNER" in infer_meal_roles(p), max(5, days_count + 2)),
@@ -362,29 +1257,63 @@ Nhiệm vụ: từ danh sách ứng viên `shortlist` đã xác thực và hồ 
 NGUYÊN TẮC BẮT BUỘC (TUYỆT ĐỐI TUÂN THỦ):
 1. CHỈ được dùng `place_id` tồn tại chính xác trong `shortlist`. TUYỆT ĐỐI KHÔNG tự bịa địa điểm hay đổi mã `place_id`.
 2. Mỗi `place_id` chỉ xuất hiện TỐI ĐA 1 LẦN trong toàn bộ chuyến đi (không lặp lại giữa các ngày).
-3. Mọi điểm có `"pinned": true` (người dùng đã ghim) BẮT BUỘC phải xuất hiện trong lịch trình, xếp vào ngày cùng `zone` hoặc gần nhất.
-4. GOM CỤM ĐỊA LÝ THEO NGÀY:
-   - Mỗi ngày trọn vẹn (`FULL`) tập trung tối đa 1 khu vực/hướng chính (`zone`), tuyệt đối không chạy ngược qua 2 đầu thành phố trong cùng 1 ngày (ví dụ không ghép Cầu Đất với Tà Nung trong cùng ngày).
-   - Ngày đến (`ARRIVAL`) và Ngày về (`DEPARTURE`) ưu tiên các điểm gần trung tâm (`CENTER` / `DALAT_CENTER`) hoặc gần nơi lưu trú (`km_from_stay` nhỏ).
-5. MẠCH THỜI GIAN SINH HỌC & ẨM THỰC TỰ NHIÊN:
-   - Nếu sở thích có săn mây/bình minh (`cloud_hunting`/`sunrise`) và ngày trọn vẹn không mưa lớn: có thể mở đầu bằng 1 điểm `SUNRISE` rồi `BREAKFAST`.
-   - Thứ tự chuẩn 1 ngày trọn vẹn: (`SUNRISE` tuỳ chọn) -> (`BREAKFAST` hoặc `MORNING_SIGHT`) -> `LUNCH` (món mặn no bụng, mở 11:30-13:30) -> `AFTERNOON_SIGHT` / `CAFE` hoặc `SUNSET` (15:30-17:30) -> `DINNER` (18:00-20:30, lẩu/nướng/nhà hàng/đặc sản tối) -> (`EVENING` tuỳ chọn).
-   - Không xếp 2 quán ăn cùng kiểu món trong cùng 1 ngày (VD: không ăn 2 bữa lẩu hay 2 bữa bánh căn cùng ngày).
-   - Không ép 2 quán cà phê trong 1 ngày nếu sở thích người dùng KHÔNG có `cafe`/`coffee`/`relax`.
-   - Không xếp quán ăn tối/chợ đêm vào buổi sáng, không xếp đồ ngọt/ăn vặt làm bữa trưa hoặc bữa tối chính.
+3. TUYỆT ĐỐI GIỮ ĐỦ 100% ĐIỂM NGƯỜI DÙNG ĐÃ CHỌN & PHÂN BỔ ĐỀU QUA CÁC NGÀY (PACING & DISTRIBUTION):
+   - Mọi điểm có `"pinned": true` BẮT BUỘC phải xuất hiện trong lịch trình cuối cùng — không bao giờ được bỏ sót.
+   - Nếu điểm có `"pinned_day": N` (> 0), BẮT BUỘC xếp đúng vào Ngày N.
+   - KHÔNG DỒN TẤT CẢ ĐIỂM MONG MUỐN VÀO MỘT NGÀY DUY NHẤT: Trên chuyến đi nhiều ngày (`days >= 2`), hãy phân bổ hợp lý các điểm `"pinned": true` rải đều qua toàn bộ các ngày (trung bình 1–2 điểm mong muốn/ngày; tôn trọng gợi ý `suggested_day` nếu có). CHỈ nhóm 2–3 điểm mong muốn vào cùng một ngày khi chúng thực sự nằm sát nhau trong cùng một tiểu khu vực (cách nhau `<= 2.2 km`, ví dụ Hồ Tuyền Lâm & Thiền viện Trúc Lâm) và tổng thời lượng vẫn thoải mái.
+4. PHÂN BỔ THỜI LƯỢNG THAM QUAN THỰC TẾ THEO ĐẶC THÙ ĐỊA ĐIỂM (DURATION ALLOCATION):
+   - TUYỆT ĐỐI KHÔNG gán thời lượng cào bằng (ví dụ 60–90 phút cho mọi điểm). BẮT BUỘC đặt `suggested_duration_min` nằm trong khoảng `[dur_min, dur_max]` dựa trên bản chất thực tế của từng địa điểm (`dur_kind`):
+     • Điểm chụp ảnh / check-in nhanh, quảng trường, cổng trời, tượng đài, dốc phố (`QUICK_PHOTO_STOP`): chỉ **20–40 phút**.
+     • Nhà thờ, chùa, ga cổ, công trình kiến trúc nhỏ (`TEMPLE_CHURCH_ARCH`): **40–60 phút**.
+     • Quán ăn địa phương / ăn sáng nhanh (`FOOD_CASUAL`): **40–55 phút**; ăn vặt (`FOOD_SNACK`): **25–40 phút**; lẩu/nướng/nhà hàng chính (`FOOD_SITDOWN`): **70–90 phút**.
+     • Cà phê thường (`CAFE_STANDARD`): **45–60 phút**; cà phê ngắm cảnh/săn mây (`CAFE_SCENIC`): **60–75 phút**.
+     • Bảo tàng, dinh thự, triển lãm, di tích lớn (`MUSEUM_HERITAGE`): **90–120 phút** (luôn nhiều thời gian hơn rõ rệt so với điểm chụp ảnh nhanh).
+     • Thác, vườn hoa, đồi chè, chợ đêm, workshop (`NATURE_ACTIVITY`, `NIGHT_MARKET`): **80–115 phút**.
+     • Khu du lịch lớn, tổ hợp vui chơi, cáp treo, sở thú, chinh phục đỉnh núi (`ADVENTURE_COMPLEX`, `MAJOR_COMPLEX_PARK`): **110–180 phút**.
+5. SẮP XẾP THÔNG MINH CÁC ĐIỂM LIỀN KỀ (SMART SEQUENCING OF ADJACENT LOCATIONS — TOÀN DIỆN 4 YẾU TỐ):
+   Khi nối tiếp hai điểm dừng liên tiếp (A → B → C), BẮT BUỘC đánh giá đồng thời cả 4 yếu tố:
+   - **Thời gian (Time):** Đảm bảo điểm đến đúng khung giờ tối ưu (săn mây đầu sáng, ăn trưa 11:00–13:30, hoàng hôn 15:30–17:45, chợ đêm 19:00–21:30, cocktail bar 22:00–00:00) và đủ thời lượng thực tế trước giờ đóng cửa. Không xếp 2 quán ăn chính liên tiếp.
+   - **Khoảng cách & Chống chạy zíc-zắc (Distance):** Mỗi ngày trọn vẹn (`FULL`) tập trung tối đa 1 khu vực/hướng chính (`zone`); sắp các điểm liền kề theo lộ trình một chiều thuận tuyến (từ nơi ở → dọc cung đường → quay về), tuyệt đối tránh kiểu chạy đi–quay lại–rồi chạy ra lại cùng hướng (zig-zag) và không ghép 2 đầu thành phố đối lập (VD: Cầu Đất vs Tà Nung). Ngày đến (`ARRIVAL`) và Ngày về (`DEPARTURE`) ưu tiên điểm gần trung tâm / nơi lưu trú (`km` nhỏ).
+   - **Thời tiết theo khung buổi (Weather):** Đọc kỹ dự báo từng khung buổi trong `days` (`morning_rain_prob_pct`, `midday_rain_prob_pct`, `afternoon_rain_prob_pct`, `midday_temp_c`):
+     • Nếu buổi sáng mưa cao (`morning_rain_prob_pct >= 55`) và chiều tạnh: xếp điểm `INDOOR` (bảo tàng, dinh thự, cà phê trong nhà) vào buổi sáng, đẩy điểm ngoài trời / leo núi / thác sang buổi chiều khô ráo.
+     • Nếu buổi chiều mưa cao (`afternoon_rain_prob_pct >= 55`) và sáng tạnh: xếp hoạt động ngoài trời / hiking vào buổi sáng khô ráo, chuyển điểm `INDOOR` vào buổi chiều mưa.
+     • Nếu giữa trưa nắng gắt (`midday_temp_c >= 29` / `peak_heat_risk: true`): tuyệt đối tránh điểm ngoài trời / hiking trong khung 11:30–14:30; dùng `LUNCH` và `MIDDAY_INDOOR` làm khoảng đệm mát mẻ.
+   - **Hồ sơ người dùng, Đa dạng hoạt động, Cờ Metadata & Nhịp sinh học (User Profile, Metadata Flags & Biological Rhythms):**
+     • **GOM CỤM ĐỊA LÝ (`zone_id` / `route_tag`) & ĐỘ DỐC (`elevation_level` 1–5):** Ưu tiên xếp các điểm cùng `zone_id` vào chung 1 buổi/ngày; nếu người dùng đi bộ/xe đạp hoặc `fitness_level == "LIGHT"`, tránh các điểm `elevation_level >= 4` (đèo/dốc cao).
+     • **GHIM CHẶT BÌNH MINH / HOÀNG HÔN (`sunset_sunrise_dependent: true`):** Nếu điểm có `celestial: "sunrise"` (săn mây), BẮT BUỘC xếp khung `SUNRISE` (`05:00–06:00`); nếu `celestial: "sunset"`, BẮT BUỘC xếp khung `SUNSET` (`17:00–18:00`).
+     • **CHUYỂN ĐỔI THỜI TIẾT (`rain_friendly` / `rain_score` 0.0–1.0):** Khi dự báo mưa buổi chiều (`afternoon_rain_prob_pct >= 55`), tự động thay các điểm `outdoor` (`rain_friendly: false`) bằng điểm `rain_friendly: true` (`rain_score >= 0.70` như bảo tàng nghệ thuật, workshop gốm/vẽ, cà phê trong nhà).
+     • **PHÙ HỢP SOLO & AN TOÀN BAN ĐÊM (`solo_vibe`, `solo_score`, `night_safe` 1–5):** Với du khách đi 1 mình (`SOLO`), hạn chế/phạt trọng số các điểm `solo_vibe: "romantic"` (ăn tối cặp đôi lãng mạn) và TUYỆT ĐỐI KHÔNG xếp điểm có `night_safe <= 2` (đèo tối, đường rừng vắng như Tà Nung, Cầu Đất, Đồi Đa Phú) sau hoàng hôn (`>= 18:00`).
+     • **CHỐNG NHÀM CHÁN (ACTIVITY VARIATION):** Tuyệt đối KHÔNG xếp 2 quán cà phê (`CAFE_RELAX`) liền kề nhau hoặc nhồi 3 quán cà phê trong cùng 1 ngày; không xếp liên tiếp 2–3 điểm cùng bản chất `archetype` (ví dụ 2 bảo tàng/chùa sát nhau, hay 2–3 điểm vận động mạnh liên tiếp). Mỗi ngày phải có sự pha trộn đa dạng giữa tham quan/thiên nhiên, văn hóa, ăn uống và nghỉ ngơi thư giãn.
+     • **QUẢN LÝ NĂNG LƯỢNG & NHỊP SINH HỌC (HUMAN BIOLOGICAL RHYTHMS):**
+       - Luân phiên giữa hoạt động tiêu hao năng lượng (`exertion: "HIGH"` / leo núi, thác, đi bộ nhiều) và điểm thư giãn phục hồi (`is_relaxing: true` / `exertion: "LOW"` như cà phê, spa, ngắm cảnh nhẹ, ăn uống). TUYỆT ĐỐI không xếp 2 điểm `exertion: "HIGH"` liền kề nhau.
+       - **Đỉnh năng lượng buổi sáng (08:00–11:30):** Ưu tiên xếp hoạt động thể chất / ngoài trời tốn sức vào buổi sáng khi cơ thể còn sung sức (trừ khi sáng mưa).
+       - **Khoảng chùng năng lượng đầu giờ chiều (13:00–15:15 — Natural Post-Lunch Dip):** Sau bữa trưa, cơ thể tự nhiên giảm năng lượng; ưu tiên xếp hoạt động nhẹ nhàng phục hồi (`CAFE_RELAX`, `WELLNESS_RELAX`, spa, bảo tàng/không gian trong nhà mát mẻ) vào khung 13:00–15:15 — TUYỆT ĐỐI tránh xếp leo núi/trekking/đi bộ cường độ cao ngay sau bữa trưa.
+       - **Khung giờ ăn sinh học chuẩn (Standard Biological Meal Times):** Bữa sáng `07:00–09:30`, Bữa trưa `11:30–13:30`, Bữa tối `18:00–20:00` (cách nhau hợp lý >= 3.5 tiếng, không xếp bữa chính vào giờ ngẫu nhiên như 10:15 hay 15:45).
+       - Giảm tổng quãng đường di chuyển cho hồ sơ `fitness_level == "LIGHT"`, `RELAXED` hoặc `FAMILY` có trẻ em.
+6. THỜI ĐIỂM THAM QUAN TỐI ƯU (RECOMMENDED VISIT TIMES & TRÁNH NẮNG NÓNG ĐỈNH ĐIỂM):
+   - Tôn trọng trường `best_slot` và `roles` của từng điểm:
+     • Điểm săn mây / bình minh (`SUNRISE`) xếp đầu sáng (chỉ khi hồ sơ người dùng `allow_sunrise: true` hoặc điểm được ghim).
+     • Điểm ngoài trời phơi nắng (`heat_sensitive: true`, bãi biển, thác, đồi, vườn, công viên): ưu tiên xếp vào buổi sáng mát (`MORNING_SIGHT`, 07:30–11:00) hoặc chiều muộn / hoàng hôn (`AFTERNOON_SIGHT` / `SUNSET`, 15:00–17:45).
+     • TRÁNH NẮNG NÓNG GIỮA TRƯA (11:30–14:30): Khi ngày có `peak_heat_risk: true` hoặc `temp_max_c >= 29`, tuyệt đối KHÔNG xếp điểm ngoài trời nắng gắt vào khung 11:30–14:30; thay vào đó hãy xếp `LUNCH` và `MIDDAY_INDOOR` (bảo tàng, triển lãm, kiến trúc trong nhà) hoặc `CAFE` có máy lạnh/mái che vào khung giữa trưa.
+     • Chợ đêm, phố đi bộ, đèn lồng, nhạc sống sớm (`best_slot: "EVENING"`): BẮT BUỘC xếp vào buổi tối (`EVENING`, 19:00–21:30), tuyệt đối không xếp vào buổi sáng/trưa.
+     • NIGHTLIFE & COCKTAIL BAR (`is_nightlife_bar: true` — cocktail bar, speakeasy, pub, lounge, wine/rooftop bar):
+       - BẮT BUỘC dùng `slot_role: "LATE_NIGHT"` (khung tối muộn **22:00–00:00**, thời lượng thư giãn dài **90–120 phút**). TUYỆT ĐỐI KHÔNG xếp cocktail bar vào buổi sáng, buổi trưa, buổi chiều hay khung hoàng hôn!
+       - GIỚI HẠN CỨNG **TỐI ĐA 1 BAR / ĐÊM**: Mỗi ngày/đêm chỉ được xếp tối đa **1 địa điểm** có `is_nightlife_bar: true`. Nếu người dùng chọn nhiều quán bar, BẮT BUỘC tách mỗi quán sang một đêm khác nhau. Không xếp bar vào ngày về (`DEPARTURE`).
+   - Thứ tự chuẩn 1 ngày trọn vẹn: (`SUNRISE` tuỳ chọn) -> (`BREAKFAST` hoặc `MORNING_SIGHT`) -> `LUNCH` -> (`MIDDAY_INDOOR` / `CAFE` nếu nắng hoặc mưa) -> `AFTERNOON_SIGHT` / `SUNSET` -> `DINNER` -> (`EVENING` tuỳ chọn) -> (`LATE_NIGHT` tối đa 1 cocktail bar/đêm nếu phù hợp).
+   - Không xếp 2 quán ăn cùng kiểu món trong cùng 1 ngày; không ép 2 quán cà phê nếu người dùng không chọn `cafe`/`coffee`/`relax`; không xếp đồ ngọt/ăn vặt làm bữa trưa/tối chính.
 6. GIỜ MỞ CỬA & THỜI GIAN ĐẾN/VỀ:
    - Kiểm tra trường `open` và `close` của từng điểm để xếp đúng khung buổi (`slot_role`).
-   - Ngày đến (`ARRIVAL`): chỉ xếp các điểm phù hợp sau `arrival_time` (nếu đến sau 15:30 chỉ xếp 2 điểm chiều/tối; sau 19:00 chỉ xếp 1 bữa tối).
+   - Ngày đến (`ARRIVAL`): chỉ xếp các điểm phù hợp sau `arrival_time` (nếu đến sau 15:30 chỉ xếp 2 điểm chiều/tối; sau 19:00 chỉ xếp bữa tối + điểm ghim).
    - Ngày về (`DEPARTURE`): chỉ xếp các điểm buổi sáng/trưa kết thúc trước `departure_time` (nếu về trước 11:30 chỉ xếp 1 điểm sáng gần nơi ở).
-7. CÁ NHÂN HÓA THEO NHÓM ĐI (`travel_group`):
-   - `FAMILY`: ưu tiên điểm `EASY`, rộng rãi, tránh quán bar/nhậu khuya và đường đèo dốc.
-   - `COUPLE`: ưu tiên view đẹp, cafe lãng mạn, ngắm hoàng hôn, ăn tối ấm cúng.
-   - `FRIENDS`: ưu tiên lẩu/nướng, điểm vui chơi trải nghiệm, check-in, chợ đêm.
-   - `SOLO`: ưu tiên quán đặc sản địa phương tiện đi 1 mình, cafe chill, di chuyển gọn gàng.
+7. CÁ NHÂN HÓA & TÍNH KHẢ THI THỂ LỰC THEO HỒ SƠ NGƯỜI DÙNG (`traveler_profile`):
+   - Phân tích kỹ `traveler_profile` (`fitness_level`, `daily_rhythm`, `avoid_high_exertion`, `allow_steep_pass`, `avoid_night_riding`, `max_stops_full_day`, `dietary_flags`, `children`):
+     • `fitness_level == "LIGHT"` hoặc có trẻ em / ghi chú ít đi bộ / người lớn tuổi: giảm mật độ điểm (`<= max_stops_full_day`), tránh điểm `exertion: "HIGH"` hoặc `road: "STEEP_PASS"` (trừ khi người dùng ghim), không xếp 2 điểm vận động mạnh liền kề nhau.
+     • `daily_rhythm == "LATE_RISER"`: khởi đầu thong thả sau 09:30, không ép `SUNRISE` 05:30; `EARLY_BIRD`: có thể khởi hành sớm 07:30 để tận hưởng khí trời mát.
+     • `dietary_flags`: tuân thủ nghiêm túc ăn chay (`vegetarian`), dị ứng hải sản (`no_seafood`), không rượu bia (`no_alcohol`), thích yên tĩnh (`quiet_preference`).
+     • `FAMILY`: ưu tiên điểm `EASY`, rộng rãi, tránh quán bar/nhậu khuya; `COUPLE`: view đẹp, hoàng hôn, ăn tối ấm cúng; `FRIENDS`: lẩu/nướng, trải nghiệm, chợ đêm; `SOLO`: đặc sản gọn gàng, cafe chill.
 8. THÍCH ỨNG THỜI TIẾT: Ngày nào có `rain_prob_pct >= 50` hãy ưu tiên điểm `env: "INDOOR"` hoặc `"MIXED"` có mái che (đặc biệt buổi chiều).
 9. TÔN TRỌNG NGÂN SÁCH: tổng `avg_vnd` các điểm ăn chơi nên nằm gọn trong `remaining_activity_budget_vnd`.
-10. SỐ ĐIỂM MỖI NGÀY ĐÚNG NHỊP ĐỘ (`pace`):
-    - `RELAXED`: 4-5 điểm/ngày trọn; `BALANCED`: 5-6 điểm/ngày trọn; `PACKED`: 6-7 điểm/ngày trọn.
+10. SỐ ĐIỂM MỖI NGÀY ĐÚNG NHỊP ĐỘ & THỂ LỰC (`max_stops_full_day`): không vượt quá `traveler_profile.max_stops_full_day` điểm/ngày trọn (trừ khi có nhiều điểm ghim).
 11. VIẾT TIẾNG VIỆT TỰ NHIÊN, GỌN ĐẸP:
     - `day_theme`: ngắn gọn, truyền cảm hứng (6-12 từ, nêu rõ khu vực & trải nghiệm chính).
     - `reason_vi` cho từng điểm: đúng 1 câu ngắn (tối đa 18 từ) giải thích vì sao điểm này hợp thời điểm/sở thích/nhóm đi.
@@ -416,11 +1345,13 @@ ITINERARY_JSON_SCHEMA: dict[str, Any] = {
                                         "BREAKFAST",
                                         "MORNING_SIGHT",
                                         "LUNCH",
+                                        "MIDDAY_INDOOR",
                                         "AFTERNOON_SIGHT",
                                         "CAFE",
                                         "SUNSET",
                                         "DINNER",
                                         "EVENING",
+                                        "LATE_NIGHT",
                                     ],
                                 },
                                 "suggested_duration_min": {"type": "integer"},
@@ -454,8 +1385,15 @@ def curate_itinerary_with_ai(
     remaining_activity_budget_vnd: int | None,
     must_include_ids: set[str],
     traveler_notes: str = "",
+    explicit_day_pins: dict[str, int] | None = None,
+    suggested_pin_days: dict[str, int] | None = None,
+    profile_ctx: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any] | None, dict[str, Any]]:
     """Invoke `gpt-6.2-sol` (or Gemini fallback) to curate a multi-day itinerary over `shortlist`."""
+    pinned_days_map = explicit_day_pins or {}
+    suggested_days_map = suggested_pin_days or {}
+    dur_scale = float((profile_ctx or {}).get("duration_scale") or 1.0)
+    max_trip_temp = max((float(d.get("temp_max_c") or 26.0) for d in day_specs), default=26.0)
     compact_places: list[dict[str, Any]] = []
     for p in shortlist:
         oh = p.get("opening_hours") or {}
@@ -465,23 +1403,71 @@ def curate_itinerary_with_ai(
         pmin = int(p.get("price_min_vnd") or 0)
         pmax = int(p.get("price_max_vnd") or pmin)
         avg_vnd = int(round((pmin + max(pmin, pmax)) / 2))
-        compact_places.append({
-            "id": p["place_id"],
+        pid = p["place_id"]
+        dur_prof = classify_duration_profile(p)
+        est_dur = estimate_visit_duration_minutes(p, duration_scale=dur_scale)
+        entry: dict[str, Any] = {
+            "id": pid,
             "name": p["name"],
             "cat": p["category"],
             "zone": zone_fn(p),
+            "zone_id": p.get("zone_id") or zone_fn(p).lower(),
+            "route_tag": p.get("route_tag") or "",
+            "elevation_level": elevation_level(p),
             "km": dist_km,
             "open": str(oh.get("open") or "07:00"),
             "close": str(oh.get("close") or "21:30"),
             "vnd": avg_vnd,
-            "dur": int(p.get("visit_duration_minutes") or 60),
+            "dur": est_dur,
+            "dur_min": int(dur_prof["min_min"]),
+            "dur_max": int(dur_prof["max_min"]),
+            "dur_kind": str(dur_prof["kind"]),
             "env": p.get("environment") or "MIXED",
+            "venue_type": p.get("venue_type") or str(p.get("environment") or "MIXED").lower(),
+            "rain_friendly": is_rain_friendly(p),
+            "rain_score": round(rain_tolerance(p), 2),
+            "heat_sensitive": is_heat_sensitive_outdoor(p),
+            "is_nightlife_bar": is_nightlife_bar(p),
+            "sunset_sunrise_dependent": bool(p.get("sunset_sunrise_dependent", False)),
+            "celestial": celestial_pin_window(p),
+            "tod": list(p.get("time_of_day_tags") or []),
+            "exertion": classify_exertion_level(p),
+            "energy_level": p.get("energy_level") or classify_exertion_level(p).lower(),
+            "archetype": classify_activity_archetype(p),
+            "is_relaxing": is_relaxing_recovery_stop(p),
+            "solo_vibe": p.get("solo_vibe") or "neutral",
+            "solo_score": round(float(p.get("solo_suitability_score") if p.get("solo_suitability_score") is not None else 0.75), 2),
+            "night_safe": night_safety_level(p),
             "road": p.get("road_difficulty") or "EASY",
             "rating": float(p.get("rating") or 4.5),
+            "best_slot": recommended_visit_slot(p, temp_max_c=max_trip_temp),
             "roles": infer_meal_roles(p) if p["category"] == "FOOD" else infer_ideal_slots(p),
             "tags": sorted(_place_tokens(p))[:6],
-            "pinned": p["place_id"] in must_include_ids,
-        })
+            "pinned": pid in must_include_ids,
+        }
+        if pid in pinned_days_map:
+            entry["pinned_day"] = int(pinned_days_map[pid])
+        elif pid in suggested_days_map:
+            entry["suggested_day"] = int(suggested_days_map[pid])
+        compact_places.append(entry)
+
+    compact_profile = None
+    if profile_ctx:
+        compact_profile = {
+            "fitness_level": profile_ctx["fitness_level"],
+            "daily_rhythm": profile_ctx["daily_rhythm"],
+            "adults": profile_ctx["adults"],
+            "children": profile_ctx["children"],
+            "allow_sunrise": profile_ctx["allow_sunrise"],
+            "allow_late_night": profile_ctx["allow_late_night"],
+            "allow_steep_pass": profile_ctx["allow_steep_pass"],
+            "avoid_high_exertion": profile_ctx["avoid_high_exertion"],
+            "avoid_night_riding": profile_ctx["avoid_night_riding"],
+            "max_stops_full_day": profile_ctx["max_stops_full_day"],
+            "min_rest_buffer_min": profile_ctx["min_rest_buffer_min"],
+            "dietary_flags": profile_ctx["dietary_flags"],
+            "summary_vi": profile_ctx["summary_vi"],
+        }
 
     request_payload = {
         "destination": destination_name,
@@ -496,6 +1482,7 @@ def curate_itinerary_with_ai(
             "address": stay.get("address", ""),
             "zone": zone_fn(stay) if stay.get("lat") is not None else "CENTER",
         } if stay else None,
+        "traveler_profile": compact_profile,
         "traveler_notes": traveler_notes[:300] if traveler_notes else "",
         "days": day_specs,
         "shortlist": compact_places,

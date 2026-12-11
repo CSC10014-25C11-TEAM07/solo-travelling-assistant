@@ -46,11 +46,13 @@ export default function Register() {
     }
     setBusy(true);
     try {
-      await register(account, password);
-      await login(account, password);
+      const reg = await register(account, password);
+      if (!reg?.access_token) {
+        await login(account, password);
+      }
       setAccount(account);
       await refreshAll();
-      router.replace('/(tabs)');
+      router.replace('/onboarding');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Không thể tạo tài khoản.');
     } finally {

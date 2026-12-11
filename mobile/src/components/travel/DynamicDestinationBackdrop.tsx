@@ -11,10 +11,12 @@ import Animated, {
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
 import { resolveAssetUrl } from '@/features/plan/api';
+import { useDesktopLayout } from '@/hooks/use-desktop-layout';
 import { useAppTheme } from '@/theme/ThemeProvider';
+import { optimizePreviewImageUrl } from '@/utils/image-url';
 
 const FALLBACK_SKY_PHOTO =
-  'https://images.unsplash.com/photo-1469474968028-56623f02e42e?auto=format&fit=crop&w=1080&q=80';
+  'https://images.unsplash.com/photo-1469474968028-56623f02e42e?auto=format&fit=crop&w=1920&q=88';
 
 /**
  * Dynamic full-bleed destination background with smooth crossfade transitions and
@@ -30,9 +32,12 @@ export function DynamicDestinationBackdrop({
   height?: number;
 }) {
   const { theme } = useAppTheme();
+  const { isDesktop } = useDesktopLayout();
   const reducedMotion = useReducedMotion();
 
-  const resolvedUri = resolveAssetUrl(imageUrl) || FALLBACK_SKY_PHOTO;
+  const resolvedUri =
+    optimizePreviewImageUrl(resolveAssetUrl(imageUrl), { isDesktop, variant: 'hero' }) ||
+    FALLBACK_SKY_PHOTO;
 
   const [currentLayer, setCurrentLayer] = useState({ key: destinationKey, uri: resolvedUri });
   const [previousLayer, setPreviousLayer] = useState<{ key: string; uri: string } | null>(null);
@@ -65,6 +70,27 @@ export function DynamicDestinationBackdrop({
 
   const gradId = `dest-veil-${destinationKey.replace(/[^a-z0-9]/gi, '') || 'default'}`;
   const baseGradId = `sky-base-${destinationKey.replace(/[^a-z0-9]/gi, '') || 'default'}`;
+  const veilStops = isDesktop
+    ? [
+        { offset: '0%', stopColor: '#EFF3FF', stopOpacity: '0.97' },
+        { offset: '25%', stopColor: '#EFF3FF', stopOpacity: '0.92' },
+        { offset: '37%', stopColor: '#EFF3FF', stopOpacity: '0.66' },
+        { offset: '49%', stopColor: '#C6DBEF', stopOpacity: '0.18' },
+        { offset: '62%', stopColor: '#C6DBEF', stopOpacity: '0.05' },
+        { offset: '82%', stopColor: '#EFF3FF', stopOpacity: '0.68' },
+        { offset: '94%', stopColor: theme.bg, stopOpacity: '0.96' },
+        { offset: '100%', stopColor: theme.bg, stopOpacity: '1' },
+      ]
+    : [
+        { offset: '0%', stopColor: '#EFF3FF', stopOpacity: '0.98' },
+        { offset: '26%', stopColor: '#EFF3FF', stopOpacity: '0.92' },
+        { offset: '39%', stopColor: '#EFF3FF', stopOpacity: '0.68' },
+        { offset: '51%', stopColor: '#C6DBEF', stopOpacity: '0.20' },
+        { offset: '64%', stopColor: '#C6DBEF', stopOpacity: '0.06' },
+        { offset: '79%', stopColor: '#EFF3FF', stopOpacity: '0.66' },
+        { offset: '92%', stopColor: theme.bg, stopOpacity: '0.96' },
+        { offset: '100%', stopColor: theme.bg, stopOpacity: '1' },
+      ];
 
   return (
     <View
@@ -81,8 +107,8 @@ export function DynamicDestinationBackdrop({
       >
         <Defs>
           <LinearGradient id={baseGradId} x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0%" stopColor="#D7ECFF" stopOpacity="1" />
-            <Stop offset="55%" stopColor="#B8DFFF" stopOpacity="1" />
+            <Stop offset="0%" stopColor="#9ECAE1" stopOpacity="1" />
+            <Stop offset="55%" stopColor="#C6DBEF" stopOpacity="1" />
             <Stop offset="100%" stopColor={theme.bg} stopOpacity="1" />
           </LinearGradient>
         </Defs>
@@ -121,13 +147,14 @@ export function DynamicDestinationBackdrop({
       >
         <Defs>
           <LinearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.94" />
-            <Stop offset="20%" stopColor="#EAF4FF" stopOpacity="0.72" />
-            <Stop offset="36%" stopColor="#DCEEFF" stopOpacity="0.22" />
-            <Stop offset="56%" stopColor="#DCEEFF" stopOpacity="0.06" />
-            <Stop offset="76%" stopColor="#EAF4FF" stopOpacity="0.58" />
-            <Stop offset="91%" stopColor={theme.bg} stopOpacity="0.94" />
-            <Stop offset="100%" stopColor={theme.bg} stopOpacity="1" />
+            {veilStops.map(stop => (
+              <Stop
+                key={stop.offset}
+                offset={stop.offset}
+                stopColor={stop.stopColor}
+                stopOpacity={stop.stopOpacity}
+              />
+            ))}
           </LinearGradient>
         </Defs>
         <Rect x="0" y="0" width="100" height="100" fill={`url(#${gradId})`} />
