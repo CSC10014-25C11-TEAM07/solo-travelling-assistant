@@ -29,7 +29,7 @@
       "extends": "demo",
       "environment": "production",
       "channel": "main",
-      "env": { "EXPO_PUBLIC_API_URL": "https://dangdao2007.pythonanywhere.com" },
+      "env": { "EXPO_PUBLIC_API_URL": "https://solo-travelling-assistant.up.railway.app" },
       "autoIncrement": true
     }
   }
