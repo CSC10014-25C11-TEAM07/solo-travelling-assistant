@@ -36,13 +36,6 @@ async def lifespan(app):
 
 def create_app(plan_provider=mock_plan, option_validator=None, *, catalog_provider=None, gemini_adapt=False):
     app = FastAPI(title="Solo Travelling Assistant", lifespan=lifespan)
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1|192\.168(?:\.\d{1,3}){2})(:\d+)?$",
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
     app.state.plan_provider = plan_provider
     app.state.option_validator = option_validator
     app.state.catalog_provider = catalog_provider
