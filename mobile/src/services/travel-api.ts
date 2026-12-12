@@ -2,25 +2,14 @@
  * Typed API Client for Solo Travelling v3 Commercial Platform (/api/v3).
  */
 
-import * as SecureStore from 'expo-secure-store';
-import { Platform } from 'react-native';
+import { request, saveToken } from '@/features/plan/api';
 
-import { request } from '@/features/plan/api';
-
-async function persistToken(tokenValue: string) {
-  if (Platform.OS === 'web') {
-    if (typeof localStorage !== 'undefined') localStorage.setItem('access_token', tokenValue);
-  } else {
-    await SecureStore.setItemAsync('access_token', tokenValue);
-  }
-}
-
-export async function quickGuestLogin(): Promise<{
+export async function quickGuestLogin(staySignedIn = true): Promise<{
   access_token: string;
   user: { user_id: string; username: string };
 }> {
   const data = await request('/api/v1/auth/demo-login', { method: 'POST' }, false);
-  await persistToken(data.access_token);
+  await saveToken(data.access_token, staySignedIn);
   return data;
 }
 

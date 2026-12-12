@@ -21,6 +21,7 @@ import {
   fonts,
   mapWeatherIconName,
   spacing,
+  surfaceMetrics,
   type AppIconName,
   type AppPalette,
 } from '@/theme/highland';
@@ -63,8 +64,8 @@ export function IconBadge({
   bg: string;
   size?: 'sm' | 'md' | 'lg';
 }) {
-  const box = size === 'sm' ? 32 : size === 'lg' ? 44 : 38;
-  const r = size === 'sm' ? 8 : size === 'lg' ? 12 : 10;
+  const box = size === 'sm' ? surfaceMetrics.iconBoxSize : size === 'lg' ? 44 : 38;
+  const r = size === 'sm' ? surfaceMetrics.iconBoxRadius : size === 'lg' ? 12 : 10;
   const iSize = size === 'sm' ? 16 : size === 'lg' ? 22 : 18;
 
   return (
@@ -317,6 +318,47 @@ export function ActionButton({
 }
 
 /**
+ * Unified flat toast banner used consistently across every screen.
+ */
+export function ToastBanner({
+  message,
+  tone = 'success',
+  style,
+}: {
+  message: string;
+  tone?: 'success' | 'info' | 'danger';
+  style?: StyleProp<ViewStyle>;
+}) {
+  const { theme } = useAppTheme();
+  const bg =
+    tone === 'danger' ? theme.dangerSoft : tone === 'info' ? theme.primarySoft : theme.successSoft;
+  const border =
+    tone === 'danger'
+      ? theme.dangerBorder
+      : tone === 'info'
+        ? theme.primaryBorder
+        : theme.successBorder;
+  const fg =
+    tone === 'danger' ? theme.danger : tone === 'info' ? theme.primary : theme.success;
+  const icon: AppIconName =
+    tone === 'danger' ? 'warning' : tone === 'info' ? 'info' : 'checkCircle';
+
+  return (
+    <View
+      accessibilityRole="alert"
+      style={[
+        styles.toastBanner,
+        { backgroundColor: bg, borderColor: border },
+        style,
+      ]}
+    >
+      <AppIcon name={icon} size={16} color={fg} weight="fill" />
+      <Text style={[styles.toastBannerText, { color: fg }]}>{message}</Text>
+    </View>
+  );
+}
+
+/**
  * Vector Phosphor weather icon mapped from Open-Meteo icon string & rain probability.
  */
 export function WeatherConditionIcon({
@@ -388,14 +430,29 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   sectionTitle: {
-    fontSize: 16,
-    lineHeight: 24,
-    letterSpacing: -0.2,
+    fontSize: surfaceMetrics.sectionTitleSize,
+    lineHeight: surfaceMetrics.sectionTitleLineHeight,
+    letterSpacing: -0.25,
   },
   sectionSub: {
     fontSize: 12.5,
     lineHeight: 20,
     fontFamily: fonts.sans,
+  },
+  toastBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 13,
+    paddingVertical: 11,
+    borderRadius: surfaceMetrics.toastRadius,
+    borderWidth: 1,
+  },
+  toastBannerText: {
+    flex: 1,
+    fontSize: 12.5,
+    lineHeight: 18,
+    fontFamily: fonts.sansBold,
   },
   actionBtn: {
     minHeight: FLAT_CONTROL_METRICS.ctaHeight,

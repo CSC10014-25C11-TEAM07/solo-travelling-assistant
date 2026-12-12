@@ -33,7 +33,7 @@ import {
   type PlaceV3,
 } from '@/services/travel-api';
 import { useAppTheme } from '@/theme/ThemeProvider';
-import { fonts, getCategoryMeta, radius, spacing, type AppIconName } from '@/theme/highland';
+import { fonts, getCategoryMeta, spacing, surfaceMetrics, type AppIconName } from '@/theme/highland';
 import { optimizePreviewImageUrl } from '@/utils/image-url';
 import { formatPosterMetaLine, formatShortAreaTag } from '@/utils/poster-card';
 import { chunkItems } from '@/utils/responsive';
@@ -880,7 +880,7 @@ export default function SearchEngineScreen() {
                 hitSlop={8}
                 accessibilityRole="button"
                 accessibilityLabel="Đóng tùy chọn sắp xếp"
-                style={[styles.sortSheetClose, { backgroundColor: theme.bg }]}
+                style={[styles.sortSheetClose, { backgroundColor: theme.surface, borderColor: theme.border }]}
               >
                 <AppIcon name="close" size={16} color={theme.ink} weight="bold" />
               </Pressable>
@@ -1104,9 +1104,9 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
   },
   historyCard: {
-    borderRadius: radius.xl,
+    borderRadius: surfaceMetrics.cardRadius,
     borderWidth: 1,
-    padding: 14,
+    padding: 16,
     gap: 12,
   },
   sectionHeaderRow: {
@@ -1122,18 +1122,18 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   sectionIconBox: {
-    width: 32,
-    height: 32,
-    borderRadius: radius.sm,
+    width: surfaceMetrics.iconBoxSize,
+    height: surfaceMetrics.iconBoxSize,
+    borderRadius: surfaceMetrics.iconBoxRadius,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
   },
   sectionTitle: {
-    fontSize: 17,
-    lineHeight: 24,
+    fontSize: surfaceMetrics.sectionTitleSize,
+    lineHeight: surfaceMetrics.sectionTitleLineHeight,
     fontFamily: fonts.sansBold,
-    letterSpacing: -0.2,
+    letterSpacing: -0.25,
   },
   sectionSub: {
     fontSize: 12,
@@ -1228,7 +1228,7 @@ const styles = StyleSheet.create({
   placeGridCard: {
     flex: 1,
     aspectRatio: 4 / 5,
-    borderRadius: 16,
+    borderRadius: surfaceMetrics.cardRadius,
     borderWidth: 1,
     overflow: 'hidden',
     position: 'relative',
@@ -1330,16 +1330,16 @@ const styles = StyleSheet.create({
     paddingVertical: 18,
   },
   emptyStateCard: {
-    borderRadius: radius.xl,
+    borderRadius: surfaceMetrics.cardRadius,
     borderWidth: 1,
     padding: 22,
     alignItems: 'center',
     gap: 10,
   },
   emptyIconCircle: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+    width: 48,
+    height: 48,
+    borderRadius: surfaceMetrics.tileRadius,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1397,8 +1397,8 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   sortSheet: {
-    borderTopLeftRadius: radius.xxl,
-    borderTopRightRadius: radius.xxl,
+    borderTopLeftRadius: surfaceMetrics.sheetRadius,
+    borderTopRightRadius: surfaceMetrics.sheetRadius,
     borderTopWidth: 1,
     paddingHorizontal: spacing.md,
     paddingTop: 10,
@@ -1420,13 +1420,15 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   sortSheetTitle: {
-    fontSize: 16.5,
+    fontSize: 19,
     fontFamily: fonts.sansBold,
+    letterSpacing: -0.3,
   },
   sortSheetClose: {
-    width: 34,
-    height: 34,
-    borderRadius: 8,
+    width: surfaceMetrics.closeBtnSize,
+    height: surfaceMetrics.closeBtnSize,
+    borderRadius: surfaceMetrics.controlRadius,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1439,7 +1441,7 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingHorizontal: 14,
     paddingVertical: 12,
-    borderRadius: radius.lg,
+    borderRadius: surfaceMetrics.tileRadius,
     borderWidth: 1,
   },
   sortOptionLabel: {

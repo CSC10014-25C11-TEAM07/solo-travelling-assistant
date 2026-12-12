@@ -1295,8 +1295,11 @@ def update_trip_meta(trip_id: str, user_id: str, updates: dict[str, Any]) -> dic
         values: list[Any] = []
         for col in ("title", "status", "budget_vnd", "pace", "transport_mode", "travel_group", "arrival_time", "departure_time"):
             if col in updates and updates[col] is not None:
+                val = " ".join(str(updates[col]).split()) if col == "title" else updates[col]
+                if col == "title" and (len(val) < 2 or len(val) > 140):
+                    continue
                 fields.append(f"{col} = ?")
-                values.append(updates[col])
+                values.append(val)
         if "is_active" in updates and updates["is_active"] is not None:
             fields.append("is_active = ?")
             values.append(1 if updates["is_active"] else 0)

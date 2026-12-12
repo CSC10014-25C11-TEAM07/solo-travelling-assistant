@@ -40,7 +40,7 @@ import {
   type PlaceV3,
 } from '@/services/travel-api';
 import { useAppTheme } from '@/theme/ThemeProvider';
-import { displayFonts, fonts, radius, spacing } from '@/theme/highland';
+import { displayFonts, fonts, spacing, surfaceMetrics } from '@/theme/highland';
 import { optimizePreviewImageUrl } from '@/utils/image-url';
 
 export default function HomeDiscoveryScreen() {
@@ -252,7 +252,7 @@ export default function HomeDiscoveryScreen() {
                 },
               ]}
             >
-              <AppIcon name="sparkle" size={18} color={theme.primary} weight="regular" />
+              <AppIcon name="sparkle" size={18} color={theme.primary} weight="fill" />
             </Pressable>
           </View>
 
@@ -904,7 +904,7 @@ const styles = StyleSheet.create({
   },
   frostedWidget: {
     flex: 1,
-    borderRadius: radius.lg,
+    borderRadius: surfaceMetrics.cardRadius,
     borderWidth: 1,
     padding: 14,
     gap: 8,
@@ -954,7 +954,7 @@ const styles = StyleSheet.create({
     fontFamily: fonts.monoBold,
   },
   forecastCard: {
-    borderRadius: radius.lg,
+    borderRadius: surfaceMetrics.cardRadius,
     borderWidth: 1,
     padding: 14,
     gap: 10,
@@ -991,8 +991,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    padding: 12,
-    borderRadius: radius.md,
+    paddingHorizontal: 13,
+    paddingVertical: 11,
+    borderRadius: surfaceMetrics.toastRadius,
     borderWidth: 1,
   },
   toastText: {
@@ -1069,7 +1070,7 @@ const styles = StyleSheet.create({
     height: 6,
   },
   tripCard: {
-    borderRadius: radius.lg,
+    borderRadius: surfaceMetrics.cardRadius,
     borderWidth: 1,
     padding: 16,
     gap: 10,
@@ -1086,7 +1087,7 @@ const styles = StyleSheet.create({
     gap: 5,
     paddingHorizontal: 9,
     paddingVertical: 4,
-    borderRadius: radius.pill,
+    borderRadius: surfaceMetrics.chipRadius,
   },
   tripBadgeText: {
     fontSize: 10.5,
@@ -1115,7 +1116,7 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingHorizontal: 10,
     paddingVertical: 8,
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     gap: 2,
   },
   tripStatLabel: {
@@ -1133,7 +1134,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   plannerBanner: {
-    borderRadius: radius.lg,
+    borderRadius: surfaceMetrics.cardRadius,
     borderWidth: 1,
     padding: 18,
     gap: 14,
@@ -1219,13 +1220,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
     padding: 14,
-    borderRadius: radius.lg,
+    borderRadius: surfaceMetrics.cardRadius,
     borderWidth: 1,
   },
   socialIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: radius.md,
+    width: 42,
+    height: 42,
+    borderRadius: surfaceMetrics.controlRadius,
     alignItems: 'center',
     justifyContent: 'center',
   },

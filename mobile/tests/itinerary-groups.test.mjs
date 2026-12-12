@@ -1,13 +1,21 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import {
   buildItineraryGroups,
+  buildLinearItinerary,
   classifyReplanChange,
+  formatDurationBadge,
   getFixedMilestoneKind,
+  getTimeOfDayPeriod,
   isReturnToStayItem,
   parseReplanDiffLine,
 } from '../src/utils/itinerary-groups.ts';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const SAMPLE_ITEMS = [
   {
@@ -107,4 +115,80 @@ test('parseReplanDiffLine & classifyReplanChange parse Before/After diffs accura
 
   const a4 = parseReplanDiffLine('—');
   assert.equal(classifyReplanChange(b3, a4), 'REMOVE');
+});
+
+test('getTimeOfDayPeriod & formatDurationBadge map clock times and durations cleanly', () => {
+  assert.equal(getTimeOfDayPeriod('07:30'), 'MORNING');
+  assert.equal(getTimeOfDayPeriod('11:29'), 'MORNING');
+  assert.equal(getTimeOfDayPeriod('11:30'), 'NOON');
+  assert.equal(getTimeOfDayPeriod('13:45'), 'NOON');
+  assert.equal(getTimeOfDayPeriod('14:00'), 'AFTERNOON');
+  assert.equal(getTimeOfDayPeriod('17:59'), 'AFTERNOON');
+  assert.equal(getTimeOfDayPeriod('18:00'), 'EVENING');
+  assert.equal(getTimeOfDayPeriod('22:30'), 'EVENING');
+  assert.equal(getTimeOfDayPeriod(''), 'MORNING');
+
+  assert.equal(formatDurationBadge(45), '45p');
+  assert.equal(formatDurationBadge(60), '1g');
+  assert.equal(formatDurationBadge(90), '1g30p');
+  assert.equal(formatDurationBadge(0), '');
+  assert.equal(formatDurationBadge(undefined), '');
+});
+
+test('buildLinearItinerary keeps strict chronological order, inline periods, rail flags & terminal stay', () => {
+  const linear = buildLinearItinerary(SAMPLE_ITEMS);
+
+  // Strict chronological order preserved (visited stop stays in place at index 1)
+  assert.deepEqual(
+    linear.entries.map(e => e.item.item_id),
+    ['i-1', 'i-2', 'i-3', 'i-4']
+  );
+  assert.deepEqual(
+    linear.entries.map(e => e.orderNumber),
+    [1, 2, 3, 4]
+  );
+
+  // Terminal return-to-stay extracted cleanly
+  assert.equal(linear.returnToStayItem?.item_id, 'i-5');
+
+  // Time-of-day anchors fire only on period transitions (13:00 NOON -> 14:00 AFTERNOON)
+  assert.equal(linear.entries[0].period, 'NOON');
+  assert.equal(linear.entries[0].isPeriodStart, true);
+  assert.equal(linear.entries[0].fixedKind, 'CHECK_IN');
+  assert.equal(linear.entries[0].showTransitFromPrev, false);
+
+  assert.equal(linear.entries[1].period, 'AFTERNOON');
+  assert.equal(linear.entries[1].isPeriodStart, true);
+  assert.equal(linear.entries[1].showTransitFromPrev, true);
+
+  assert.equal(linear.entries[2].period, 'AFTERNOON');
+  assert.equal(linear.entries[2].isPeriodStart, false);
+  assert.equal(linear.entries[2].prevWasVisited, true);
+
+  // Last scheduled stop still links down into returnToStayItem
+  assert.equal(linear.entries[3].isLastScheduled, true);
+  assert.equal(linear.entries[3].hasNextNode, true);
+
+  // Stats accuracy
+  assert.equal(linear.stats.totalStops, 4);
+  assert.equal(linear.stats.visitedCount, 1);
+  assert.equal(linear.stats.remainingCount, 3);
+  assert.equal(linear.stats.progressPct, 25);
+  assert.equal(linear.stats.firstStartTime, '13:00');
+  assert.equal(linear.stats.lastEndTime, '18:00');
+  assert.equal(linear.stats.lastMovableIndex, 3);
+  assert.equal(linear.stats.periodCount, 2);
+
+  // Without returnToStayItem, final stop ends the rail
+  const noReturn = buildLinearItinerary(SAMPLE_ITEMS.slice(0, 4));
+  assert.equal(noReturn.returnToStayItem, null);
+  assert.equal(noReturn.entries[3].hasNextNode, false);
+});
+
+test('trip.tsx uses linear timeline display instead of grouped accordions', () => {
+  const tripSrc = fs.readFileSync(path.resolve(__dirname, '../src/app/(tabs)/trip.tsx'), 'utf8');
+  assert.match(tripSrc, /\bbuildLinearItinerary\b/);
+  assert.doesNotMatch(tripSrc, /\bbuildItineraryGroups\b/);
+  assert.doesNotMatch(tripSrc, /\baccordionWrap\b/);
+  assert.doesNotMatch(tripSrc, /\bcollapseAllBtn\b/);
 });

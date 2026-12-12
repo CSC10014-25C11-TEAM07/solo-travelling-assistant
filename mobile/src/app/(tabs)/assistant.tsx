@@ -18,6 +18,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AddToTripSheet } from '@/components/travel/AddToTripSheet';
 import { AssistantPromptComposer } from '@/components/travel/AssistantPromptComposer';
+import { ChatMarkdownText } from '@/components/travel/ChatMarkdownText';
 import {
   formatChatTimestamp,
   getKeyboardAvoidingBehavior,
@@ -48,7 +49,7 @@ import {
   type TripWizardPrefillV3,
 } from '@/services/travel-api';
 import { useAppTheme } from '@/theme/ThemeProvider';
-import { fonts, radius, spacing, type AppIconName } from '@/theme/highland';
+import { fonts, spacing, surfaceMetrics, type AppIconName } from '@/theme/highland';
 import { classifyReplanChange, parseReplanDiffLine } from '@/utils/itinerary-groups';
 
 const INCOMING_BUBBLE_BG = '#EFF3FF';
@@ -419,7 +420,12 @@ export default function AssistantConciergeScreen() {
               </Text>
             </View>
           </View>
-          <Text style={[styles.richBody, { color: theme.inkSecondary }]}>{w.advisory}</Text>
+          <ChatMarkdownText
+            content={w.advisory}
+            tone="subtle"
+            compact
+            baseTextStyle={styles.richBody}
+          />
         </View>
       );
     }
@@ -623,9 +629,12 @@ export default function AssistantConciergeScreen() {
             )}
 
             {!!activeOpt.summary && (
-              <Text style={[styles.replanSummary, { color: theme.inkSecondary }]}>
-                {activeOpt.summary}
-              </Text>
+              <ChatMarkdownText
+                content={activeOpt.summary}
+                tone="subtle"
+                compact
+                baseTextStyle={styles.replanSummary}
+              />
             )}
 
             {/* Icon-driven Before -> After Visual Comparison Rows */}
@@ -744,9 +753,12 @@ export default function AssistantConciergeScreen() {
                 ]}
               >
                 <AppIcon name="info" size={14} color={theme.primary} weight="fill" />
-                <Text style={[styles.tradeoffText, { color: theme.inkSecondary }]}>
-                  {activeOpt.tradeoff}
-                </Text>
+                <ChatMarkdownText
+                  content={activeOpt.tradeoff}
+                  tone="subtle"
+                  compact
+                  baseTextStyle={styles.tradeoffText}
+                />
               </View>
             )}
 
@@ -836,7 +848,7 @@ export default function AssistantConciergeScreen() {
               onPress={() => void Linking.openURL(`tel:${card.emergency_contact!.phone}`)}
               style={[styles.contactBtn, { backgroundColor: theme.surface, borderColor: theme.dangerBorder }]}
             >
-              <AppIcon name="phone" size={15} color={theme.danger} weight="duotone" />
+              <AppIcon name="phone" size={15} color={theme.danger} weight="fill" />
               <Text style={[styles.richTitle, { color: theme.danger }]}>
                 Gọi người thân: {card.emergency_contact.name || card.emergency_contact.phone}
               </Text>
@@ -912,7 +924,7 @@ export default function AssistantConciergeScreen() {
                   },
                 ]}
               >
-                <AppIcon name="article" size={17} color={theme.primary} weight="regular" />
+                <AppIcon name="article" size={17} color={theme.primary} weight="fill" />
               </Pressable>
 
               {messages.length > 0 && (
@@ -928,7 +940,7 @@ export default function AssistantConciergeScreen() {
                     },
                   ]}
                 >
-                  <AppIcon name="trash" size={17} color={theme.muted} weight="regular" />
+                  <AppIcon name="trash" size={17} color={theme.muted} weight="fill" />
                 </Pressable>
               )}
             </View>
@@ -1038,6 +1050,7 @@ export default function AssistantConciergeScreen() {
                     <View
                       style={[
                         styles.bubble,
+                        !isUser && (isDesktop ? styles.bubbleAiDesktop : styles.bubbleAi),
                         bubbleShape,
                         isUser
                           ? { backgroundColor: theme.paletteNavy }
@@ -1048,15 +1061,19 @@ export default function AssistantConciergeScreen() {
                             },
                       ]}
                     >
-                      <Text
-                        selectable
-                        style={[
-                          styles.bubbleText,
-                          { color: isUser ? '#FFFFFF' : theme.ink },
-                        ]}
-                      >
-                        {msg.content}
-                      </Text>
+                      {isUser ? (
+                        <Text
+                          selectable
+                          style={[
+                            styles.bubbleText,
+                            { color: '#FFFFFF' },
+                          ]}
+                        >
+                          {msg.content}
+                        </Text>
+                      ) : (
+                        <ChatMarkdownText content={msg.content} tone="assistant" />
+                      )}
                     </View>
                   </View>
 
@@ -1182,7 +1199,7 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     marginTop: 14,
     marginBottom: 72,
-    borderRadius: 16,
+    borderRadius: surfaceMetrics.cardRadius,
     borderWidth: 1,
     overflow: 'hidden',
   },
@@ -1224,9 +1241,9 @@ const styles = StyleSheet.create({
     borderWidth: 2,
   },
   headerTitle: {
-    fontSize: 16,
-    fontFamily: fonts.sansBold,
-    letterSpacing: -0.2,
+    fontSize: 18,
+    fontFamily: fonts.sansExtraBold,
+    letterSpacing: -0.25,
   },
   headerSub: {
     fontSize: 12,
@@ -1254,9 +1271,9 @@ const styles = StyleSheet.create({
     gap: 8,
     marginHorizontal: spacing.md,
     marginTop: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    borderRadius: radius.pill,
+    paddingHorizontal: 13,
+    paddingVertical: 10,
+    borderRadius: surfaceMetrics.toastRadius,
     borderWidth: 1,
     maxWidth: 760,
     alignSelf: 'center',
@@ -1394,6 +1411,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 15,
     paddingVertical: 11,
   },
+  bubbleAi: {
+    maxWidth: '84%',
+  },
+  bubbleAiDesktop: {
+    maxWidth: '86%',
+  },
   bubbleText: {
     fontSize: 14.5,
     fontFamily: fonts.sans,
@@ -1417,8 +1440,8 @@ const styles = StyleSheet.create({
     fontFamily: fonts.sansBold,
   },
   richBox: {
-    padding: 13,
-    borderRadius: 18,
+    padding: 14,
+    borderRadius: surfaceMetrics.cardRadius,
     borderWidth: 1,
     gap: 8,
   },
@@ -1453,7 +1476,7 @@ const styles = StyleSheet.create({
   hotlineBtn: {
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: radius.pill,
+    borderRadius: surfaceMetrics.chipRadius,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
@@ -1465,7 +1488,7 @@ const styles = StyleSheet.create({
   },
   contactBtn: {
     padding: 10,
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
@@ -1486,9 +1509,9 @@ const styles = StyleSheet.create({
     gap: 7,
   },
   quickChip: {
-    paddingHorizontal: 13,
-    paddingVertical: 8,
-    borderRadius: radius.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: surfaceMetrics.chipRadius,
     borderWidth: 1,
   },
   quickText: {
@@ -1512,7 +1535,7 @@ const styles = StyleSheet.create({
     borderRadius: 3.5,
   },
   generatedCard: {
-    borderRadius: radius.lg,
+    borderRadius: surfaceMetrics.cardRadius,
     borderWidth: 1.5,
     overflow: 'hidden',
   },
@@ -1551,8 +1574,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 5,
     paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: radius.pill,
+    paddingVertical: 5,
+    borderRadius: surfaceMetrics.chipRadius,
     borderWidth: 1,
   },
   generatedKpiText: {
@@ -1560,7 +1583,7 @@ const styles = StyleSheet.create({
     fontFamily: fonts.sansSemiBold,
   },
   replanCard: {
-    borderRadius: radius.lg,
+    borderRadius: surfaceMetrics.cardRadius,
     borderWidth: 1,
     overflow: 'hidden',
   },
@@ -1573,9 +1596,9 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
   },
   replanIconBox: {
-    width: 34,
-    height: 34,
-    borderRadius: radius.md,
+    width: surfaceMetrics.iconBoxSize,
+    height: surfaceMetrics.iconBoxSize,
+    borderRadius: surfaceMetrics.iconBoxRadius,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1587,7 +1610,7 @@ const styles = StyleSheet.create({
   replanDayPill: {
     paddingHorizontal: 8,
     paddingVertical: 2,
-    borderRadius: radius.pill,
+    borderRadius: surfaceMetrics.chipRadius,
   },
   replanDayPillText: {
     color: '#FFFFFF',
@@ -1619,7 +1642,7 @@ const styles = StyleSheet.create({
     gap: 5,
     paddingHorizontal: 11,
     paddingVertical: 6,
-    borderRadius: radius.pill,
+    borderRadius: surfaceMetrics.chipRadius,
     borderWidth: 1,
   },
   replanOptTabText: {
@@ -1635,7 +1658,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   diffCard: {
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     borderWidth: 1,
     padding: 10,
     gap: 6,
@@ -1650,7 +1673,7 @@ const styles = StyleSheet.create({
     gap: 5,
     paddingHorizontal: 8,
     paddingVertical: 3,
-    borderRadius: radius.pill,
+    borderRadius: surfaceMetrics.chipRadius,
     borderWidth: 1,
   },
   diffKindText: {
@@ -1664,7 +1687,7 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingHorizontal: 9,
     paddingVertical: 7,
-    borderRadius: radius.sm,
+    borderRadius: surfaceMetrics.chipRadius,
     borderWidth: 1,
   },
   diffRowAfter: {
@@ -1686,7 +1709,7 @@ const styles = StyleSheet.create({
     gap: 4,
     paddingHorizontal: 7,
     paddingVertical: 2,
-    borderRadius: radius.pill,
+    borderRadius: surfaceMetrics.chipRadius,
   },
   diffTimeText: {
     fontSize: 11,
@@ -1728,7 +1751,7 @@ const styles = StyleSheet.create({
     gap: 7,
     paddingHorizontal: 10,
     paddingVertical: 8,
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     borderWidth: 1,
   },
   tradeoffText: {
@@ -1743,7 +1766,7 @@ const styles = StyleSheet.create({
     gap: 7,
     paddingHorizontal: 12,
     paddingVertical: 9,
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     borderWidth: 1,
   },
   replanActions: {

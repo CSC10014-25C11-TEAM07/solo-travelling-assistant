@@ -123,6 +123,15 @@ def _is_return_to_stay_title(title: str) -> bool:
     return low.startswith("về nơi lưu trú") or low.startswith("return to stay")
 
 
+def _is_non_bar_cafe(place: dict[str, Any]) -> bool:
+    """True for daytime/relaxing cafes (excluding nightlife cocktail bars/pubs)."""
+    purpose = place_venue_purpose(place)
+    if purpose == "nightlife":
+        return False
+    cat = str(place.get("category") or "").upper()
+    return purpose == "cafe" or cat in ("CAFE", "COFFEE")
+
+
 def evaluate_day_carryover(
     day_items: list[dict[str, Any]],
     place_lookup: dict[str, dict[str, Any]] | None = None,
@@ -231,10 +240,13 @@ def _pick_recovery_candidate(
     target_zone_id: str,
     anchor_pt: tuple[float, float],
     target_time_m: int,
-    required_purpose: str | None = None,  # e.g. "food" for Hunger Guard, or None for any energy_cost > 0
+    required_purpose: str | None = None,  # e.g. "food" for Hunger Guard, or None for recovery/post-lunch
     post_lunch_only: bool = False,
     rain_risk: bool = False,
     block_early_morning: bool = False,
+    avoid_cafe: bool = False,
+    avoid_food: bool = False,
+    allow_gentle_attraction: bool = False,
     travel_group: str = "SOLO",
     profile_ctx: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
@@ -251,14 +263,24 @@ def _pick_recovery_candidate(
         purpose = place_venue_purpose(c)
         if purpose == "nightlife":
             continue
+        if avoid_cafe and _is_non_bar_cafe(c):
+            continue
+        if avoid_food and required_purpose != "food" and purpose == "food":
+            continue
         if no_alcohol and place_serves_alcohol(c):
             continue
         if required_purpose is not None:
             if purpose != required_purpose:
                 continue
         else:
-            if place_energy_cost(c) <= 0:
-                continue
+            ec = place_energy_cost(c)
+            if ec <= 0:
+                if not (
+                    allow_gentle_attraction
+                    and purpose == "attraction"
+                    and ec > HEAVY_DRAIN_ENERGY_THRESHOLD
+                ):
+                    continue
         if post_lunch_only and not place_is_post_lunch_friendly(c):
             continue
         if block_early_morning and place_has_early_morning_tag(c):
@@ -277,13 +299,14 @@ def _pick_recovery_candidate(
 
     def _rank(p: dict[str, Any]) -> tuple[int, int, float]:
         same_zone = 1 if (target_zone_id and place_zone_id(p) == target_zone_id) else 0
-        # For stamina recovery (not hunger guard), prefer cafe/rest before adding extra full meals
+        # For stamina recovery (not hunger guard), prefer cafe/rest (and gentle indoor attractions for post-lunch) before extra full meals
         purpose = place_venue_purpose(p)
-        purpose_pref = (
-            1
-            if (required_purpose is not None or purpose in ("cafe", "rest"))
-            else 0
-        )
+        if required_purpose is not None:
+            purpose_pref = 1
+        elif post_lunch_only and avoid_cafe:
+            purpose_pref = 2 if purpose == "rest" else (1 if purpose == "attraction" else 0)
+        else:
+            purpose_pref = 1 if purpose in ("cafe", "rest") else 0
         dist = tstore.haversine_km(anchor_pt[0], anchor_pt[1], float(p["lat"]), float(p["lng"]))
         solo_r = float(p.get("solo_rating") or 4) if travel_group == "SOLO" else 4.0
         return (
@@ -343,11 +366,20 @@ def enforce_day_state_machine(
             continue
         working.append(p)
 
+    effective_start_m = day_start_m
+    if working and not block_early and day_start_m <= 9 * 60 + 30:
+        first_p = working[0]
+        first_pid = str(first_p.get("place_id") or "")
+        first_role = roles.get(first_pid, "")
+        first_open, _ = _open_close_m(first_p)
+        if first_open <= 6 * 60 + 30 and (first_role == "SUNRISE" or place_has_early_morning_tag(first_p)):
+            effective_start_m = min(day_start_m, max(first_open, 5 * 60 + 30))
+
     out_places: list[dict[str, Any]] = []
     stamina = STAMINA_START
     min_stamina = STAMINA_START
-    last_meal_end_m = day_start_m
-    cursor_m = day_start_m
+    last_meal_end_m = effective_start_m
+    cursor_m = effective_start_m
     prev_pt = stay_coords
     prev_heavy = False
     stamina_trace: list[dict[str, Any]] = []
@@ -377,7 +409,7 @@ def enforce_day_state_machine(
             floor = max(om, 22 * 60)
         return max(cur_m + t_min + 10, floor)
 
-    for p in working:
+    for idx, p in enumerate(working):
         pid = str(p.get("place_id") or "")
         role = roles.get(pid, "")
         ec = place_energy_cost(p)
@@ -385,10 +417,21 @@ def enforce_day_state_machine(
         zone = place_zone_id(p)
         heavy_now = is_heavy_energy_drain(p)
         start_m = _prospective_start(p, role, cursor_m, prev_pt)
+        prev_is_cafe = bool(out_places) and _is_non_bar_cafe(out_places[-1])
+        curr_is_cafe = _is_non_bar_cafe(p)
+        next_p = working[idx + 1] if idx + 1 < len(working) else None
+        next_is_cafe = bool(next_p) and _is_non_bar_cafe(next_p)
+        prev_is_food = bool(out_places) and place_venue_purpose(out_places[-1]) == "food"
+        next_is_food = bool(next_p) and place_venue_purpose(next_p) == "food"
 
         # ---- RULE 1: STAMINA BAR (< 30 forced recovery OR no 2 consecutive heavy-drain stops) ----
         need_stamina_recovery = (stamina < STAMINA_BREAK_THRESHOLD and ec <= 0) or (prev_heavy and heavy_now)
         if need_stamina_recovery and all_candidates and (day_end_m - cursor_m >= 95):
+            r1_adjacent_cafe = prev_is_cafe or curr_is_cafe
+            r1_cafe_count = sum(1 for x in out_places if _is_non_bar_cafe(x)) + sum(
+                1 for x in working[idx:] if _is_non_bar_cafe(x)
+            )
+            r1_prefer_non_cafe = r1_adjacent_cafe or r1_cafe_count >= 1
             rec = _pick_recovery_candidate(
                 all_candidates=all_candidates,
                 used_ids=local_used,
@@ -399,9 +442,25 @@ def enforce_day_state_machine(
                 post_lunch_only=(POST_LUNCH_DIP_START_M <= cursor_m + 15 < POST_LUNCH_DIP_END_M),
                 rain_risk=af_rain_risk and (cursor_m + 15 >= 12 * 60 + 30),
                 block_early_morning=block_early,
+                avoid_cafe=r1_prefer_non_cafe,
                 travel_group=travel_group,
                 profile_ctx=profile_ctx,
             )
+            if rec is None and r1_prefer_non_cafe and not r1_adjacent_cafe and r1_cafe_count < 2:
+                rec = _pick_recovery_candidate(
+                    all_candidates=all_candidates,
+                    used_ids=local_used,
+                    target_zone_id=zone,
+                    anchor_pt=prev_pt,
+                    target_time_m=cursor_m + 15,
+                    required_purpose=None,
+                    post_lunch_only=(POST_LUNCH_DIP_START_M <= cursor_m + 15 < POST_LUNCH_DIP_END_M),
+                    rain_risk=af_rain_risk and (cursor_m + 15 >= 12 * 60 + 30),
+                    block_early_morning=block_early,
+                    avoid_cafe=False,
+                    travel_group=travel_group,
+                    profile_ctx=profile_ctx,
+                )
             if rec is not None:
                 rpid = str(rec["place_id"])
                 r_purpose = place_venue_purpose(rec)
@@ -432,6 +491,8 @@ def enforce_day_state_machine(
                         "zone_id": place_zone_id(rec),
                     })
                     start_m = _prospective_start(p, role, cursor_m, prev_pt)
+                    prev_is_cafe = _is_non_bar_cafe(out_places[-1])
+                    prev_is_food = place_venue_purpose(out_places[-1]) == "food"
 
         # ---- RULE 2: HUNGER GUARD (> 4.5h / 270 min elapsed since last meal or day start) ----
         if (
@@ -484,6 +545,8 @@ def enforce_day_state_machine(
                         "zone_id": place_zone_id(food_stop),
                     })
                     start_m = _prospective_start(p, role, cursor_m, prev_pt)
+                    prev_is_cafe = False
+                    prev_is_food = True
 
         # ---- RULE 3: POST-LUNCH DIP (13:00–15:00 prioritize is_post_lunch_friendly == True) ----
         chosen_p = p
@@ -495,6 +558,13 @@ def enforce_day_state_machine(
             and pid not in pinned_ids
             and all_candidates
         ):
+            r3_adjacent_cafe = prev_is_cafe or next_is_cafe
+            r3_other_cafes = sum(1 for x in out_places if _is_non_bar_cafe(x)) + sum(
+                1 for x in working[idx + 1:] if _is_non_bar_cafe(x)
+            )
+            r3_avoid_cafe = r3_adjacent_cafe or r3_other_cafes >= 1
+            r3_avoid_food = prev_is_food or next_is_food
+            r3_allow_gentle = (stamina >= STAMINA_BREAK_THRESHOLD) and (not prev_heavy)
             dip_rep = _pick_recovery_candidate(
                 all_candidates=all_candidates,
                 used_ids=local_used,
@@ -505,6 +575,9 @@ def enforce_day_state_machine(
                 post_lunch_only=True,
                 rain_risk=af_rain_risk,
                 block_early_morning=block_early,
+                avoid_cafe=r3_avoid_cafe,
+                avoid_food=r3_avoid_food,
+                allow_gentle_attraction=r3_allow_gentle,
                 travel_group=travel_group,
                 profile_ctx=profile_ctx,
             )

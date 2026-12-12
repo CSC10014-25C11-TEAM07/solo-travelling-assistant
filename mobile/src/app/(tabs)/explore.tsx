@@ -24,7 +24,7 @@ import {
   type PlaceV3,
 } from '@/services/travel-api';
 import { useAppTheme } from '@/theme/ThemeProvider';
-import { fonts, radius, spacing } from '@/theme/highland';
+import { fonts, spacing, surfaceMetrics } from '@/theme/highland';
 
 const CATEGORY_TABS = [
   { id: 'ALL', label: 'Tất cả' },
@@ -185,6 +185,28 @@ export default function ExploreMapScreen() {
       {/* Sticky Top Control Bar */}
       <View style={[styles.topControls, { backgroundColor: theme.surface, borderBottomColor: theme.border }]}>
         <View style={[styles.topControlsInner, { maxWidth: isDesktop ? 1360 : contentMaxWidth }]}>
+          <View style={styles.screenHeaderRow}>
+            <View style={styles.screenHeaderLeft}>
+              <Text accessibilityRole="header" style={[styles.screenTitle, { color: theme.ink }]}>
+                Bản đồ
+              </Text>
+              <Text numberOfLines={1} style={[styles.screenSub, { color: theme.muted }]}>
+                Khám phá trực quan tại {activeDestination.name}
+              </Text>
+            </View>
+            <View
+              style={[
+                styles.headerCountBadge,
+                { backgroundColor: theme.paletteIce, borderColor: theme.border },
+              ]}
+            >
+              <AppIcon name="map" size={13} color={theme.primary} weight="fill" />
+              <Text style={[styles.headerCountText, { color: theme.primary }]}>
+                {totalCount} địa điểm
+              </Text>
+            </View>
+          </View>
+
           <View style={styles.searchRow}>
             <Pressable
               onPress={() => setDestModalOpen(true)}
@@ -270,7 +292,7 @@ export default function ExploreMapScreen() {
               onPress={cycleSort}
               style={[styles.filterChip, { backgroundColor: theme.bg, borderColor: theme.border }]}
             >
-              <AppIcon name="sliders" size={13} color={theme.primary} weight="duotone" />
+              <AppIcon name="sliders" size={13} color={theme.primary} weight="fill" />
               <Text style={[styles.filterChipText, { color: theme.ink }]}>{SORT_LABELS[sortBy]}</Text>
             </Pressable>
 
@@ -284,7 +306,7 @@ export default function ExploreMapScreen() {
                 },
               ]}
             >
-              <AppIcon name="clock" size={13} color={openNowOnly ? theme.primary : theme.muted} weight="duotone" />
+              <AppIcon name="clock" size={13} color={openNowOnly ? theme.primary : theme.muted} weight="fill" />
               <Text style={[styles.filterChipText, { color: openNowOnly ? theme.primary : theme.ink }]}>
                 Đang mở cửa
               </Text>
@@ -300,7 +322,7 @@ export default function ExploreMapScreen() {
                 },
               ]}
             >
-              <AppIcon name="umbrella" size={13} color={indoorOnly ? theme.primary : theme.muted} weight="duotone" />
+              <AppIcon name="umbrella" size={13} color={indoorOnly ? theme.primary : theme.muted} weight="fill" />
               <Text style={[styles.filterChipText, { color: indoorOnly ? theme.primary : theme.ink }]}>
                 Trong nhà
               </Text>
@@ -316,7 +338,7 @@ export default function ExploreMapScreen() {
                 },
               ]}
             >
-              <AppIcon name="tag" size={13} color={budgetFriendly ? theme.primary : theme.muted} weight="duotone" />
+              <AppIcon name="tag" size={13} color={budgetFriendly ? theme.primary : theme.muted} weight="fill" />
               <Text style={[styles.filterChipText, { color: budgetFriendly ? theme.primary : theme.ink }]}>
                 ≤ 150k
               </Text>
@@ -563,6 +585,43 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     gap: 8,
   },
+  screenHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  screenHeaderLeft: {
+    flex: 1,
+    gap: 1,
+  },
+  screenTitle: {
+    fontSize: surfaceMetrics.screenTitleSize,
+    lineHeight: surfaceMetrics.screenTitleLineHeight,
+    fontFamily: fonts.sansExtraBold,
+    letterSpacing: -0.35,
+  },
+  screenSub: {
+    fontSize: 12.5,
+    lineHeight: 18,
+    fontFamily: fonts.sans,
+  },
+  headerCountBadge: {
+    height: 30,
+    paddingHorizontal: 10,
+    borderRadius: surfaceMetrics.chipRadius,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    flexShrink: 0,
+  },
+  headerCountText: {
+    fontSize: 12,
+    fontFamily: fonts.sansBold,
+    includeFontPadding: false,
+  },
   searchRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -669,8 +728,9 @@ const styles = StyleSheet.create({
     gap: 8,
     marginHorizontal: spacing.md,
     marginTop: 8,
-    padding: 11,
-    borderRadius: radius.md,
+    paddingHorizontal: 13,
+    paddingVertical: 11,
+    borderRadius: surfaceMetrics.toastRadius,
     borderWidth: 1,
   },
   toastText: {
@@ -748,7 +808,7 @@ const styles = StyleSheet.create({
   },
   emptyCard: {
     padding: 28,
-    borderRadius: radius.lg,
+    borderRadius: surfaceMetrics.cardRadius,
     borderWidth: 1,
     alignItems: 'center',
     gap: 8,

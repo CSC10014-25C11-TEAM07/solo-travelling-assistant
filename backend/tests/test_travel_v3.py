@@ -754,6 +754,63 @@ class TravelV3CommercialTests(unittest.TestCase):
         self.assertGreaterEqual(len(f_cards), 1)
         self.assertTrue(any(p["place_id"].startswith("EN-FD-") for p in f_cards[0]["places"]))
 
+    def test_rename_trip_validation_and_persistence(self):
+        created = self.client.post(
+            "/api/v3/trips",
+            headers=self.headers,
+            json={
+                "destination_id": "dalat",
+                "title": "Đà Lạt 2 ngày",
+                "start_date": "2026-12-20",
+                "end_date": "2026-12-21",
+                "transport_mode": "LOCAL_ONLY",
+                "travel_group": "SOLO",
+                "pace": "BALANCED",
+            },
+        )
+        self.assertEqual(created.status_code, 201)
+        tid = created.json()["trip"]["trip_id"]
+
+        # Whitespace-only or 1-char title must be rejected with 400 INVALID_TRIP_TITLE
+        bad_blank = self.client.patch(
+            f"/api/v3/trips/{tid}",
+            headers=self.headers,
+            json={"title": "     "},
+        )
+        self.assertEqual(bad_blank.status_code, 400)
+
+        bad_short = self.client.patch(
+            f"/api/v3/trips/{tid}",
+            headers=self.headers,
+            json={"title": "  A  "},
+        )
+        self.assertEqual(bad_short.status_code, 400)
+
+        bad_long = self.client.patch(
+            f"/api/v3/trips/{tid}",
+            headers=self.headers,
+            json={"title": "Đ" * 141},
+        )
+        self.assertEqual(bad_long.status_code, 400)
+
+        # Valid Vietnamese title with redundant whitespace normalizes and persists across detail & list
+        ok = self.client.patch(
+            f"/api/v3/trips/{tid}",
+            headers=self.headers,
+            json={"title": "   Săn   mây   Đà Lạt cuối năm  "},
+        )
+        self.assertEqual(ok.status_code, 200)
+        self.assertEqual(ok.json()["trip"]["title"], "Săn mây Đà Lạt cuối năm")
+
+        detail = self.client.get(f"/api/v3/trips/{tid}", headers=self.headers)
+        self.assertEqual(detail.status_code, 200)
+        self.assertEqual(detail.json()["trip"]["title"], "Săn mây Đà Lạt cuối năm")
+
+        listed = self.client.get("/api/v3/trips", headers=self.headers).json()["trips"]
+        matched = [t for t in listed if t["trip_id"] == tid]
+        self.assertEqual(len(matched), 1)
+        self.assertEqual(matched[0]["title"], "Săn mây Đà Lạt cuối năm")
+
 
 if __name__ == "__main__":
     unittest.main()

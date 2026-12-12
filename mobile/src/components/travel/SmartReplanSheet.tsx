@@ -21,7 +21,7 @@ import {
   type TripDetailV3,
 } from '@/services/travel-api';
 import { useAppTheme } from '@/theme/ThemeProvider';
-import { fonts, radius, spacing, type AppIconName } from '@/theme/highland';
+import { fonts, spacing, surfaceMetrics, type AppIconName } from '@/theme/highland';
 
 const SCENARIOS: {
   id: ReplanScenarioV3;
@@ -173,7 +173,7 @@ export function SmartReplanSheet({
                           name={sc.icon}
                           size={20}
                           color={active ? theme.primary : theme.muted}
-                          weight="duotone"
+                          weight="fill"
                         />
                         <Text style={[styles.scenTitle, { color: active ? theme.primary : theme.ink }]}>
                           {sc.label}
@@ -372,8 +372,8 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   sheet: {
-    borderTopLeftRadius: radius.xxl,
-    borderTopRightRadius: radius.xxl,
+    borderTopLeftRadius: surfaceMetrics.sheetRadius,
+    borderTopRightRadius: surfaceMetrics.sheetRadius,
     borderTopWidth: 1,
     maxHeight: '90%',
     paddingHorizontal: spacing.md,
@@ -425,7 +425,7 @@ const styles = StyleSheet.create({
     width: '47.5%',
     flexGrow: 1,
     padding: 12,
-    borderRadius: radius.lg,
+    borderRadius: surfaceMetrics.cardRadius,
     borderWidth: 1,
     gap: 5,
   },
@@ -451,9 +451,9 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   chip: {
-    minHeight: 36,
+    minHeight: 34,
     paddingHorizontal: 12,
-    borderRadius: radius.pill,
+    borderRadius: surfaceMetrics.chipRadius,
     borderWidth: 1,
     justifyContent: 'center',
   },
@@ -463,7 +463,7 @@ const styles = StyleSheet.create({
   },
   noteInput: {
     minHeight: 84,
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     borderWidth: 1,
     padding: 12,
     fontSize: 14,
@@ -472,7 +472,7 @@ const styles = StyleSheet.create({
   },
   adviceBox: {
     padding: 13,
-    borderRadius: radius.lg,
+    borderRadius: surfaceMetrics.cardRadius,
     borderWidth: 1,
     gap: 4,
   },
@@ -487,7 +487,7 @@ const styles = StyleSheet.create({
   },
   optCard: {
     padding: 14,
-    borderRadius: radius.lg,
+    borderRadius: surfaceMetrics.cardRadius,
     gap: 6,
   },
   optHead: {
@@ -498,7 +498,7 @@ const styles = StyleSheet.create({
   optBadge: {
     paddingHorizontal: 9,
     paddingVertical: 3,
-    borderRadius: radius.pill,
+    borderRadius: surfaceMetrics.chipRadius,
   },
   optBadgeText: {
     fontSize: 11,
@@ -519,7 +519,7 @@ const styles = StyleSheet.create({
   },
   diffList: {
     padding: 10,
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     gap: 5,
     marginTop: 2,
   },
@@ -543,7 +543,7 @@ const styles = StyleSheet.create({
   },
   errBox: {
     padding: 10,
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     borderWidth: 1,
   },
   errText: {

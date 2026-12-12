@@ -8,7 +8,7 @@ import { useTravel } from '@/features/travel/context';
 import { useDesktopLayout } from '@/hooks/use-desktop-layout';
 import { formatPriceRangeV3, type PlaceV3 } from '@/services/travel-api';
 import { useAppTheme } from '@/theme/ThemeProvider';
-import { fonts, getCategoryMeta, radius } from '@/theme/highland';
+import { fonts, getCategoryMeta, primitives, surfaceMetrics } from '@/theme/highland';
 import { optimizePreviewImageUrl } from '@/utils/image-url';
 import { formatPosterMetaLine, formatShortAreaTag } from '@/utils/poster-card';
 
@@ -98,7 +98,7 @@ export function PlaceCardV3({
             <AppIcon
               name="heart"
               size={14}
-              color={isSaved ? '#E5484D' : theme.paletteSky}
+              color={isSaved ? primitives.coral600 : theme.paletteSky}
               weight="fill"
             />
           </Pressable>
@@ -118,7 +118,7 @@ export function PlaceCardV3({
               </Text>
               {place.rating > 0 ? (
                 <View style={styles.inlineRating}>
-                  <AppIcon name="star" size={12} color="#F59E0B" weight="fill" />
+                  <AppIcon name="star" size={12} color={theme.warning} weight="fill" />
                   <Text style={[styles.inlineRatingText, { color: theme.ink }]}>{place.rating.toFixed(1)}</Text>
                 </View>
               ) : null}
@@ -337,7 +337,7 @@ export function PlaceCardV3({
 const styles = StyleSheet.create({
   // Full-Bleed Poster Preview Card
   posterCard: {
-    borderRadius: 16,
+    borderRadius: surfaceMetrics.cardRadius,
     overflow: 'hidden',
     position: 'relative',
   },
@@ -475,7 +475,7 @@ const styles = StyleSheet.create({
   // Horizontal compact row card (Map preview, Explore desktop sidebar, Saved grid)
   hCard: {
     flexDirection: 'row',
-    borderRadius: radius.lg,
+    borderRadius: surfaceMetrics.cardRadius,
     overflow: 'hidden',
     padding: 10,
     gap: 12,
@@ -484,7 +484,7 @@ const styles = StyleSheet.create({
   hThumb: {
     width: 88,
     height: 88,
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     overflow: 'hidden',
     position: 'relative',
   },

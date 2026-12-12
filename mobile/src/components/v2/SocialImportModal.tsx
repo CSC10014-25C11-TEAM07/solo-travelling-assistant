@@ -10,13 +10,14 @@ import {
 } from 'react-native';
 
 import { AddToTripSheet } from '@/components/travel/AddToTripSheet';
+import { ChatMarkdownText } from '@/components/travel/ChatMarkdownText';
 import { PlaceCardV3 } from '@/components/travel/PlaceCardV3';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { ActionButton } from '@/components/ui/travel-primitives';
 import { useTravel } from '@/features/travel/context';
 import { importSocialReviewV3, type PlaceV3 } from '@/services/travel-api';
 import { useAppTheme } from '@/theme/ThemeProvider';
-import { fonts, radius, spacing } from '@/theme/highland';
+import { fonts, spacing, surfaceMetrics } from '@/theme/highland';
 
 export function SocialImportModal({
   visible,
@@ -128,7 +129,7 @@ export function SocialImportModal({
                 onPress={fillSample}
                 style={[styles.sampleBtn, { backgroundColor: theme.primarySoft, borderColor: theme.primaryBorder }]}
               >
-                <AppIcon name="sparkle" size={13} color={theme.primary} weight="duotone" />
+                <AppIcon name="sparkle" size={13} color={theme.primary} weight="fill" />
                 <Text style={[styles.sampleText, { color: theme.primary }]}>Mẫu thử</Text>
               </Pressable>
             </View>
@@ -145,7 +146,7 @@ export function SocialImportModal({
 
             {!!error && (
               <View style={[styles.errorBox, { backgroundColor: theme.dangerSoft, borderColor: theme.dangerBorder }]}>
-                <AppIcon name="warning" size={17} color={theme.danger} weight="duotone" />
+                <AppIcon name="warning" size={17} color={theme.danger} weight="fill" />
                 <Text style={[styles.errorText, { color: theme.danger }]}>{error}</Text>
               </View>
             )}
@@ -162,9 +163,13 @@ export function SocialImportModal({
                 <View style={[styles.slotBox, { backgroundColor: theme.primarySoft, borderColor: theme.primaryBorder }]}>
                   <View style={styles.slotHead}>
                     <AppIcon name="checkCircle" size={16} color={theme.primary} weight="fill" />
-                    <Text style={[styles.slotTitle, { color: theme.primary }]}>
-                      {result.summary.replace(/\*\*/g, '')}
-                    </Text>
+                    <View style={{ flex: 1 }}>
+                      <ChatMarkdownText
+                        content={result.summary}
+                        compact
+                        baseTextStyle={{ ...styles.slotTitle, color: theme.primary }}
+                      />
+                    </View>
                   </View>
                   <Text style={[styles.slotSub, { color: theme.inkSecondary }]}>
                     Khung giờ gợi ý: {result.recommended_time_slot}
@@ -226,8 +231,8 @@ export function SocialImportModal({
 const styles = StyleSheet.create({
   backdrop: { flex: 1, justifyContent: 'flex-end' },
   sheet: {
-    borderTopLeftRadius: radius.xxl,
-    borderTopRightRadius: radius.xxl,
+    borderTopLeftRadius: surfaceMetrics.sheetRadius,
+    borderTopRightRadius: surfaceMetrics.sheetRadius,
     borderTopWidth: 1,
     maxHeight: '90%',
     paddingHorizontal: spacing.md,
@@ -246,11 +251,11 @@ const styles = StyleSheet.create({
   },
   header: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   eyebrow: { fontSize: 10.5, fontFamily: fonts.monoBold, letterSpacing: 0.5 },
-  title: { fontSize: 20, fontFamily: fonts.sansBold, letterSpacing: -0.3 },
+  title: { fontSize: 19, fontFamily: fonts.sansBold, letterSpacing: -0.3 },
   closeBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: radius.pill,
+    width: surfaceMetrics.closeBtnSize,
+    height: surfaceMetrics.closeBtnSize,
+    borderRadius: surfaceMetrics.controlRadius,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -259,18 +264,18 @@ const styles = StyleSheet.create({
   desc: { fontSize: 13, fontFamily: fonts.sans, lineHeight: 19 },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, alignItems: 'center' },
   chip: {
-    minHeight: 34,
-    paddingHorizontal: 10,
-    borderRadius: radius.pill,
+    minHeight: surfaceMetrics.chipHeight,
+    paddingHorizontal: 11,
+    borderRadius: surfaceMetrics.chipRadius,
     borderWidth: 1,
     justifyContent: 'center',
   },
   chipText: { fontSize: 11.5, fontFamily: fonts.monoBold },
   sampleBtn: {
     marginLeft: 'auto',
-    minHeight: 34,
+    minHeight: surfaceMetrics.chipHeight,
     paddingHorizontal: 10,
-    borderRadius: radius.pill,
+    borderRadius: surfaceMetrics.chipRadius,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
@@ -278,7 +283,7 @@ const styles = StyleSheet.create({
   },
   sampleText: { fontSize: 12, fontFamily: fonts.sansBold },
   input: {
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     borderWidth: 1,
     padding: 13,
     minHeight: 108,
@@ -292,13 +297,13 @@ const styles = StyleSheet.create({
     gap: 8,
     borderWidth: 1,
     padding: 11,
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
   },
   errorText: { flex: 1, fontSize: 13, fontFamily: fonts.sansSemiBold },
   slotBox: {
     borderWidth: 1,
     padding: 12,
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     gap: 4,
   },
   slotHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
@@ -311,7 +316,7 @@ const styles = StyleSheet.create({
     gap: 8,
     borderWidth: 1,
     padding: 11,
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
   },
   successText: { flex: 1, fontSize: 13, fontFamily: fonts.sansBold },
 });

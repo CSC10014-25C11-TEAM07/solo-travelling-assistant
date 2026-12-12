@@ -24,7 +24,7 @@ import {
   type TripItemV3,
 } from '@/services/travel-api';
 import { useAppTheme } from '@/theme/ThemeProvider';
-import { fonts, radius, spacing } from '@/theme/highland';
+import { fonts, spacing, surfaceMetrics } from '@/theme/highland';
 
 const DURATION_CHIPS = [30, 45, 60, 75, 90, 120, 150];
 
@@ -445,8 +445,8 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   sheet: {
-    borderTopLeftRadius: radius.xxl,
-    borderTopRightRadius: radius.xxl,
+    borderTopLeftRadius: surfaceMetrics.sheetRadius,
+    borderTopRightRadius: surfaceMetrics.sheetRadius,
     borderTopWidth: 1,
     maxHeight: '90%',
     paddingHorizontal: spacing.md,
@@ -501,8 +501,8 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   input: {
-    minHeight: 44,
-    borderRadius: radius.md,
+    minHeight: surfaceMetrics.inputHeight,
+    borderRadius: surfaceMetrics.controlRadius,
     borderWidth: 1,
     paddingHorizontal: 12,
     fontSize: 14,
@@ -516,7 +516,7 @@ const styles = StyleSheet.create({
   statusBtn: {
     flex: 1,
     minHeight: 40,
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
@@ -528,9 +528,9 @@ const styles = StyleSheet.create({
     fontFamily: fonts.sansBold,
   },
   chip: {
-    minHeight: 34,
+    minHeight: surfaceMetrics.chipHeight,
     paddingHorizontal: 12,
-    borderRadius: radius.pill,
+    borderRadius: surfaceMetrics.chipRadius,
     borderWidth: 1,
     justifyContent: 'center',
   },
@@ -543,7 +543,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     padding: 12,
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     borderWidth: 1,
   },
   swapTitle: {
@@ -559,7 +559,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     padding: 11,
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     borderWidth: 1,
   },
   altName: {
@@ -580,7 +580,7 @@ const styles = StyleSheet.create({
   },
   errBox: {
     padding: 10,
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     borderWidth: 1,
   },
   errText: {

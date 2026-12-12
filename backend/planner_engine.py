@@ -479,6 +479,18 @@ def _build_slot_schedule(
             if scheduled_nightlife_bars >= 1:
                 continue
             role = "LATE_NIGHT"
+        elif place.get("category") == "CAFE" and not is_pinned:
+            # Defense-in-depth: never emit back-to-back unpinned cafes if an intermediate stop was skipped
+            prev_real = next(
+                (it for it in reversed(scheduled) if it["item_type"] not in ("STAY", "TRANSPORT", "NOTE")),
+                None,
+            )
+            if (
+                prev_real is not None
+                and prev_real["item_type"] == "CAFE"
+                and not ai_planner.is_nightlife_bar({"name": prev_real["title"], "category": "CAFE"})
+            ):
+                continue
         open_m, close_m = open_close_minutes(place)
         dur_prof = ai_planner.classify_duration_profile(place)
         dur = ai_planner.estimate_visit_duration_minutes(

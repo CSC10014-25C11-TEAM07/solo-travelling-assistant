@@ -574,6 +574,121 @@ class StateMachineSpecificationTests(unittest.TestCase):
             f"Rule 5 Social Battery Balance must place peaceful/nature stop first on morning after crowded night: {ids}",
         )
 
+    def test_07_rule3_post_lunch_dip_never_creates_back_to_back_cafes(self):
+        # Regression for CI failure: Post-Lunch Dip swap must NOT replace an attraction next to an existing
+        # cafe with a second cafe (e.g. Gió Cầu Đất Coffee -> Ông Bà Ba Garden Cafe).
+        stay_coords = (11.9400, 108.4380)
+        lunch = tstore._normalize_place({
+            "place_id": "NB-LUNCH",
+            "name": "Cơm Trưa Cầu Đất",
+            "category": "FOOD",
+            "zone_id": "cau_dat",
+            "lat": 11.8800,
+            "lng": 108.5600,
+            "venue_purpose": "food",
+            "energy_cost": 30,
+            "operating_hours": {"open": "09:00", "close": "21:00"},
+            "min_duration_mins": 50,
+            "max_duration_mins": 60,
+        })
+        hot_outdoor = tstore._normalize_place({
+            "place_id": "NB-OUTDOOR",
+            "name": "Samten Hills Ngoài Trời",
+            "category": "SIGHTSEEING",
+            "zone_id": "cau_dat",
+            "lat": 11.8820,
+            "lng": 108.5620,
+            "venue_purpose": "attraction",
+            "energy_cost": -25,
+            "is_post_lunch_friendly": False,
+            "indoor_outdoor": "outdoor",
+            "operating_hours": {"open": "07:00", "close": "17:30"},
+            "min_duration_mins": 60,
+            "max_duration_mins": 90,
+        })
+        existing_cafe = tstore._normalize_place({
+            "place_id": "NB-CAFE-EXIST",
+            "name": "Ông Bà Ba Garden Cafe",
+            "category": "CAFE",
+            "zone_id": "cau_dat",
+            "lat": 11.8830,
+            "lng": 108.5630,
+            "venue_purpose": "cafe",
+            "energy_cost": 15,
+            "is_post_lunch_friendly": True,
+            "operating_hours": {"open": "08:00", "close": "21:00"},
+            "min_duration_mins": 50,
+            "max_duration_mins": 60,
+        })
+        cand_cafe = tstore._normalize_place({
+            "place_id": "NB-CAFE-CAND",
+            "name": "Gió Cầu Đất Coffee",
+            "category": "CAFE",
+            "zone_id": "cau_dat",
+            "lat": 11.8810,
+            "lng": 108.5610,
+            "venue_purpose": "cafe",
+            "energy_cost": 15,
+            "is_post_lunch_friendly": True,
+            "rating": 4.9,
+            "operating_hours": {"open": "06:00", "close": "21:00"},
+            "min_duration_mins": 50,
+            "max_duration_mins": 60,
+        })
+        cand_indoor = tstore._normalize_place({
+            "place_id": "NB-INDOOR-MUSEUM",
+            "name": "Bảo Tàng Trà Cầu Đất",
+            "category": "SIGHTSEEING",
+            "zone_id": "cau_dat",
+            "lat": 11.8815,
+            "lng": 108.5615,
+            "venue_purpose": "attraction",
+            "energy_cost": -10,
+            "is_post_lunch_friendly": True,
+            "indoor_outdoor": "indoor",
+            "rain_friendly": True,
+            "rating": 4.6,
+            "operating_hours": {"open": "07:30", "close": "17:30"},
+            "min_duration_mins": 45,
+            "max_duration_mins": 65,
+        })
+        df = {
+            "day_number": 2,
+            "day_kind": "FULL",
+            "zone_key": "DALAT_CAUDAT",
+            "day_start_m": planner.to_min("11:30"),
+            "day_end_m": planner.to_min("19:00"),
+            "rain_prob_pct": 10,
+            "afternoon_rain_prob_pct": 10,
+        }
+
+        # Case A: Existing cafe immediately AFTER the 13:00-15:00 slot -> must pick calm indoor museum, NOT second cafe
+        out_a, _, _ = sm.enforce_day_state_machine(
+            ordered_places=[lunch, hot_outdoor, existing_cafe],
+            slot_roles={"NB-LUNCH": "LUNCH", "NB-OUTDOOR": "AFTERNOON_SIGHT", "NB-CAFE-EXIST": "CAFE"},
+            day_frame=df,
+            all_candidates=[cand_cafe, cand_indoor],
+            used_ids=set(),
+            pinned_ids={"NB-LUNCH"},
+            stay_coords=stay_coords,
+        )
+        self.assertEqual(out_a[1]["place_id"], "NB-INDOOR-MUSEUM")
+        for a, b in zip(out_a, out_a[1:]):
+            self.assertFalse(sm._is_non_bar_cafe(a) and sm._is_non_bar_cafe(b))
+
+        # Case B: Existing cafe immediately BEFORE the 13:00-15:00 slot and ONLY a cafe candidate exists -> skip swap
+        out_b, _, _ = sm.enforce_day_state_machine(
+            ordered_places=[lunch, existing_cafe, hot_outdoor],
+            slot_roles={"NB-LUNCH": "LUNCH", "NB-CAFE-EXIST": "CAFE", "NB-OUTDOOR": "AFTERNOON_SIGHT"},
+            day_frame=df,
+            all_candidates=[cand_cafe],
+            used_ids=set(),
+            pinned_ids={"NB-LUNCH"},
+            stay_coords=stay_coords,
+        )
+        for a, b in zip(out_b, out_b[1:]):
+            self.assertFalse(sm._is_non_bar_cafe(a) and sm._is_non_bar_cafe(b))
+
 
 if __name__ == "__main__":
     unittest.main()

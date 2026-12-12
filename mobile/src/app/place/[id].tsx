@@ -28,7 +28,7 @@ import {
   type PlaceV3,
 } from '@/services/travel-api';
 import { useAppTheme } from '@/theme/ThemeProvider';
-import { fonts, getCategoryMeta, radius, spacing } from '@/theme/highland';
+import { fonts, getCategoryMeta, primitives, spacing, surfaceMetrics } from '@/theme/highland';
 import { getDesktopHeroFitMode, optimizePreviewImageUrl } from '@/utils/image-url';
 
 const ENV_LABELS: Record<string, string> = {
@@ -97,7 +97,7 @@ export default function PlaceDetailScreen() {
   if (error || !place) {
     return (
       <SafeAreaView style={[styles.centerScreen, { backgroundColor: theme.bg }]}>
-        <AppIcon name="warning" size={34} color={theme.danger} weight="duotone" />
+        <AppIcon name="warning" size={34} color={theme.danger} weight="fill" />
         <Text style={[styles.errTitle, { color: theme.ink }]}>
           {error || 'Không tìm thấy địa điểm'}
         </Text>
@@ -175,7 +175,7 @@ export default function PlaceDetailScreen() {
                 </View>
               ) : (
                 <View style={[StyleSheet.absoluteFill, styles.fallbackHero, { backgroundColor: cat.bg }]}>
-                  <AppIcon name={cat.icon} size={52} color={cat.color} weight="duotone" />
+                  <AppIcon name={cat.icon} size={52} color={cat.color} weight="fill" />
                 </View>
               )}
             </Pressable>
@@ -199,7 +199,7 @@ export default function PlaceDetailScreen() {
                 <AppIcon
                   name="heart"
                   size={19}
-                  color={isSaved ? '#FF5A5F' : 'rgba(239, 243, 255, 0.65)'}
+                  color={isSaved ? primitives.coral600 : 'rgba(239, 243, 255, 0.72)'}
                   weight="fill"
                 />
               </Pressable>
@@ -238,7 +238,7 @@ export default function PlaceDetailScreen() {
           {/* Badges */}
           <View style={styles.badgeRow}>
             <View style={[styles.pill, { backgroundColor: cat.bg }]}>
-              <AppIcon name={cat.icon} size={13} color={cat.color} weight="duotone" />
+              <AppIcon name={cat.icon} size={13} color={cat.color} weight="fill" />
               <Text style={[styles.pillText, { color: cat.color }]}>{cat.label}</Text>
             </View>
 
@@ -277,7 +277,7 @@ export default function PlaceDetailScreen() {
               onPress={() => place.google_maps_url && void Linking.openURL(place.google_maps_url)}
               style={styles.addrRow}
             >
-              <AppIcon name="pin" size={16} color={theme.primary} weight="duotone" />
+              <AppIcon name="pin" size={16} color={theme.primary} weight="fill" />
               <Text style={[styles.addrText, { color: theme.inkSecondary }]}>{place.address}</Text>
             </Pressable>
           )}
@@ -285,11 +285,17 @@ export default function PlaceDetailScreen() {
           {/* 2x2 Key Facts Grid */}
           <View style={styles.factsGrid}>
             <View style={[styles.factBox, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-              <Text style={[styles.factLabel, { color: theme.muted }]}>Mức giá tham khảo</Text>
+              <View style={styles.factHeadRow}>
+                <AppIcon name="wallet" size={13} color={theme.primary} weight="fill" />
+                <Text style={[styles.factLabel, { color: theme.muted }]}>Mức giá tham khảo</Text>
+              </View>
               <Text style={[styles.factValue, { color: theme.primary }]}>{priceLabel}</Text>
             </View>
             <View style={[styles.factBox, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-              <Text style={[styles.factLabel, { color: theme.muted }]}>Giờ mở cửa</Text>
+              <View style={styles.factHeadRow}>
+                <AppIcon name="clock" size={13} color={theme.paletteSteel} weight="fill" />
+                <Text style={[styles.factLabel, { color: theme.muted }]}>Giờ mở cửa</Text>
+              </View>
               <Text style={[styles.factValue, { color: theme.ink }]}>
                 {place.opening_hours?.open
                   ? `${place.opening_hours.open} – ${place.opening_hours.close}`
@@ -297,13 +303,19 @@ export default function PlaceDetailScreen() {
               </Text>
             </View>
             <View style={[styles.factBox, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-              <Text style={[styles.factLabel, { color: theme.muted }]}>Thời lượng gợi ý</Text>
+              <View style={styles.factHeadRow}>
+                <AppIcon name="gauge" size={13} color={theme.paletteSteel} weight="fill" />
+                <Text style={[styles.factLabel, { color: theme.muted }]}>Thời lượng gợi ý</Text>
+              </View>
               <Text style={[styles.factValue, { color: theme.ink }]}>
                 {place.visit_duration_minutes ? `~${place.visit_duration_minutes} phút` : '60 – 90 phút'}
               </Text>
             </View>
             <View style={[styles.factBox, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-              <Text style={[styles.factLabel, { color: theme.muted }]}>Không gian</Text>
+              <View style={styles.factHeadRow}>
+                <AppIcon name="compass" size={13} color={theme.paletteSteel} weight="fill" />
+                <Text style={[styles.factLabel, { color: theme.muted }]}>Không gian</Text>
+              </View>
               <Text style={[styles.factValue, { color: theme.ink }]}>
                 {ENV_LABELS[place.environment] || 'Kết hợp'}
               </Text>
@@ -313,7 +325,12 @@ export default function PlaceDetailScreen() {
           {/* Highlights */}
           {place.highlights?.length > 0 && (
             <View style={[styles.infoCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-              <Text style={[styles.cardHeading, { color: theme.ink }]}>Điểm nổi bật</Text>
+              <View style={styles.cardHeadRow}>
+                <View style={[styles.cardIconBox, { backgroundColor: theme.paletteMist }]}>
+                  <AppIcon name="sparkle" size={16} color={theme.primary} weight="fill" />
+                </View>
+                <Text style={[styles.cardHeading, { color: theme.ink }]}>Điểm nổi bật</Text>
+              </View>
               <View style={styles.tagWrap}>
                 {place.highlights.map((h, i) => (
                   <View key={i} style={[styles.highlightTag, { backgroundColor: theme.primarySoft }]}>
@@ -329,7 +346,9 @@ export default function PlaceDetailScreen() {
           {!!place.tips && (
             <View style={[styles.infoCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
               <View style={styles.cardHeadRow}>
-                <AppIcon name="bulb" size={18} color={theme.warning} weight="duotone" />
+                <View style={[styles.cardIconBox, { backgroundColor: theme.warningSoft }]}>
+                  <AppIcon name="bulb" size={16} color={theme.warning} weight="fill" />
+                </View>
                 <Text style={[styles.cardHeading, { color: theme.ink }]}>Kinh nghiệm hữu ích</Text>
               </View>
               <Text style={[styles.bodyText, { color: theme.inkSecondary }]}>{place.tips}</Text>
@@ -340,7 +359,9 @@ export default function PlaceDetailScreen() {
           {place.warnings?.length > 0 && (
             <View style={[styles.warnCard, { backgroundColor: theme.warningSoft, borderColor: theme.warningBorder }]}>
               <View style={styles.cardHeadRow}>
-                <AppIcon name="warning" size={18} color={theme.warning} weight="duotone" />
+                <View style={[styles.cardIconBox, { backgroundColor: theme.surface }]}>
+                  <AppIcon name="warning" size={16} color={theme.warning} weight="fill" />
+                </View>
                 <Text style={[styles.cardHeading, { color: theme.warning }]}>Lưu ý trước khi đi</Text>
               </View>
               {place.warnings.map((w, i) => (
@@ -358,7 +379,7 @@ export default function PlaceDetailScreen() {
                 onPress={() => void Linking.openURL(place.google_maps_url)}
                 style={[styles.extBtn, { backgroundColor: theme.surface, borderColor: theme.border }]}
               >
-                <AppIcon name="navigate" size={16} color={theme.primary} weight="duotone" />
+                <AppIcon name="navigate" size={16} color={theme.primary} weight="fill" />
                 <Text style={[styles.extBtnText, { color: theme.ink }]}>Google Maps</Text>
               </Pressable>
             )}
@@ -367,7 +388,7 @@ export default function PlaceDetailScreen() {
                 onPress={() => void Linking.openURL(place.website_url!)}
                 style={[styles.extBtn, { backgroundColor: theme.surface, borderColor: theme.border }]}
               >
-                <AppIcon name="globe" size={16} color={theme.primary} weight="duotone" />
+                <AppIcon name="globe" size={16} color={theme.primary} weight="fill" />
                 <Text style={[styles.extBtnText, { color: theme.ink }]}>Website</Text>
               </Pressable>
             )}
@@ -376,7 +397,7 @@ export default function PlaceDetailScreen() {
                 onPress={() => void Linking.openURL(`tel:${place.phone}`)}
                 style={[styles.extBtn, { backgroundColor: theme.surface, borderColor: theme.border }]}
               >
-                <AppIcon name="phone" size={16} color={theme.primary} weight="duotone" />
+                <AppIcon name="phone" size={16} color={theme.primary} weight="fill" />
                 <Text style={[styles.extBtnText, { color: theme.ink }]}>{place.phone}</Text>
               </Pressable>
             )}
@@ -516,7 +537,7 @@ const styles = StyleSheet.create({
     height: undefined,
     aspectRatio: 16 / 9,
     alignSelf: 'center',
-    borderRadius: 16,
+    borderRadius: surfaceMetrics.cardRadius,
     borderWidth: 1,
   },
   fallbackHero: {
@@ -640,8 +661,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    padding: 12,
-    borderRadius: radius.md,
+    paddingHorizontal: 13,
+    paddingVertical: 11,
+    borderRadius: surfaceMetrics.toastRadius,
     borderWidth: 1,
   },
   toastText: {
@@ -693,14 +715,19 @@ const styles = StyleSheet.create({
   factBox: {
     width: '47.5%',
     flexGrow: 1,
-    padding: 12,
-    borderRadius: radius.md,
+    padding: 13,
+    borderRadius: surfaceMetrics.tileRadius,
     borderWidth: 1,
-    gap: 3,
+    gap: 5,
+  },
+  factHeadRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
   },
   factLabel: {
     fontSize: 11.5,
-    fontFamily: fonts.sans,
+    fontFamily: fonts.sansSemiBold,
   },
   factValue: {
     fontSize: 14,
@@ -708,23 +735,32 @@ const styles = StyleSheet.create({
   },
   infoCard: {
     padding: 16,
-    borderRadius: radius.lg,
+    borderRadius: surfaceMetrics.cardRadius,
     borderWidth: 1,
-    gap: 10,
+    gap: 12,
   },
   warnCard: {
     padding: 16,
-    borderRadius: radius.lg,
+    borderRadius: surfaceMetrics.cardRadius,
     borderWidth: 1,
-    gap: 8,
+    gap: 10,
   },
   cardHeadRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
+    gap: 10,
+  },
+  cardIconBox: {
+    width: surfaceMetrics.iconBoxSize,
+    height: surfaceMetrics.iconBoxSize,
+    borderRadius: surfaceMetrics.iconBoxRadius,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
   },
   cardHeading: {
-    fontSize: 15,
+    fontSize: surfaceMetrics.sectionTitleSize,
+    lineHeight: surfaceMetrics.sectionTitleLineHeight,
     fontFamily: fonts.sansBold,
   },
   tagWrap: {
