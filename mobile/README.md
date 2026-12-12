@@ -1,15 +1,28 @@
-# Solo Travelling Assistant
+# Solo Travelling Assistant — Mobile & Web App
 
-App hỗ trợ lập và điều chỉnh lịch trình du lịch một mình.
+Ứng dụng client xây dựng bằng **React Native**, **Expo Router** và **TypeScript**, chạy trên **Web**, **Android** và **iOS**.
 
-## Công nghệ
+## Truy cập bản phát hành trực tuyến
 
-- Mobile dùng React Native, Expo và TypeScript.
-- Backend dùng Python và FastAPI.
+Nếu bạn chỉ muốn sử dụng ứng dụng mà không cần chạy mã nguồn:
 
-## Chạy backend trên Windows
+- **Bản Web (Cloudflare Workers):** https://travelling-assistant.solotrip.workers.dev
+- **Bản Android chính thức (APK):** https://github.com/CSC10014-25C11-TEAM07/solo-travelling-assistant/releases/download/android-main/solo-travelling-assistant.apk
+- **Trang GitHub Release (`android-main`):** https://github.com/CSC10014-25C11-TEAM07/solo-travelling-assistant/releases/tag/android-main
 
-Mở Terminal tại thư mục gốc của repo:
+Xem hướng dẫn chi tiết cho người dùng cuối tại [README.md](../README.md).
+
+---
+
+## Chạy cục bộ trên máy cá nhân
+
+### Cách nhanh trên Windows
+
+Từ thư mục gốc repo, chạy [`start-app.bat`](../start-app.bat) để tự động khởi động cả Backend FastAPI (`:8002`) và Expo Mobile & Web (`:8081`).
+
+### Chạy thủ công
+
+1. **Khởi động Backend** (từ thư mục gốc repo):
 
 ```powershell
 cd backend
@@ -18,12 +31,9 @@ py -m venv .venv
 .\.venv\Scripts\python.exe -m uvicorn main:app --reload --host 0.0.0.0 --port 8002
 ```
 
-Kiểm tra trên máy tính tại http://127.0.0.1:8002/health.
+Kiểm tra backend hoạt động tại `http://127.0.0.1:8002/health` (`{"status":"ok"}`).
 
-## Chạy mobile
-
-Cần Node.js LTS và Expo Go trên điện thoại.
-Mở một Terminal khác tại thư mục gốc của repo:
+2. **Cài thư viện và cấu hình `mobile/.env`** (từ thư mục `mobile/`):
 
 ```powershell
 cd mobile
@@ -31,39 +41,36 @@ npm.cmd ci
 if (!(Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-Chạy `ipconfig` để tìm IPv4 của máy tính.
-Sửa `EXPO_PUBLIC_API_URL` trong `mobile/.env` thành
-`http://IPV4_CUA_MAY_TINH:8002`.
+Chỉnh `EXPO_PUBLIC_API_URL` trong `mobile/.env`:
+- Dùng với backend cục bộ trên cùng máy/Wi-Fi LAN: `http://<IPV4_WIFI_CUA_MAY>:8002` (tra bằng `ipconfig`).
+- Hoặc dùng với backend production Railway: `https://solo-travelling-assistant.up.railway.app`.
 
-Sau đó chạy:
+3. **Khởi động Expo:**
 
 ```powershell
-npx.cmd expo start
+npx.cmd expo start --lan
 ```
 
-Điện thoại và máy tính dùng cùng Wi-Fi.
-Quét mã QR bằng Expo Go. Với iPhone, dùng Camera để quét
-và đăng nhập Expo Go cùng tài khoản với Expo CLI.
+- **Điện thoại (Expo Go):** Kết nối cùng Wi-Fi với máy tính rồi quét mã QR. Với iPhone, quét bằng Camera mặc định và đăng nhập cùng tài khoản Expo trên Expo Go và Expo CLI (`npx.cmd expo login`).
+- **Sau khi sửa `.env`:** Nếu ứng dụng vẫn giữ địa chỉ API cũ, chạy lại bằng `npx.cmd expo start --lan --clear`.
 
-Mở `http://IPV4_CUA_MAY_TINH:8002/health` trên trình duyệt của điện thoại.
-Khi thấy `{"status":"ok"}`, quay lại Expo Go, đăng ký tài khoản thử, đăng nhập và chọn sở thích để xem gợi ý.
-Nếu Uvicorn chạy cổng khác, dùng đúng cổng đó cho cả `/health` và `EXPO_PUBLIC_API_URL`.
-Sau khi sửa `.env`, tải lại app. Nếu vẫn thấy địa chỉ cũ, khởi động lại Expo bằng `npx.cmd expo start --lan --clear`.
+## Expo Web cục bộ
 
-## Expo Web
-
-Trên máy chạy Expo, mở `http://localhost:8081` sau khi nhấn **w** trong Terminal Expo.
-Backend mặc định cho phép hai địa chỉ web `http://localhost:8081` và `http://127.0.0.1:8081`.
-Nếu mở web bằng IP Wi-Fi hoặc cổng Expo khác, đặt danh sách địa chỉ web trong **Terminal backend** trước khi khởi động Uvicorn. Ví dụ, thay IP và cổng theo thanh địa chỉ trình duyệt:
+- Chạy `npx.cmd expo start --web` hoặc nhấn **w** trong Terminal Expo để mở tại `http://localhost:8081`.
+- Backend mặc định cho phép CORS từ `http://localhost:8081`, `http://127.0.0.1:8081`, `http://localhost:8082` và `http://127.0.0.1:8082`.
+- Nếu mở Expo Web bằng IP Wi-Fi hoặc cổng khác, đặt biến `EXPO_WEB_ORIGINS` trước khi chạy Uvicorn:
 
 ```powershell
 $env:EXPO_WEB_ORIGINS = 'http://localhost:8081,http://192.168.1.20:8081'
 ```
 
-`EXPO_WEB_ORIGINS` là địa chỉ của **trang web**. `EXPO_PUBLIC_API_URL` là địa chỉ của **backend**. Expo Go trên điện thoại chỉ cần địa chỉ backend.
+- `EXPO_WEB_ORIGINS` là địa chỉ **trang Web** được phép gọi API.
+- `EXPO_PUBLIC_API_URL` là địa chỉ **máy chủ Backend**.
 
-## Cách làm việc
+## Kiểm tra chất lượng
 
-Tạo nhánh riêng cho từng việc và mở Pull Request vào main.
-Ghi mã Issue, cách thử và kết quả trong PR.
-Người review kiểm tra trước khi ghép.
+```powershell
+npx.cmd tsc --noEmit
+npm.cmd run lint
+node --experimental-strip-types --test tests/*.test.mjs
+```

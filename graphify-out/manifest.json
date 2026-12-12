@@ -1404,10 +1404,10 @@
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1796317904.1846502,
-    "seen": 1797011859.0610547,
-    "ast_hash": "2ad503fedd2214e498947e88d384d986",
-    "semantic_hash": "2ad503fedd2214e498947e88d384d986"
+    "mtime": 1797051218.8182538,
+    "seen": 1797051218.8182538,
+    "ast_hash": "3a59bf285ada2258844f8ff7585dafa6",
+    "semantic_hash": "3a59bf285ada2258844f8ff7585dafa6"
   },
   "Updates/2026-12-08-create-trip-overhaul.md": {
     "mtime": 1796786324.5196226,
@@ -1602,10 +1602,10 @@
     "semantic_hash": "36309c593534892601e03ff151134ff8"
   },
   "mobile/README.md": {
-    "mtime": 1796317904.2064931,
-    "seen": 1797011859.0610547,
-    "ast_hash": "d3df723f6a4a08fa559206f4cbc70f22",
-    "semantic_hash": "d3df723f6a4a08fa559206f4cbc70f22"
+    "mtime": 1797051218.9137924,
+    "seen": 1797051218.9137924,
+    "ast_hash": "20e33c5dc33c92886501530bcee48585",
+    "semantic_hash": "20e33c5dc33c92886501530bcee48585"
   },
   "requirements.txt": {
     "mtime": 1796317904.2344959,
