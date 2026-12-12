@@ -14,7 +14,7 @@ import { AppIcon } from '@/components/ui/AppIcon';
 import { useTravel } from '@/features/travel/context';
 import { searchDestinations, type Destination } from '@/services/travel-api';
 import { useAppTheme } from '@/theme/ThemeProvider';
-import { fonts, radius, spacing } from '@/theme/highland';
+import { fonts, spacing, surfaceMetrics } from '@/theme/highland';
 
 export function DestinationPickerModal({
   visible,
@@ -176,7 +176,7 @@ export function DestinationPickerModal({
 
             {!searching && list.length === 0 && (
               <View style={styles.emptyBox}>
-                <AppIcon name="globe" size={28} color={theme.muted} weight="duotone" />
+                <AppIcon name="globe" size={28} color={theme.muted} weight="fill" />
                 <Text style={[styles.emptyText, { color: theme.muted }]}>
                   Không tìm thấy điểm đến phù hợp với &ldquo;{query}&rdquo;.
                 </Text>
@@ -195,8 +195,8 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   sheet: {
-    borderTopLeftRadius: radius.xxl,
-    borderTopRightRadius: radius.xxl,
+    borderTopLeftRadius: surfaceMetrics.sheetRadius,
+    borderTopRightRadius: surfaceMetrics.sheetRadius,
     borderTopWidth: 1,
     maxHeight: '85%',
     paddingHorizontal: spacing.md,
@@ -241,9 +241,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     borderWidth: 1,
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     paddingHorizontal: 14,
-    minHeight: 46,
+    minHeight: surfaceMetrics.inputHeight,
   },
   searchInput: {
     flex: 1,
@@ -260,13 +260,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
     padding: 12,
-    borderRadius: radius.lg,
+    borderRadius: surfaceMetrics.cardRadius,
     borderWidth: 1,
   },
   pinCircle: {
-    width: 40,
-    height: 40,
-    borderRadius: radius.md,
+    width: 38,
+    height: 38,
+    borderRadius: surfaceMetrics.controlRadius,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -283,7 +283,7 @@ const styles = StyleSheet.create({
   badge: {
     paddingHorizontal: 8,
     paddingVertical: 2,
-    borderRadius: radius.pill,
+    borderRadius: surfaceMetrics.chipRadius,
   },
   badgeText: {
     fontSize: 10.5,

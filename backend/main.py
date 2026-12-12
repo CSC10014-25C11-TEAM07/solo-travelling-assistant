@@ -11,10 +11,10 @@ try:
 except Exception:
     pass
 
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 import auth
 import itinerary_store as store
@@ -108,6 +108,55 @@ def create_app(plan_provider=mock_plan, option_validator=None, *, catalog_provid
             response.headers["X-STA-Release"] = release
             response.headers["Cache-Control"] = "no-store"
         return {"status": "ok", "ai": llm_client.active_ai_config_summary()}
+
+    def _resolve_login_videos_dir() -> Path | None:
+        env_dir = (os.environ.get("LOGIN_VIDEOS_DIR") or "").strip()
+        candidates: list[Path] = []
+        if env_dir:
+            candidates.append(Path(env_dir))
+        repo_root = Path(__file__).resolve().parent.parent
+        candidates.append(repo_root / "mobile" / "public" / "videos")
+        for candidate in candidates:
+            if candidate.is_dir():
+                return candidate
+        return None
+
+    @app.get("/api/v1/media/login-videos")
+    def list_login_videos():
+        videos_dir = _resolve_login_videos_dir()
+        if not videos_dir:
+            return {"videos": []}
+        files = sorted(
+            [p.name for p in videos_dir.iterdir() if p.is_file() and p.suffix.lower() == ".mp4"]
+        )
+        return {
+            "videos": [
+                {"filename": name, "url": f"/media/login-videos/{name}"}
+                for name in files
+            ]
+        }
+
+    @app.get("/media/login-videos/{filename}")
+    @app.head("/media/login-videos/{filename}")
+    def serve_login_video(filename: str):
+        videos_dir = _resolve_login_videos_dir()
+        if not videos_dir:
+            raise HTTPException(status_code=404, detail="Login videos directory not found.")
+        safe_name = Path(filename).name
+        if safe_name != filename or not safe_name.lower().endswith(".mp4"):
+            raise HTTPException(status_code=400, detail="Invalid video filename.")
+        target = (videos_dir / safe_name).resolve()
+        try:
+            target.relative_to(videos_dir.resolve())
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid video path.")
+        if not target.is_file():
+            raise HTTPException(status_code=404, detail="Video not found.")
+        return FileResponse(
+            path=str(target),
+            media_type="video/mp4",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
 
     return app
 

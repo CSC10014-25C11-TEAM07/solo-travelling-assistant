@@ -30,7 +30,7 @@ import {
   type TripPace,
 } from '@/services/travel-api';
 import { useAppTheme } from '@/theme/ThemeProvider';
-import { fonts, radius, spacing, type AppIconName } from '@/theme/highland';
+import { fonts, spacing, surfaceMetrics, type AppIconName } from '@/theme/highland';
 
 const HOME_CITY_CHIPS = [
   'TP. Hồ Chí Minh',
@@ -644,7 +644,7 @@ const styles = StyleSheet.create({
   brandIcon: {
     width: 38,
     height: 38,
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -655,8 +655,9 @@ const styles = StyleSheet.create({
   },
   headerTitle: {
     fontFamily: fonts.sansExtraBold,
-    fontSize: 19,
-    lineHeight: 25,
+    fontSize: surfaceMetrics.screenTitleSize - 1,
+    lineHeight: 28,
+    letterSpacing: -0.3,
   },
   progressTrack: {
     height: 5,
@@ -682,7 +683,7 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     gap: 10,
     borderWidth: 1,
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     padding: 12,
   },
   infoBannerText: {
@@ -693,8 +694,8 @@ const styles = StyleSheet.create({
   },
   card: {
     borderWidth: 1,
-    borderRadius: radius.lg,
-    padding: spacing.lg,
+    borderRadius: surfaceMetrics.cardRadius,
+    padding: 18,
     gap: spacing.lg,
   },
   section: { gap: 10 },
@@ -716,9 +717,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     borderWidth: 1,
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     paddingHorizontal: 12,
-    height: 46,
+    height: surfaceMetrics.inputHeight,
   },
   input: {
     flex: 1,
@@ -728,7 +729,7 @@ const styles = StyleSheet.create({
   },
   notesInput: {
     borderWidth: 1,
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     padding: 12,
     minHeight: 74,
     textAlignVertical: 'top',
@@ -742,13 +743,15 @@ const styles = StyleSheet.create({
   },
   chip: {
     borderWidth: 1,
-    borderRadius: radius.pill,
-    paddingHorizontal: 13,
-    paddingVertical: 8,
+    borderRadius: surfaceMetrics.chipRadius,
+    minHeight: surfaceMetrics.chipHeight,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    justifyContent: 'center',
   },
   chipText: {
     fontFamily: fonts.sansSemiBold,
-    fontSize: 13,
+    fontSize: 12.5,
   },
   gridTwo: {
     flexDirection: 'row',
@@ -765,7 +768,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     borderWidth: 1,
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     paddingHorizontal: 12,
     paddingVertical: 11,
     width: '48%',
@@ -778,7 +781,7 @@ const styles = StyleSheet.create({
   },
   stackTile: {
     borderWidth: 1,
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     paddingHorizontal: 12,
     paddingVertical: 11,
     width: '48%',
@@ -800,7 +803,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
     borderWidth: 1,
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     paddingHorizontal: 13,
     paddingVertical: 11,
   },
@@ -812,7 +815,7 @@ const styles = StyleSheet.create({
   },
   errorBox: {
     borderWidth: 1,
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     padding: 12,
   },
   errorText: {
@@ -835,9 +838,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     borderWidth: 1,
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     paddingHorizontal: 14,
-    height: 48,
+    height: surfaceMetrics.inputHeight,
   },
   backStepText: {
     fontFamily: fonts.sansSemiBold,

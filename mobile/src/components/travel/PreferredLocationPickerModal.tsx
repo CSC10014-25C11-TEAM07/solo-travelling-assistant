@@ -26,7 +26,7 @@ import {
   type PlaceV3,
 } from '@/services/travel-api';
 import { useAppTheme } from '@/theme/ThemeProvider';
-import { fonts, radius, spacing, type AppIconName } from '@/theme/highland';
+import { fonts, spacing, surfaceMetrics, type AppIconName } from '@/theme/highland';
 import { optimizePreviewImageUrl } from '@/utils/image-url';
 import { formatPosterMetaLine, formatShortAreaTag } from '@/utils/poster-card';
 
@@ -888,8 +888,8 @@ const styles = StyleSheet.create({
   },
   sheet: {
     flex: 1,
-    borderTopLeftRadius: radius.xxl,
-    borderTopRightRadius: radius.xxl,
+    borderTopLeftRadius: surfaceMetrics.sheetRadius,
+    borderTopRightRadius: surfaceMetrics.sheetRadius,
     borderTopWidth: 1,
     paddingHorizontal: spacing.md,
     paddingTop: 10,
@@ -931,10 +931,10 @@ const styles = StyleSheet.create({
   },
   segmentBar: {
     flexDirection: 'row',
-    padding: 4,
-    borderRadius: radius.md,
+    padding: 3,
+    borderRadius: surfaceMetrics.controlRadius,
     borderWidth: 1,
-    gap: 4,
+    gap: 3,
     flexShrink: 0,
   },
   segmentBtn: {
@@ -944,7 +944,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     paddingVertical: 9,
-    borderRadius: radius.sm,
+    borderRadius: surfaceMetrics.chipRadius,
     borderWidth: 1,
     borderColor: 'transparent',
   },
@@ -957,9 +957,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     borderWidth: 1,
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     paddingHorizontal: 12,
-    minHeight: 44,
+    minHeight: surfaceMetrics.inputHeight,
     flexShrink: 0,
   },
   searchInput: {
@@ -994,9 +994,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    height: 36,
-    paddingHorizontal: 13,
-    borderRadius: radius.pill,
+    height: 34,
+    paddingHorizontal: 12,
+    borderRadius: surfaceMetrics.chipRadius,
     borderWidth: 1,
     flexShrink: 0,
   },
@@ -1016,9 +1016,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    height: 32,
+    height: surfaceMetrics.chipHeight,
     paddingHorizontal: 10,
-    borderRadius: radius.pill,
+    borderRadius: surfaceMetrics.chipRadius,
     borderWidth: 1,
     maxWidth: 200,
     flexShrink: 0,
@@ -1053,7 +1053,7 @@ const styles = StyleSheet.create({
   stayGridCard: {
     flex: 1,
     aspectRatio: 4 / 5,
-    borderRadius: 16,
+    borderRadius: surfaceMetrics.cardRadius,
     overflow: 'hidden',
     position: 'relative',
   },
@@ -1135,20 +1135,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     padding: 12,
-    borderRadius: radius.lg,
+    borderRadius: surfaceMetrics.cardRadius,
     borderWidth: 1,
   },
   iconCircle: {
     width: 38,
     height: 38,
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     alignItems: 'center',
     justifyContent: 'center',
   },
   placeThumb: {
     width: 52,
     height: 52,
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1172,7 +1172,7 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
   customBox: {
-    borderRadius: radius.lg,
+    borderRadius: surfaceMetrics.cardRadius,
     borderWidth: 1,
     padding: 12,
     gap: 10,
@@ -1187,8 +1187,8 @@ const styles = StyleSheet.create({
     paddingTop: 4,
   },
   fieldInput: {
-    minHeight: 42,
-    borderRadius: radius.md,
+    minHeight: surfaceMetrics.inputHeight,
+    borderRadius: surfaceMetrics.controlRadius,
     borderWidth: 1,
     paddingHorizontal: 12,
     fontSize: 13.5,
@@ -1223,8 +1223,8 @@ const styles = StyleSheet.create({
   confirmBtn: {
     paddingHorizontal: 18,
     paddingVertical: 11,
-    borderRadius: radius.md,
-    minHeight: 44,
+    borderRadius: surfaceMetrics.controlRadius,
+    minHeight: surfaceMetrics.inputHeight,
     justifyContent: 'center',
     alignItems: 'center',
   },

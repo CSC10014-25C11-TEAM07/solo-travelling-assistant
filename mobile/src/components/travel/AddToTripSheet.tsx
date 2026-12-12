@@ -18,7 +18,7 @@ import {
   type TripDetailV3,
 } from '@/services/travel-api';
 import { useAppTheme } from '@/theme/ThemeProvider';
-import { fonts, radius, spacing } from '@/theme/highland';
+import { fonts, spacing, surfaceMetrics } from '@/theme/highland';
 
 export function AddToTripSheet({
   visible,
@@ -145,7 +145,7 @@ export function AddToTripSheet({
 
           {trips.length === 0 ? (
             <View style={styles.emptyWrap}>
-              <AppIcon name="suitcase" size={34} color={theme.primary} weight="duotone" />
+              <AppIcon name="suitcase" size={34} color={theme.primary} weight="fill" />
               <Text style={[styles.emptyTitle, { color: theme.ink }]}>
                 Bạn chưa có chuyến đi nào
               </Text>
@@ -291,8 +291,8 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   sheet: {
-    borderTopLeftRadius: radius.xxl,
-    borderTopRightRadius: radius.xxl,
+    borderTopLeftRadius: surfaceMetrics.sheetRadius,
+    borderTopRightRadius: surfaceMetrics.sheetRadius,
     borderTopWidth: 1,
     maxHeight: '84%',
     paddingHorizontal: spacing.md,
@@ -344,7 +344,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     padding: 12,
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     borderWidth: 1,
   },
   tripTitle: {
@@ -365,7 +365,7 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     borderWidth: 1,
     gap: 2,
   },
@@ -379,7 +379,7 @@ const styles = StyleSheet.create({
   },
   errBox: {
     padding: 10,
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     borderWidth: 1,
   },
   errText: {

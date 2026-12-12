@@ -17,6 +17,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { LiveJourneyMap } from '@/components/map/LiveJourneyMap';
 import type { MapRenderMarker } from '@/components/map/leaflet-html';
 import { EditItemSheet } from '@/components/travel/EditItemSheet';
+import { RenameTripModal, type RenameTripTarget } from '@/components/travel/RenameTripModal';
 import { SmartReplanSheet } from '@/components/travel/SmartReplanSheet';
 import { TripWizardModal } from '@/components/travel/TripWizardModal';
 import { AppIcon } from '@/components/ui/AppIcon';
@@ -52,11 +53,10 @@ import {
   type TripItemV3,
 } from '@/services/travel-api';
 import { useAppTheme } from '@/theme/ThemeProvider';
-import { fonts, getCategoryMeta, radius, spacing } from '@/theme/highland';
+import { fonts, getCategoryMeta, radius, spacing, surfaceMetrics } from '@/theme/highland';
 import {
-  buildItineraryGroups,
-  getFixedMilestoneKind,
-  type ItineraryGroupKey,
+  buildLinearItinerary,
+  formatDurationBadge,
 } from '@/utils/itinerary-groups';
 
 type WorkspaceTab = 'ITINERARY' | 'MAP' | 'PREP' | 'BUDGET';
@@ -78,6 +78,7 @@ export default function TripWorkspaceScreen() {
     activeTrip,
     setActiveTrip,
     selectTrip,
+    renameTrip,
     refreshTrips,
     activeDestination,
   } = useTravel();
@@ -89,8 +90,8 @@ export default function TripWorkspaceScreen() {
   const [replanOpen, setReplanOpen] = useState(false);
   const [revisitItemId, setRevisitItemId] = useState<string | null>(null);
   const [editingItem, setEditingItem] = useState<TripItemV3 | null>(null);
+  const [renamingTrip, setRenamingTrip] = useState<RenameTripTarget | null>(null);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
-  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
 
   // Quick manual stop state
   const [manualTitle, setManualTitle] = useState('');
@@ -149,41 +150,10 @@ export default function TripWorkspaceScreen() {
     [activeTrip, effectiveDay]
   );
 
-  const groupedDay = useMemo(
-    () => buildItineraryGroups(currentDay?.items ?? []),
+  const linearDay = useMemo(
+    () => buildLinearItinerary(currentDay?.items ?? []),
     [currentDay]
   );
-
-  function isGroupCollapsed(groupKey: ItineraryGroupKey, defaultCollapsed: boolean): boolean {
-    const stateKey = `${activeTrip?.trip_id || ''}:${effectiveDay}:${groupKey}`;
-    if (stateKey in collapsedGroups) {
-      return collapsedGroups[stateKey];
-    }
-    return defaultCollapsed;
-  }
-
-  function toggleGroupCollapsed(groupKey: ItineraryGroupKey, defaultCollapsed: boolean) {
-    const stateKey = `${activeTrip?.trip_id || ''}:${effectiveDay}:${groupKey}`;
-    setCollapsedGroups(prev => ({
-      ...prev,
-      [stateKey]: !(stateKey in prev ? prev[stateKey] : defaultCollapsed),
-    }));
-  }
-
-  function toggleAllGroups() {
-    if (groupedDay.sections.length === 0) return;
-    const anyExpanded = groupedDay.sections.some(
-      sec => !isGroupCollapsed(sec.key, sec.defaultCollapsed)
-    );
-    setCollapsedGroups(prev => {
-      const next = { ...prev };
-      for (const sec of groupedDay.sections) {
-        const stateKey = `${activeTrip?.trip_id || ''}:${effectiveDay}:${sec.key}`;
-        next[stateKey] = anyExpanded;
-      }
-      return next;
-    });
-  }
 
   const mapKey = activeTrip && tab === 'MAP' ? `${activeTrip.trip_id}:${effectiveDay}` : '';
   const loadingMap = Boolean(mapKey) && loadedMapKey !== mapKey;
@@ -423,6 +393,11 @@ export default function TripWorkspaceScreen() {
     }
   }
 
+  async function handleRenameTrip(tripId: string, newTitle: string) {
+    const updated = await renameTrip(tripId, newTitle);
+    showToast(`Đã đổi tên chuyến đi thành "${updated.title}".`);
+  }
+
   async function handleDeleteTrip(tripId: string) {
     try {
       await deleteTripV3(tripId);
@@ -464,7 +439,7 @@ export default function TripWorkspaceScreen() {
       <SafeAreaView edges={['top']} style={[styles.screen, { backgroundColor: theme.bg }]}>
         <View style={styles.emptyHost}>
           <View style={[styles.emptyIconBox, { backgroundColor: theme.primarySoft }]}>
-            <AppIcon name="suitcase" size={40} color={theme.primary} weight="duotone" />
+            <AppIcon name="suitcase" size={40} color={theme.primary} weight="fill" />
           </View>
           <Text style={[styles.emptyHeading, { color: theme.ink }]}>
             Chưa có chuyến đi nào
@@ -528,13 +503,45 @@ export default function TripWorkspaceScreen() {
             </View>
           </Pressable>
 
-          <Pressable
-            onPress={() => setWizardOpen(true)}
-            style={[styles.createPill, { backgroundColor: theme.primary }]}
-          >
-            <AppIcon name="plus" size={14} color="#FFFFFF" weight="bold" />
-            <Text style={styles.createPillText}>Mới</Text>
-          </Pressable>
+          <View style={styles.headerActions}>
+            <Pressable
+              onPress={() =>
+                setRenamingTrip({
+                  trip_id: activeTrip.trip_id,
+                  title: activeTrip.title,
+                  destination_name: activeTrip.destination_name,
+                  start_date: activeTrip.start_date,
+                  end_date: activeTrip.end_date,
+                })
+              }
+              accessibilityRole="button"
+              accessibilityLabel="Đổi tên chuyến đi"
+              style={({ pressed }) => [
+                styles.headerRenameBtn,
+                {
+                  backgroundColor: pressed ? theme.primary : theme.primarySoft,
+                  borderColor: theme.primaryBorder,
+                },
+              ]}
+            >
+              {({ pressed }) => (
+                <AppIcon
+                  name="pencil"
+                  size={15}
+                  color={pressed ? '#FFFFFF' : theme.primary}
+                  weight="fill"
+                />
+              )}
+            </Pressable>
+
+            <Pressable
+              onPress={() => setWizardOpen(true)}
+              style={[styles.createPill, { backgroundColor: theme.primary }]}
+            >
+              <AppIcon name="plus" size={14} color="#FFFFFF" weight="bold" />
+              <Text style={styles.createPillText}>Mới</Text>
+            </Pressable>
+          </View>
         </View>
 
         {/* 4-Segment Flat Workspace Tabs */}
@@ -563,7 +570,7 @@ export default function TripWorkspaceScreen() {
                 onPress={() => setTab(seg.id)}
                 style={[
                   styles.segBtn,
-                  active && { backgroundColor: theme.surface, borderColor: theme.border, borderWidth: 1 },
+                  active && { backgroundColor: theme.primary, borderColor: theme.primary, borderWidth: 1 },
                 ]}
               >
                 <Text
@@ -571,7 +578,7 @@ export default function TripWorkspaceScreen() {
                   style={[
                     styles.segLabel,
                     {
-                      color: active ? theme.primary : theme.muted,
+                      color: active ? '#FFFFFF' : theme.inkSecondary,
                       fontFamily: active ? fonts.sansBold : fonts.sansSemiBold,
                     },
                   ]}
@@ -671,7 +678,7 @@ export default function TripWorkspaceScreen() {
                   disabled={busyAction}
                   style={[styles.dayActionBtn, { backgroundColor: theme.primarySoft, borderColor: theme.primaryBorder }]}
                 >
-                  <AppIcon name="navigate" size={14} color={theme.primary} weight="duotone" />
+                  <AppIcon name="navigate" size={14} color={theme.primary} weight="fill" />
                   <Text style={[styles.dayActionText, { color: theme.primary }]}>Tối ưu tuyến</Text>
                 </Pressable>
 
@@ -679,7 +686,7 @@ export default function TripWorkspaceScreen() {
                   onPress={() => setReplanOpen(true)}
                   style={[styles.dayActionBtn, { backgroundColor: theme.accentSoft, borderColor: theme.accentBorder }]}
                 >
-                  <AppIcon name="sparkle" size={14} color={theme.accent} weight="duotone" />
+                  <AppIcon name="sparkle" size={14} color={theme.accent} weight="fill" />
                   <Text style={[styles.dayActionText, { color: theme.accent }]}>Điều chỉnh</Text>
                 </Pressable>
 
@@ -688,7 +695,7 @@ export default function TripWorkspaceScreen() {
                     onPress={() => void Linking.openURL(currentDay.google_maps_dir_url!)}
                     style={[styles.dayActionBtn, { backgroundColor: theme.bg, borderColor: theme.border }]}
                   >
-                    <AppIcon name="map" size={14} color={theme.ink} weight="duotone" />
+                    <AppIcon name="map" size={14} color={theme.ink} weight="fill" />
                     <Text style={[styles.dayActionText, { color: theme.ink }]}>Google Maps</Text>
                   </Pressable>
                 )}
@@ -703,10 +710,10 @@ export default function TripWorkspaceScreen() {
               </ScrollView>
             </View>
 
-            {/* Grouped Accordion Timeline Stops */}
+            {/* Linear Chronological Timeline */}
             {currentDay.items.length === 0 ? (
               <View style={[styles.emptyDayCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-                <AppIcon name="calendar" size={28} color={theme.muted} weight="duotone" />
+                <AppIcon name="calendar" size={28} color={theme.primary} weight="fill" />
                 <Text style={[styles.emptyDayTitle, { color: theme.ink }]}>
                   Ngày {currentDay.day_number} chưa có điểm dừng
                 </Text>
@@ -728,493 +735,659 @@ export default function TripWorkspaceScreen() {
                 </View>
               </View>
             ) : (
-              <View style={{ gap: 10 }}>
-                {/* Compact Group Overview & Expand/Collapse-All Bar */}
-                {groupedDay.sections.length > 1 && (
-                  <View style={styles.groupBarRow}>
-                    <Text style={[styles.groupBarHint, { color: theme.muted }]}>
-                      Phân nhóm theo chặng ({groupedDay.sections.length} nhóm)
-                    </Text>
-                    <Pressable
-                      onPress={toggleAllGroups}
-                      accessibilityRole="button"
-                      style={[
-                        styles.collapseAllBtn,
-                        { backgroundColor: theme.surface, borderColor: theme.border },
-                      ]}
-                    >
-                      <AppIcon
-                        name={
-                          groupedDay.sections.some(s => !isGroupCollapsed(s.key, s.defaultCollapsed))
-                            ? 'caretUp'
-                            : 'caretDown'
-                        }
-                        size={13}
-                        color={theme.primary}
-                        weight="bold"
-                      />
-                      <Text style={[styles.collapseAllText, { color: theme.primary }]}>
-                        {groupedDay.sections.some(s => !isGroupCollapsed(s.key, s.defaultCollapsed))
-                          ? 'Thu gọn tất cả'
-                          : 'Mở rộng tất cả'}
-                      </Text>
-                    </Pressable>
-                  </View>
-                )}
-
-                {groupedDay.sections.map(section => {
-                  const collapsed = isGroupCollapsed(section.key, section.defaultCollapsed);
-                  const isPastGroup = section.key === 'PAST';
-                  const firstTime = section.entries[0]?.item.start_time;
-                  const lastTime = section.entries[section.entries.length - 1]?.item.end_time;
-                  const timeSpan = firstTime && lastTime ? `${firstTime}–${lastTime}` : '';
-
-                  return (
-                    <View
-                      key={section.key}
-                      style={[
-                        styles.accordionWrap,
-                        {
-                          backgroundColor: isPastGroup ? theme.surfaceMuted : theme.surface,
-                          borderColor: isPastGroup ? theme.border : theme.primaryBorder,
-                        },
-                      ]}
-                    >
-                      {/* Accordion Toggle Header (zero nested buttons!) */}
-                      <Pressable
-                        onPress={() => toggleGroupCollapsed(section.key, section.defaultCollapsed)}
-                        accessibilityRole="button"
-                        accessibilityLabel={`${collapsed ? 'Mở rộng' : 'Thu gọn'} nhóm ${section.title}`}
-                        style={({ pressed }) => [
-                          styles.accordionHeader,
-                          pressed && { opacity: 0.85 },
+              <View style={styles.linearContainer}>
+                {/* Linear Day Span & Completion Progress Strip */}
+                {linearDay.stats.totalStops > 0 && (
+                  <View
+                    style={[
+                      styles.linearProgressCard,
+                      { backgroundColor: theme.surface, borderColor: theme.border },
+                    ]}
+                  >
+                    <View style={styles.linearProgressTop}>
+                      <View style={styles.linearProgressLeft}>
+                        <AppIcon name="clock" size={14} color={theme.primary} weight="fill" />
+                        <Text style={[styles.linearProgressSpan, { color: theme.ink }]}>
+                          {linearDay.stats.firstStartTime && linearDay.stats.lastEndTime
+                            ? `${linearDay.stats.firstStartTime} – ${linearDay.stats.lastEndTime}`
+                            : 'Lộ trình tuyến tính'}
+                        </Text>
+                        <Text style={[styles.linearProgressCount, { color: theme.muted }]}>
+                          · {linearDay.stats.totalStops} điểm dừng
+                        </Text>
+                      </View>
+                      <View
+                        style={[
+                          styles.linearProgressPill,
+                          {
+                            backgroundColor:
+                              linearDay.stats.progressPct === 100
+                                ? theme.successSoft
+                                : linearDay.stats.visitedCount > 0
+                                  ? theme.primarySoft
+                                  : theme.bg,
+                          },
                         ]}
                       >
-                        <View
+                        <Text
                           style={[
-                            styles.accordionIconBox,
+                            styles.linearProgressPillText,
                             {
-                              backgroundColor: isPastGroup ? theme.successSoft : theme.primarySoft,
+                              color:
+                                linearDay.stats.progressPct === 100
+                                  ? theme.success
+                                  : linearDay.stats.visitedCount > 0
+                                    ? theme.primary
+                                    : theme.muted,
                             },
                           ]}
                         >
-                          <AppIcon
-                            name={section.icon}
-                            size={16}
-                            color={isPastGroup ? theme.success : theme.primary}
-                            weight="fill"
-                          />
-                        </View>
-                        <View style={{ flex: 1, gap: 1 }}>
-                          <View style={styles.accordionTitleRow}>
-                            <Text style={[styles.accordionTitle, { color: theme.ink }]}>
-                              {section.title}
-                            </Text>
+                          {linearDay.stats.visitedCount}/{linearDay.stats.totalStops} đã đến
+                        </Text>
+                      </View>
+                    </View>
+                    <View style={[styles.linearProgressTrack, { backgroundColor: theme.paletteMist }]}>
+                      <View
+                        style={[
+                          styles.linearProgressFill,
+                          {
+                            width: `${linearDay.stats.progressPct}%`,
+                            backgroundColor:
+                              linearDay.stats.progressPct === 100 ? theme.success : theme.primary,
+                          },
+                        ]}
+                      />
+                    </View>
+                  </View>
+                )}
+
+                {/* Continuous Vertical Timeline Spine */}
+                <View style={styles.linearTimelineList}>
+                  {linearDay.entries.map(entry => {
+                    const {
+                      item,
+                      originalIndex,
+                      orderNumber,
+                      fixedKind,
+                      periodLabel,
+                      periodIcon,
+                      isPeriodStart,
+                      isFirst,
+                      hasNextNode,
+                      prevWasVisited,
+                      showTransitFromPrev,
+                    } = entry;
+                    const cat = catMap[item.item_type] ?? catMap.SIGHTSEEING;
+                    const visited = item.status === 'VISITED';
+                    const skipped = item.status === 'SKIPPED';
+                    const hasPlaceDetail = Boolean(item.place_id);
+                    const isFixed = fixedKind !== null;
+                    const durationText = formatDurationBadge(item.duration_minutes);
+                    const incomingRailColor = prevWasVisited ? theme.success : theme.paletteSky;
+                    const outgoingRailColor = visited ? theme.success : theme.paletteSky;
+
+                    return (
+                      <View key={item.item_id}>
+                        {/* Chronological Transit Leg Between Adjacent Stops */}
+                        {showTransitFromPrev && item.transit_from_prev && (
+                          <View style={styles.linearTransitRow}>
+                            {isDesktop && <View style={styles.linearTimeColSpacer} />}
+                            <View style={styles.linearRailCol}>
+                              <View
+                                style={[
+                                  styles.linearRailSegFill,
+                                  { backgroundColor: incomingRailColor },
+                                ]}
+                              />
+                              <View
+                                style={[
+                                  styles.linearTransitDot,
+                                  { backgroundColor: incomingRailColor, borderColor: theme.bg },
+                                ]}
+                              />
+                              <View
+                                style={[
+                                  styles.linearRailSegFill,
+                                  { backgroundColor: incomingRailColor },
+                                ]}
+                              />
+                            </View>
+                            <View style={styles.linearTransitBody}>
+                              <Pressable
+                                disabled={!item.transit_from_prev.google_maps_url}
+                                onPress={() =>
+                                  item.transit_from_prev?.google_maps_url &&
+                                  void Linking.openURL(item.transit_from_prev.google_maps_url)
+                                }
+                                accessibilityRole={
+                                  item.transit_from_prev.google_maps_url ? 'button' : undefined
+                                }
+                                style={({ pressed }) => [
+                                  styles.linearTransitChip,
+                                  {
+                                    backgroundColor: theme.surface,
+                                    borderColor: theme.border,
+                                    opacity: pressed ? 0.78 : 1,
+                                  },
+                                ]}
+                              >
+                                <AppIcon name="navigate" size={11} color={theme.primary} weight="fill" />
+                                <Text style={[styles.linearTransitText, { color: theme.inkSecondary }]}>
+                                  {item.transit_from_prev.distance_km} km · {item.transit_from_prev.duration_minutes} phút
+                                  {item.transit_from_prev.source !== 'OSRM_LIVE' ? ' · ước tính' : ''}
+                                </Text>
+                                {Boolean(item.transit_from_prev.google_maps_url) && (
+                                  <AppIcon name="caretRight" size={11} color={theme.muted} weight="bold" />
+                                )}
+                              </Pressable>
+                            </View>
+                          </View>
+                        )}
+
+                        {/* Inline Non-Collapsible Time-of-Day Anchor Marker */}
+                        {isPeriodStart && (
+                          <View style={styles.linearPeriodRow}>
+                            {isDesktop && <View style={styles.linearTimeColSpacer} />}
+                            <View style={styles.linearRailCol}>
+                              <View
+                                style={[
+                                  styles.linearRailSegFill,
+                                  {
+                                    backgroundColor: isFirst ? 'transparent' : incomingRailColor,
+                                  },
+                                ]}
+                              />
+                              <View
+                                style={[
+                                  styles.linearPeriodDot,
+                                  {
+                                    backgroundColor: theme.primary,
+                                    borderColor: theme.paletteMist,
+                                  },
+                                ]}
+                              />
+                              <View
+                                style={[
+                                  styles.linearRailSegFill,
+                                  {
+                                    backgroundColor: isFirst
+                                      ? visited
+                                        ? theme.success
+                                        : theme.paletteSky
+                                      : incomingRailColor,
+                                  },
+                                ]}
+                              />
+                            </View>
+                            <View style={styles.linearPeriodBody}>
+                              <View
+                                style={[
+                                  styles.linearPeriodPill,
+                                  {
+                                    backgroundColor: theme.paletteIce,
+                                    borderColor: theme.primaryBorder,
+                                  },
+                                ]}
+                              >
+                                <AppIcon name={periodIcon} size={11} color={theme.primary} weight="fill" />
+                                <Text style={[styles.linearPeriodText, { color: theme.primary }]}>
+                                  {periodLabel.toUpperCase()}
+                                </Text>
+                              </View>
+                              <View
+                                style={[styles.linearPeriodRule, { backgroundColor: theme.border }]}
+                              />
+                            </View>
+                          </View>
+                        )}
+
+                        {/* Linear Chronological Stop Row */}
+                        <View style={styles.linearStopRow}>
+                          {/* Desktop Left Time Gutter */}
+                          {isDesktop && (
+                            <View style={styles.linearTimeCol}>
+                              <Text
+                                style={[
+                                  styles.linearTimeStart,
+                                  { color: isFixed ? theme.primary : visited ? theme.success : theme.ink },
+                                ]}
+                              >
+                                {item.start_time}
+                              </Text>
+                              <Text style={[styles.linearTimeEnd, { color: theme.muted }]}>
+                                {item.end_time}
+                              </Text>
+                              {!!durationText && (
+                                <Text style={[styles.linearTimeDur, { color: theme.paletteAzure }]}>
+                                  {durationText}
+                                </Text>
+                              )}
+                            </View>
+                          )}
+
+                          {/* Continuous Vertical Rail + Node */}
+                          <View style={styles.linearRailCol}>
                             <View
                               style={[
-                                styles.accordionCountPill,
+                                styles.linearRailTop,
                                 {
-                                  backgroundColor: isPastGroup ? theme.surface : theme.primarySoft,
+                                  backgroundColor: isFirst
+                                    ? visited
+                                      ? theme.success
+                                      : theme.paletteSky
+                                    : incomingRailColor,
+                                },
+                              ]}
+                            />
+                            <View
+                              style={[
+                                styles.linearNode,
+                                {
+                                  backgroundColor: visited
+                                    ? theme.success
+                                    : isFixed
+                                      ? theme.paletteNavy
+                                      : skipped
+                                        ? theme.surfaceMuted
+                                        : theme.primary,
+                                  borderColor: skipped ? theme.borderStrong : theme.bg,
                                 },
                               ]}
                             >
-                              <Text
-                                style={[
-                                  styles.accordionCountText,
-                                  { color: isPastGroup ? theme.muted : theme.primary },
-                                ]}
-                              >
-                                {section.entries.length} điểm
-                              </Text>
-                            </View>
-                          </View>
-                          <Text numberOfLines={1} style={[styles.accordionSub, { color: theme.muted }]}>
-                            {timeSpan ? `${timeSpan} · ` : ''}
-                            {section.subtitle}
-                          </Text>
-                        </View>
-                        <View
-                          style={[
-                            styles.accordionChevron,
-                            { backgroundColor: theme.bg, borderColor: theme.border },
-                          ]}
-                        >
-                          <AppIcon
-                            name={collapsed ? 'caretDown' : 'caretUp'}
-                            size={14}
-                            color={theme.primary}
-                            weight="bold"
-                          />
-                        </View>
-                      </Pressable>
-
-                      {/* Expanded Entries */}
-                      {!collapsed && (
-                        <View style={[styles.accordionBody, { borderTopColor: theme.border }]}>
-                          {section.entries.map(({ item, originalIndex, orderNumber }) => {
-                            const cat = catMap[item.item_type] ?? catMap.SIGHTSEEING;
-                            const visited = item.status === 'VISITED';
-                            const skipped = item.status === 'SKIPPED';
-                            const hasPlaceDetail = Boolean(item.place_id);
-                            const fixedKind = getFixedMilestoneKind(item);
-                            const isFixed = fixedKind !== null;
-
-                            return (
-                              <View key={item.item_id} style={{ gap: 6 }}>
-                                {/* Compact Transit Connector Chip */}
-                                {originalIndex > 0 && item.transit_from_prev && (
-                                  <View style={styles.transitConnector}>
-                                    <View style={[styles.connectorLine, { backgroundColor: theme.borderStrong }]} />
-                                    <Pressable
-                                      onPress={() =>
-                                        item.transit_from_prev?.google_maps_url &&
-                                        void Linking.openURL(item.transit_from_prev.google_maps_url)
-                                      }
-                                      style={[styles.transitChip, { backgroundColor: theme.surfaceMuted, borderColor: theme.border }]}
-                                    >
-                                      <AppIcon name="navigate" size={12} color={theme.primary} weight="fill" />
-                                      <Text style={[styles.transitText, { color: theme.inkSecondary }]}>
-                                        {item.transit_from_prev.distance_km} km · {item.transit_from_prev.duration_minutes} phút
-                                        {item.transit_from_prev.source !== 'OSRM_LIVE' ? ' · ước tính' : ''}
-                                      </Text>
-                                    </Pressable>
-                                  </View>
-                                )}
-
-                                {/* Stop Card (Distinct Highlighting for Fixed Check-in / Check-out) */}
-                                <View
+                              {visited ? (
+                                <AppIcon name="check" size={13} color="#FFFFFF" weight="bold" />
+                              ) : isFixed ? (
+                                <AppIcon
+                                  name={fixedKind === 'CHECK_OUT' ? 'suitcase' : 'home'}
+                                  size={13}
+                                  color="#FFFFFF"
+                                  weight="fill"
+                                />
+                              ) : (
+                                <Text
                                   style={[
-                                    styles.stopCard,
-                                    isFixed && styles.fixedStopCard,
-                                    {
-                                      backgroundColor: isFixed
-                                        ? fixedKind === 'CHECK_OUT'
-                                          ? '#E5EFFB'
-                                          : theme.primarySoft
-                                        : theme.surface,
-                                      borderColor: isFixed
-                                        ? theme.primary
-                                        : visited
-                                          ? theme.successBorder
-                                          : theme.border,
-                                      borderLeftColor: isFixed ? theme.primary : undefined,
-                                      opacity: skipped ? 0.55 : 1,
-                                    },
+                                    styles.orderNum,
+                                    skipped && { color: theme.muted },
                                   ]}
                                 >
-                                  <Pressable
-                                    disabled={!hasPlaceDetail}
-                                    onPress={() => {
-                                      if (item.place_id) {
-                                        router.push(`/place/${encodeURIComponent(item.place_id)}`);
-                                      }
-                                    }}
-                                    accessibilityRole={hasPlaceDetail ? 'button' : undefined}
-                                    accessibilityLabel={
-                                      hasPlaceDetail ? `Xem chi tiết địa điểm ${item.title}` : item.title
-                                    }
-                                    style={({ pressed }) => [
-                                      styles.stopMainRow,
-                                      hasPlaceDetail && pressed && { opacity: 0.72 },
-                                    ]}
-                                  >
-                                    <View style={styles.stopLeft}>
-                                      <View
-                                        style={[
-                                          styles.orderBadge,
-                                          {
-                                            backgroundColor: visited
-                                              ? theme.success
-                                              : isFixed
-                                                ? theme.paletteNavy
-                                                : theme.primary,
-                                          },
-                                        ]}
-                                      >
-                                        {visited ? (
-                                          <AppIcon name="check" size={13} color="#FFFFFF" weight="bold" />
-                                        ) : isFixed ? (
-                                          <AppIcon
-                                            name={fixedKind === 'CHECK_OUT' ? 'suitcase' : 'lock'}
-                                            size={13}
-                                            color="#FFFFFF"
-                                            weight="fill"
-                                          />
-                                        ) : (
-                                          <Text style={styles.orderNum}>{orderNumber}</Text>
-                                        )}
-                                      </View>
-                                      <Text
-                                        style={[
-                                          styles.timeStart,
-                                          { color: isFixed ? theme.primary : theme.ink },
-                                        ]}
-                                      >
-                                        {item.start_time}
-                                      </Text>
-                                      <Text style={[styles.timeEnd, { color: theme.muted }]}>
-                                        {item.end_time}
-                                      </Text>
-                                    </View>
+                                  {orderNumber}
+                                </Text>
+                              )}
+                            </View>
+                            <View
+                              style={[
+                                styles.linearRailBottom,
+                                {
+                                  backgroundColor: hasNextNode ? outgoingRailColor : 'transparent',
+                                },
+                              ]}
+                            />
+                          </View>
 
-                                    <View style={styles.stopBody}>
-                                      <View style={styles.stopTopLine}>
-                                        {isFixed ? (
-                                          <View
-                                            style={[
-                                              styles.fixedBadgePill,
-                                              {
-                                                backgroundColor:
-                                                  fixedKind === 'CHECK_OUT'
-                                                    ? theme.paletteAzure
-                                                    : theme.paletteNavy,
-                                              },
-                                            ]}
-                                          >
-                                            <AppIcon
-                                              name={fixedKind === 'CHECK_OUT' ? 'suitcase' : 'home'}
-                                              size={11}
-                                              color="#FFFFFF"
-                                              weight="fill"
-                                            />
-                                            <Text style={styles.fixedBadgeText}>
-                                              {fixedKind === 'CHECK_OUT'
-                                                ? 'CHECK-OUT CỐ ĐỊNH'
-                                                : 'CHECK-IN CỐ ĐỊNH'}
-                                            </Text>
-                                          </View>
-                                        ) : (
-                                          <View style={[styles.stopCatPill, { backgroundColor: cat.bg }]}>
-                                            <AppIcon name={cat.icon} size={11} color={cat.color} weight="fill" />
-                                            <Text style={[styles.stopCatText, { color: cat.color }]}>
-                                              {cat.short}
-                                            </Text>
-                                          </View>
-                                        )}
-
-                                        {item.estimated_cost_vnd > 0 && (
-                                          <Text style={[styles.stopCost, { color: theme.primary }]}>
-                                            {formatCompactVnd(item.estimated_cost_vnd)}
-                                          </Text>
-                                        )}
-                                        {!!item.booking_code && (
-                                          <View style={[styles.codePill, { backgroundColor: theme.warningSoft }]}>
-                                            <Text style={[styles.codeText, { color: theme.warning }]}>
-                                              #{item.booking_code}
-                                            </Text>
-                                          </View>
-                                        )}
-                                        {hasPlaceDetail && (
-                                          <View style={styles.stopDetailCaret}>
-                                            <AppIcon name="caretRight" size={14} color={theme.muted} weight="bold" />
-                                          </View>
-                                        )}
-                                      </View>
-
-                                      <Text
-                                        style={[
-                                          styles.stopTitle,
-                                          { color: isFixed ? theme.paletteNavy : theme.ink },
-                                        ]}
-                                      >
-                                        {item.title}
-                                      </Text>
-
-                                      {!!item.address && (
-                                        <Text numberOfLines={1} style={[styles.stopAddr, { color: theme.muted }]}>
-                                          {item.address}
-                                        </Text>
-                                      )}
-
-                                      {!!item.notes && (
-                                        <Text
-                                          numberOfLines={2}
-                                          style={[styles.stopNote, { color: theme.inkSecondary }]}
-                                        >
-                                          {item.notes}
-                                        </Text>
-                                      )}
-                                    </View>
-                                  </Pressable>
-
+                          {/* Linear Stop Card */}
+                          <View
+                            style={[
+                              styles.linearCard,
+                              {
+                                backgroundColor: isFixed ? theme.paletteIce : theme.surface,
+                                borderColor: isFixed
+                                  ? theme.primaryBorder
+                                  : visited
+                                    ? theme.successBorder
+                                    : theme.border,
+                                borderLeftWidth: isFixed || visited ? 3 : 1,
+                                borderLeftColor: isFixed
+                                  ? theme.primary
+                                  : visited
+                                    ? theme.success
+                                    : theme.border,
+                                opacity: skipped ? 0.58 : 1,
+                                marginBottom: hasNextNode ? 6 : 0,
+                              },
+                            ]}
+                          >
+                            {/* Tappable Place Body -> Navigates to Place Detail */}
+                            <Pressable
+                              disabled={!hasPlaceDetail}
+                              onPress={() => {
+                                if (item.place_id) {
+                                  router.push(`/place/${encodeURIComponent(item.place_id)}`);
+                                }
+                              }}
+                              accessibilityRole={hasPlaceDetail ? 'button' : undefined}
+                              accessibilityLabel={
+                                hasPlaceDetail ? `Xem chi tiết địa điểm ${item.title}` : item.title
+                              }
+                              style={({ pressed }) => [
+                                styles.linearCardBody,
+                                hasPlaceDetail && pressed && { opacity: 0.72 },
+                              ]}
+                            >
+                              <View style={styles.stopTopLine}>
+                                {/* Mobile Inline Time Pill */}
+                                {!isDesktop && (
                                   <View
                                     style={[
-                                      styles.stopControls,
+                                      styles.linearInlineTimePill,
                                       {
-                                        borderTopColor: isFixed ? theme.primaryBorder : theme.border,
+                                        backgroundColor: isFixed ? theme.surface : theme.paletteIce,
+                                        borderColor: theme.primaryBorder,
                                       },
                                     ]}
                                   >
-                                    <Pressable
-                                      onPress={() => void handleToggleVisited(item)}
-                                      style={[
-                                        styles.miniCtrl,
-                                        {
-                                          backgroundColor: visited ? theme.successSoft : theme.bg,
-                                          borderColor: visited ? theme.successBorder : theme.border,
-                                        },
-                                      ]}
-                                    >
+                                    <AppIcon name="clock" size={11} color={theme.primary} weight="fill" />
+                                    <Text style={[styles.linearInlineTimeText, { color: theme.primary }]}>
+                                      {item.start_time}–{item.end_time}
+                                      {durationText ? ` · ${durationText}` : ''}
+                                    </Text>
+                                  </View>
+                                )}
+
+                                {isFixed ? (
+                                  <View
+                                    style={[
+                                      styles.fixedBadgePill,
+                                      {
+                                        backgroundColor:
+                                          fixedKind === 'CHECK_OUT'
+                                            ? theme.paletteAzure
+                                            : theme.paletteNavy,
+                                      },
+                                    ]}
+                                  >
+                                    <AppIcon
+                                      name={fixedKind === 'CHECK_OUT' ? 'suitcase' : 'home'}
+                                      size={11}
+                                      color="#FFFFFF"
+                                      weight="fill"
+                                    />
+                                    <Text style={styles.fixedBadgeText}>
+                                      {fixedKind === 'CHECK_OUT'
+                                        ? 'CHECK-OUT CỐ ĐỊNH'
+                                        : 'CHECK-IN CỐ ĐỊNH'}
+                                    </Text>
+                                  </View>
+                                ) : (
+                                  <View style={[styles.stopCatPill, { backgroundColor: cat.bg }]}>
+                                    <AppIcon name={cat.icon} size={11} color={cat.color} weight="fill" />
+                                    <Text style={[styles.stopCatText, { color: cat.color }]}>
+                                      {cat.short}
+                                    </Text>
+                                  </View>
+                                )}
+
+                                {item.estimated_cost_vnd > 0 && (
+                                  <Text style={[styles.stopCost, { color: theme.primary }]}>
+                                    {formatCompactVnd(item.estimated_cost_vnd)}
+                                  </Text>
+                                )}
+                                {!!item.booking_code && (
+                                  <View style={[styles.codePill, { backgroundColor: theme.warningSoft }]}>
+                                    <Text style={[styles.codeText, { color: theme.warning }]}>
+                                      #{item.booking_code}
+                                    </Text>
+                                  </View>
+                                )}
+                                {hasPlaceDetail && (
+                                  <View style={styles.stopDetailCaret}>
+                                    <AppIcon name="caretRight" size={14} color={theme.muted} weight="bold" />
+                                  </View>
+                                )}
+                              </View>
+
+                              <Text
+                                style={[
+                                  styles.stopTitle,
+                                  { color: isFixed ? theme.paletteNavy : theme.ink },
+                                ]}
+                              >
+                                {item.title}
+                              </Text>
+
+                              {!!item.address && (
+                                <View style={styles.linearAddrRow}>
+                                  <AppIcon name="pin" size={12} color={theme.paletteAzure} weight="fill" />
+                                  <Text numberOfLines={1} style={[styles.stopAddr, { flex: 1, color: theme.muted }]}>
+                                    {item.address}
+                                  </Text>
+                                </View>
+                              )}
+
+                              {!!item.notes && (
+                                <Text
+                                  numberOfLines={2}
+                                  style={[styles.stopNote, { color: theme.inkSecondary }]}
+                                >
+                                  {item.notes}
+                                </Text>
+                              )}
+                            </Pressable>
+
+                            {/* Linear Stop Footer Controls (Sibling of Place Pressable — Zero Nested Buttons) */}
+                            <View
+                              style={[
+                                styles.stopControls,
+                                {
+                                  borderTopColor: isFixed ? theme.primaryBorder : theme.border,
+                                },
+                              ]}
+                            >
+                              <Pressable
+                                onPress={() => void handleToggleVisited(item)}
+                                style={[
+                                  styles.miniCtrl,
+                                  {
+                                    backgroundColor: visited ? theme.successSoft : theme.bg,
+                                    borderColor: visited ? theme.successBorder : theme.border,
+                                  },
+                                ]}
+                              >
+                                <AppIcon
+                                  name="checkCircle"
+                                  size={14}
+                                  color={visited ? theme.success : theme.paletteAzure}
+                                  weight="fill"
+                                />
+                                <Text
+                                  style={[
+                                    styles.miniCtrlText,
+                                    { color: visited ? theme.success : theme.inkSecondary },
+                                  ]}
+                                >
+                                  {visited ? 'Đã đến' : 'Đánh dấu đến'}
+                                </Text>
+                              </Pressable>
+
+                              <View style={styles.orderArrows}>
+                                <Pressable
+                                  disabled={originalIndex === 0 || busyAction}
+                                  onPress={() => void handleMoveOrder(originalIndex, -1)}
+                                  style={[
+                                    styles.arrowBtn,
+                                    {
+                                      backgroundColor: theme.surface,
+                                      borderColor: theme.border,
+                                      opacity: originalIndex === 0 ? 0.35 : 1,
+                                    },
+                                  ]}
+                                  accessibilityLabel="Đưa lên trước"
+                                >
+                                  <AppIcon name="caretUp" size={14} color={theme.ink} weight="bold" />
+                                </Pressable>
+                                <Pressable
+                                  disabled={originalIndex >= linearDay.stats.lastMovableIndex || busyAction}
+                                  onPress={() => void handleMoveOrder(originalIndex, 1)}
+                                  style={[
+                                    styles.arrowBtn,
+                                    {
+                                      backgroundColor: theme.surface,
+                                      borderColor: theme.border,
+                                      opacity:
+                                        originalIndex >= linearDay.stats.lastMovableIndex ? 0.35 : 1,
+                                    },
+                                  ]}
+                                  accessibilityLabel="Đưa xuống sau"
+                                >
+                                  <AppIcon name="caretDown" size={14} color={theme.ink} weight="bold" />
+                                </Pressable>
+                                {/* Dedicated Bottom-Right Edit Button */}
+                                <Pressable
+                                  onPress={() => setEditingItem(item)}
+                                  accessibilityRole="button"
+                                  accessibilityLabel={`Chỉnh sửa ${item.title}`}
+                                  style={({ pressed }) => [
+                                    styles.editPillBtn,
+                                    {
+                                      backgroundColor: pressed ? theme.primary : theme.primarySoft,
+                                      borderColor: theme.primary,
+                                    },
+                                  ]}
+                                >
+                                  {({ pressed }) => (
+                                    <>
                                       <AppIcon
-                                        name="checkCircle"
-                                        size={14}
-                                        color={visited ? theme.success : theme.paletteAzure}
+                                        name="pencil"
+                                        size={13}
+                                        color={pressed ? '#FFFFFF' : theme.primary}
                                         weight="fill"
                                       />
                                       <Text
                                         style={[
-                                          styles.miniCtrlText,
-                                          { color: visited ? theme.success : theme.inkSecondary },
+                                          styles.editPillText,
+                                          { color: pressed ? '#FFFFFF' : theme.primary },
                                         ]}
                                       >
-                                        {visited ? 'Đã đến' : 'Đánh dấu đến'}
+                                        Chỉnh sửa
                                       </Text>
-                                    </Pressable>
-
-                                    <View style={styles.orderArrows}>
-                                      <Pressable
-                                        disabled={originalIndex === 0 || busyAction}
-                                        onPress={() => void handleMoveOrder(originalIndex, -1)}
-                                        style={[
-                                          styles.arrowBtn,
-                                          {
-                                            backgroundColor: theme.surface,
-                                            borderColor: theme.border,
-                                            opacity: originalIndex === 0 ? 0.35 : 1,
-                                          },
-                                        ]}
-                                        accessibilityLabel="Đưa lên trước"
-                                      >
-                                        <AppIcon name="caretUp" size={14} color={theme.ink} weight="bold" />
-                                      </Pressable>
-                                      <Pressable
-                                        disabled={originalIndex >= groupedDay.lastMovableIndex || busyAction}
-                                        onPress={() => void handleMoveOrder(originalIndex, 1)}
-                                        style={[
-                                          styles.arrowBtn,
-                                          {
-                                            backgroundColor: theme.surface,
-                                            borderColor: theme.border,
-                                            opacity:
-                                              originalIndex >= groupedDay.lastMovableIndex ? 0.35 : 1,
-                                          },
-                                        ]}
-                                        accessibilityLabel="Đưa xuống sau"
-                                      >
-                                        <AppIcon name="caretDown" size={14} color={theme.ink} weight="bold" />
-                                      </Pressable>
-                                      {/* Prominent Bottom-Right Edit Button */}
-                                      <Pressable
-                                        onPress={() => setEditingItem(item)}
-                                        accessibilityRole="button"
-                                        accessibilityLabel={`Chỉnh sửa ${item.title}`}
-                                        style={({ pressed }) => [
-                                          styles.editPillBtn,
-                                          {
-                                            backgroundColor: pressed ? theme.primary : theme.primarySoft,
-                                            borderColor: theme.primary,
-                                          },
-                                        ]}
-                                      >
-                                        {({ pressed }) => (
-                                          <>
-                                            <AppIcon
-                                              name="pencil"
-                                              size={13}
-                                              color={pressed ? '#FFFFFF' : theme.primary}
-                                              weight="fill"
-                                            />
-                                            <Text
-                                              style={[
-                                                styles.editPillText,
-                                                { color: pressed ? '#FFFFFF' : theme.primary },
-                                              ]}
-                                            >
-                                              Chỉnh sửa
-                                            </Text>
-                                          </>
-                                        )}
-                                      </Pressable>
-                                    </View>
-                                  </View>
-
-                                  {visited && hasPlaceDetail && currentDay.day_number < activeTrip.days.length && (
-                                    <View style={{ gap: 6, padding: 10 }}>
-                                      <ActionButton
-                                        label="Ghé lại vào ngày sau"
-                                        variant="secondary"
-                                        onPress={() =>
-                                          setRevisitItemId(prev => (prev === item.item_id ? null : item.item_id))
-                                        }
-                                      />
-                                      {revisitItemId === item.item_id && (
-                                        <ScrollView horizontal contentContainerStyle={styles.actionRow}>
-                                          {activeTrip.days
-                                            .filter(day => day.day_number > currentDay.day_number)
-                                            .map(day => (
-                                              <ActionButton
-                                                key={day.day_number}
-                                                label={'Ngày ' + day.day_number}
-                                                disabled={busyAction}
-                                                variant="secondary"
-                                                onPress={() => void handleRevisit(item, day.day_number)}
-                                              />
-                                            ))}
-                                        </ScrollView>
-                                      )}
-                                    </View>
+                                    </>
                                   )}
-                                </View>
+                                </Pressable>
                               </View>
-                            );
-                          })}
-                        </View>
-                      )}
-                    </View>
-                  );
-                })}
+                            </View>
 
-                {/* Pinned Non-Editable End-of-Day "Về nơi lưu trú" Footer Node (omitted on final checkout day) */}
-                {groupedDay.returnToStayItem && (
-                  <View
-                    accessibilityLabel={`${groupedDay.returnToStayItem.title} — Linh hoạt cuối ngày`}
-                    style={[
-                      styles.returnStayCard,
-                      {
-                        backgroundColor: theme.primarySoft,
-                        borderColor: theme.paletteSky,
-                      },
-                    ]}
-                  >
-                    <View style={[styles.returnStayIcon, { backgroundColor: theme.paletteAzure }]}>
-                      <AppIcon name="home" size={18} color="#FFFFFF" weight="fill" />
-                    </View>
-                    <View style={{ flex: 1, gap: 3 }}>
-                      <View style={styles.returnStayTopRow}>
-                        <View style={[styles.flexibleTimePill, { backgroundColor: theme.surface, borderColor: theme.primaryBorder }]}>
-                          <AppIcon name="moon" size={11} color={theme.primary} weight="fill" />
-                          <Text style={[styles.flexibleTimeText, { color: theme.primary }]}>
-                            Linh hoạt cuối ngày
-                          </Text>
+                            {visited && hasPlaceDetail && currentDay.day_number < activeTrip.days.length && (
+                              <View style={{ gap: 6, paddingTop: 4 }}>
+                                <ActionButton
+                                  label="Ghé lại vào ngày sau"
+                                  variant="secondary"
+                                  onPress={() =>
+                                    setRevisitItemId(prev => (prev === item.item_id ? null : item.item_id))
+                                  }
+                                />
+                                {revisitItemId === item.item_id && (
+                                  <ScrollView horizontal contentContainerStyle={styles.actionRow}>
+                                    {activeTrip.days
+                                      .filter(day => day.day_number > currentDay.day_number)
+                                      .map(day => (
+                                        <ActionButton
+                                          key={day.day_number}
+                                          label={'Ngày ' + day.day_number}
+                                          disabled={busyAction}
+                                          variant="secondary"
+                                          onPress={() => void handleRevisit(item, day.day_number)}
+                                        />
+                                      ))}
+                                  </ScrollView>
+                                )}
+                              </View>
+                            )}
+                          </View>
                         </View>
-                        <Text style={[styles.returnPinnedTag, { color: theme.muted }]}>
-                          Tự động ghim cuối ngày
-                        </Text>
                       </View>
-                      <Text style={[styles.returnStayTitle, { color: theme.ink }]}>
-                        {groupedDay.returnToStayItem.title}
-                      </Text>
-                      {!!groupedDay.returnToStayItem.address && (
-                        <Text numberOfLines={1} style={[styles.stopAddr, { color: theme.muted }]}>
-                          {groupedDay.returnToStayItem.address}
-                        </Text>
-                      )}
-                      <Text style={[styles.returnStayHint, { color: theme.inkSecondary }]}>
-                        Không cố định giờ — bạn có thể linh hoạt thay đổi kế hoạch buổi tối trước khi về nghỉ.
-                      </Text>
-                    </View>
-                  </View>
-                )}
+                    );
+                  })}
+
+                  {/* Terminal End-of-Day "Về nơi lưu trú" Node Anchored to the Linear Spine */}
+                  {linearDay.returnToStayItem && (() => {
+                    const lastScheduled = linearDay.entries[linearDay.entries.length - 1];
+                    const terminalRailColor =
+                      lastScheduled?.item.status === 'VISITED' ? theme.success : theme.paletteSky;
+
+                    return (
+                      <View style={styles.linearStopRow}>
+                        {isDesktop && (
+                          <View style={styles.linearTimeCol}>
+                            <Text style={[styles.linearTerminalTime, { color: theme.paletteAzure }]}>
+                              Cuối ngày
+                            </Text>
+                            <Text style={[styles.linearTimeEnd, { color: theme.muted }]}>
+                              Linh hoạt
+                            </Text>
+                          </View>
+                        )}
+
+                        <View style={styles.linearRailCol}>
+                          <View
+                            style={[
+                              styles.linearRailTop,
+                              {
+                                backgroundColor:
+                                  linearDay.entries.length > 0 ? terminalRailColor : 'transparent',
+                              },
+                            ]}
+                          />
+                          <View
+                            style={[
+                              styles.linearNode,
+                              {
+                                backgroundColor: theme.paletteAzure,
+                                borderColor: theme.bg,
+                              },
+                            ]}
+                          >
+                            <AppIcon name="moon" size={13} color="#FFFFFF" weight="fill" />
+                          </View>
+                          <View style={[styles.linearRailBottom, { backgroundColor: 'transparent' }]} />
+                        </View>
+
+                        <View
+                          accessibilityLabel={`${linearDay.returnToStayItem.title} — Linh hoạt cuối ngày`}
+                          style={[
+                            styles.returnStayCard,
+                            {
+                              backgroundColor: theme.primarySoft,
+                              borderColor: theme.primaryBorder,
+                              borderLeftColor: theme.paletteAzure,
+                            },
+                          ]}
+                        >
+                          <View style={{ flex: 1, gap: 4 }}>
+                            <View style={styles.returnStayTopRow}>
+                              <View
+                                style={[
+                                  styles.flexibleTimePill,
+                                  { backgroundColor: theme.surface, borderColor: theme.primaryBorder },
+                                ]}
+                              >
+                                <AppIcon name="home" size={11} color={theme.primary} weight="fill" />
+                                <Text style={[styles.flexibleTimeText, { color: theme.primary }]}>
+                                  Linh hoạt cuối ngày
+                                </Text>
+                              </View>
+                              <Text style={[styles.returnPinnedTag, { color: theme.muted }]}>
+                                Tự động ghim cuối ngày
+                              </Text>
+                            </View>
+                            <Text style={[styles.returnStayTitle, { color: theme.ink }]}>
+                              {linearDay.returnToStayItem.title}
+                            </Text>
+                            {!!linearDay.returnToStayItem.address && (
+                              <View style={styles.linearAddrRow}>
+                                <AppIcon name="pin" size={12} color={theme.paletteAzure} weight="fill" />
+                                <Text numberOfLines={1} style={[styles.stopAddr, { flex: 1, color: theme.muted }]}>
+                                  {linearDay.returnToStayItem.address}
+                                </Text>
+                              </View>
+                            )}
+                            <Text style={[styles.returnStayHint, { color: theme.inkSecondary }]}>
+                              Không cố định giờ — bạn có thể linh hoạt thay đổi kế hoạch buổi tối trước khi về nghỉ.
+                            </Text>
+                          </View>
+                        </View>
+                      </View>
+                    );
+                  })()}
+                </View>
               </View>
             )}
           </>
@@ -1369,7 +1542,9 @@ export default function TripWorkspaceScreen() {
             {/* Stay Card */}
             <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
               <View style={styles.cardHeaderRow}>
-                <AppIcon name="home" size={18} color={theme.primary} weight="duotone" />
+                <View style={[styles.cardIconBox, { backgroundColor: theme.paletteMist }]}>
+                  <AppIcon name="home" size={16} color={theme.primary} weight="fill" />
+                </View>
                 <Text style={[styles.cardTitle, { color: theme.ink }]}>Nơi lưu trú</Text>
               </View>
               {activeTrip.stay ? (
@@ -1407,7 +1582,9 @@ export default function TripWorkspaceScreen() {
             {/* Bookings Card */}
             <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
               <View style={styles.cardHeaderRow}>
-                <AppIcon name="ticket" size={18} color={theme.primary} weight="duotone" />
+                <View style={[styles.cardIconBox, { backgroundColor: theme.paletteMist }]}>
+                  <AppIcon name="ticket" size={16} color={theme.primary} weight="fill" />
+                </View>
                 <Text style={[styles.cardTitle, { color: theme.ink, flex: 1 }]}>
                   Đặt chỗ & Vé ({activeTrip.bookings.length})
                 </Text>
@@ -1518,7 +1695,9 @@ export default function TripWorkspaceScreen() {
             {/* Packing Checklist */}
             <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
               <View style={styles.cardHeaderRow}>
-                <AppIcon name="clipboard" size={18} color={theme.primary} weight="duotone" />
+                <View style={[styles.cardIconBox, { backgroundColor: theme.paletteMist }]}>
+                  <AppIcon name="clipboard" size={16} color={theme.primary} weight="fill" />
+                </View>
                 <Text style={[styles.cardTitle, { color: theme.ink, flex: 1 }]}>
                   Danh sách hành lý ({checkedCount}/{activeTrip.checklist.length})
                 </Text>
@@ -1595,7 +1774,9 @@ export default function TripWorkspaceScreen() {
             {/* Budget Overview Card */}
             <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
               <View style={styles.cardHeaderRow}>
-                <AppIcon name="wallet" size={18} color={theme.primary} weight="duotone" />
+                <View style={[styles.cardIconBox, { backgroundColor: theme.paletteMist }]}>
+                  <AppIcon name="wallet" size={16} color={theme.primary} weight="fill" />
+                </View>
                 <Text style={[styles.cardTitle, { color: theme.ink, flex: 1 }]}>Tổng quan ngân sách</Text>
                 <View
                   style={[
@@ -1674,7 +1855,12 @@ export default function TripWorkspaceScreen() {
 
             {/* Quick Add Expense */}
             <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-              <Text style={[styles.cardTitle, { color: theme.ink }]}>Ghi nhanh khoản chi thực tế</Text>
+              <View style={styles.cardHeaderRow}>
+                <View style={[styles.cardIconBox, { backgroundColor: theme.paletteMist }]}>
+                  <AppIcon name="plusCircle" size={16} color={theme.primary} weight="fill" />
+                </View>
+                <Text style={[styles.cardTitle, { color: theme.ink }]}>Ghi nhanh khoản chi thực tế</Text>
+              </View>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
                 {(Object.keys(EXPENSE_CAT_LABELS) as ExpenseCategoryV3[]).map(cat => {
                   const active = expenseCategory === cat;
@@ -1726,9 +1912,14 @@ export default function TripWorkspaceScreen() {
 
             {/* Expense List */}
             <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-              <Text style={[styles.cardTitle, { color: theme.ink }]}>
-                Lịch sử chi tiêu ({activeTrip.expenses.length})
-              </Text>
+              <View style={styles.cardHeaderRow}>
+                <View style={[styles.cardIconBox, { backgroundColor: theme.paletteMist }]}>
+                  <AppIcon name="list" size={16} color={theme.primary} weight="bold" />
+                </View>
+                <Text style={[styles.cardTitle, { color: theme.ink }]}>
+                  Lịch sử chi tiêu ({activeTrip.expenses.length})
+                </Text>
+              </View>
               {activeTrip.expenses.length === 0 ? (
                 <Text style={[styles.emptyDaySub, { color: theme.muted }]}>
                   Chưa có khoản chi nào được ghi nhận. Bạn cũng có thể nhắn Trợ lý AI: &ldquo;Vừa ăn
@@ -1770,8 +1961,13 @@ export default function TripWorkspaceScreen() {
             <View style={[styles.handle, { backgroundColor: theme.borderStrong }]} />
             <View style={styles.sheetHeader}>
               <Text style={[styles.sheetTitle, { color: theme.ink }]}>Chuyến đi của tôi ({trips.length})</Text>
-              <Pressable onPress={() => setSwitcherOpen(false)}>
-                <AppIcon name="close" size={20} color={theme.ink} weight="bold" />
+              <Pressable
+                onPress={() => setSwitcherOpen(false)}
+                accessibilityRole="button"
+                accessibilityLabel="Đóng danh sách chuyến đi"
+                style={[styles.sheetCloseBtn, { backgroundColor: theme.surface, borderColor: theme.border }]}
+              >
+                <AppIcon name="close" size={18} color={theme.ink} weight="bold" />
               </Pressable>
             </View>
 
@@ -1804,9 +2000,39 @@ export default function TripWorkspaceScreen() {
                         {t.destination_name} · {t.start_date} → {t.end_date} · {t.total_items ?? 0} điểm
                       </Text>
                     </Pressable>
-                    <Pressable onPress={() => void handleDeleteTrip(t.trip_id)} hitSlop={8}>
-                      <AppIcon name="trash" size={17} color={theme.danger} weight="duotone" />
-                    </Pressable>
+                    <View style={styles.switcherActions}>
+                      <Pressable
+                        onPress={() => {
+                          setSwitcherOpen(false);
+                          setRenamingTrip({
+                            trip_id: t.trip_id,
+                            title: t.title,
+                            destination_name: t.destination_name,
+                            start_date: t.start_date,
+                            end_date: t.end_date,
+                          });
+                        }}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Đổi tên ${t.title}`}
+                        style={[
+                          styles.switcherIconBtn,
+                          { backgroundColor: theme.paletteIce, borderColor: theme.primaryBorder },
+                        ]}
+                      >
+                        <AppIcon name="pencil" size={14} color={theme.primary} weight="fill" />
+                      </Pressable>
+                      <Pressable
+                        onPress={() => void handleDeleteTrip(t.trip_id)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Xóa ${t.title}`}
+                        style={[
+                          styles.switcherIconBtn,
+                          { backgroundColor: theme.dangerSoft, borderColor: theme.dangerBorder },
+                        ]}
+                      >
+                        <AppIcon name="trash" size={14} color={theme.danger} weight="fill" />
+                      </Pressable>
+                    </View>
                   </View>
                 );
               })}
@@ -1898,6 +2124,13 @@ export default function TripWorkspaceScreen() {
         </View>
       </Modal>
 
+      <RenameTripModal
+        visible={Boolean(renamingTrip)}
+        trip={renamingTrip}
+        onClose={() => setRenamingTrip(null)}
+        onRename={handleRenameTrip}
+      />
+
       <TripWizardModal
         visible={wizardOpen}
         initialDestination={activeDestination}
@@ -1988,10 +2221,10 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   headerTitle: {
-    fontSize: 19,
-    lineHeight: 26,
+    fontSize: surfaceMetrics.screenTitleSize,
+    lineHeight: surfaceMetrics.screenTitleLineHeight,
     fontFamily: fonts.sansExtraBold,
-    letterSpacing: -0.3,
+    letterSpacing: -0.35,
     flexShrink: 1,
   },
   headerSub: {
@@ -1999,6 +2232,20 @@ const styles = StyleSheet.create({
     lineHeight: 19,
     fontFamily: fonts.sans,
     marginTop: 3,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 0,
+  },
+  headerRenameBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: surfaceMetrics.controlRadius,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   createPill: {
     height: 38,
@@ -2044,8 +2291,9 @@ const styles = StyleSheet.create({
     gap: 8,
     marginHorizontal: spacing.md,
     marginTop: 8,
-    padding: 11,
-    borderRadius: radius.md,
+    paddingHorizontal: 13,
+    paddingVertical: 11,
+    borderRadius: surfaceMetrics.toastRadius,
     borderWidth: 1,
   },
   toastText: {
@@ -2068,7 +2316,7 @@ const styles = StyleSheet.create({
   dayPill: {
     paddingHorizontal: 14,
     paddingVertical: 9,
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     borderWidth: 1,
     gap: 1,
   },
@@ -2081,8 +2329,8 @@ const styles = StyleSheet.create({
     fontFamily: fonts.sans,
   },
   daySummaryCard: {
-    padding: 14,
-    borderRadius: radius.lg,
+    padding: 16,
+    borderRadius: surfaceMetrics.cardRadius,
     borderWidth: 1,
     gap: 12,
   },
@@ -2092,8 +2340,8 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   dayTitle: {
-    fontSize: 17,
-    lineHeight: 25,
+    fontSize: surfaceMetrics.sectionTitleSize,
+    lineHeight: surfaceMetrics.sectionTitleLineHeight,
     fontFamily: fonts.sansBold,
   },
   dayMeta: {
@@ -2107,7 +2355,7 @@ const styles = StyleSheet.create({
     gap: 5,
     paddingHorizontal: 10,
     paddingVertical: 6,
-    borderRadius: radius.pill,
+    borderRadius: surfaceMetrics.chipRadius,
   },
   dayWeatherText: {
     fontSize: 12,
@@ -2134,7 +2382,7 @@ const styles = StyleSheet.create({
   },
   emptyDayCard: {
     padding: 24,
-    borderRadius: radius.lg,
+    borderRadius: surfaceMetrics.cardRadius,
     borderWidth: 1,
     alignItems: 'center',
     gap: 8,
@@ -2148,39 +2396,217 @@ const styles = StyleSheet.create({
     fontFamily: fonts.sans,
     lineHeight: 22,
   },
-  transitConnector: {
+  linearContainer: {
+    gap: 12,
+  },
+  linearProgressCard: {
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderRadius: surfaceMetrics.controlRadius,
+    borderWidth: 1,
+    gap: 8,
+  },
+  linearProgressTop: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingLeft: 26,
-    gap: 10,
+    justifyContent: 'space-between',
+    gap: 8,
+    flexWrap: 'wrap',
   },
-  connectorLine: {
+  linearProgressLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 1,
+  },
+  linearProgressSpan: {
+    fontSize: 13,
+    fontFamily: fonts.monoBold,
+  },
+  linearProgressCount: {
+    fontSize: 12.5,
+    fontFamily: fonts.sansSemiBold,
+  },
+  linearProgressPill: {
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: surfaceMetrics.chipRadius,
+  },
+  linearProgressPillText: {
+    fontSize: 11.5,
+    fontFamily: fonts.sansBold,
+  },
+  linearProgressTrack: {
+    height: 4,
+    borderRadius: 2,
+    overflow: 'hidden',
+    width: '100%',
+  },
+  linearProgressFill: {
+    height: '100%',
+    borderRadius: 2,
+  },
+  linearTimelineList: {
+    gap: 0,
+  },
+  linearTimeColSpacer: {
+    width: 68,
+    marginRight: 10,
+    flexShrink: 0,
+  },
+  linearTimeCol: {
+    width: 68,
+    marginRight: 10,
+    paddingTop: 14,
+    alignItems: 'flex-end',
+    gap: 2,
+    flexShrink: 0,
+  },
+  linearTimeStart: {
+    fontSize: 13.5,
+    fontFamily: fonts.monoBold,
+    lineHeight: 18,
+  },
+  linearTimeEnd: {
+    fontSize: 11.5,
+    fontFamily: fonts.mono,
+    lineHeight: 15,
+  },
+  linearTimeDur: {
+    fontSize: 10.5,
+    fontFamily: fonts.sansSemiBold,
+    marginTop: 2,
+  },
+  linearTerminalTime: {
+    fontSize: 12,
+    fontFamily: fonts.sansBold,
+    lineHeight: 16,
+  },
+  linearRailCol: {
+    width: 30,
+    alignItems: 'center',
+    flexShrink: 0,
+  },
+  linearRailSegFill: {
+    flex: 1,
     width: 2,
-    height: 24,
-    borderRadius: 1,
+    minHeight: 8,
   },
-  transitChip: {
+  linearRailTop: {
+    width: 2,
+    height: 16,
+  },
+  linearRailBottom: {
+    flex: 1,
+    width: 2,
+    minHeight: 14,
+  },
+  linearTransitRow: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+  },
+  linearTransitDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    borderWidth: 1,
+  },
+  linearTransitBody: {
+    flex: 1,
+    marginLeft: 10,
+    paddingVertical: 5,
+    justifyContent: 'center',
+  },
+  linearTransitChip: {
+    alignSelf: 'flex-start',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
     paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: radius.pill,
+    borderRadius: surfaceMetrics.chipRadius,
     borderWidth: 1,
   },
-  transitText: {
+  linearTransitText: {
     fontSize: 11.5,
     fontFamily: fonts.sansSemiBold,
   },
-  stopCard: {
-    padding: 13,
-    borderRadius: radius.lg,
+  linearPeriodRow: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+  },
+  linearPeriodDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    borderWidth: 2,
+  },
+  linearPeriodBody: {
+    flex: 1,
+    marginLeft: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 7,
+  },
+  linearPeriodPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: surfaceMetrics.chipRadius,
+    borderWidth: 1,
+  },
+  linearPeriodText: {
+    fontSize: 10.5,
+    fontFamily: fonts.sansExtraBold,
+    letterSpacing: 0.55,
+  },
+  linearPeriodRule: {
+    flex: 1,
+    height: 1,
+  },
+  linearStopRow: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+  },
+  linearNode: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  linearCard: {
+    flex: 1,
+    marginLeft: 10,
+    padding: 14,
+    borderRadius: surfaceMetrics.cardRadius,
     borderWidth: 1,
     gap: 10,
   },
-  stopMainRow: {
+  linearCardBody: {
+    gap: 6,
+  },
+  linearInlineTimePill: {
     flexDirection: 'row',
-    gap: 12,
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: surfaceMetrics.chipRadius,
+    borderWidth: 1,
+  },
+  linearInlineTimeText: {
+    fontSize: 11,
+    fontFamily: fonts.monoBold,
+  },
+  linearAddrRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
   },
   stopDetailCaret: {
     marginLeft: 'auto',
@@ -2191,35 +2617,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
   },
-  stopLeft: {
-    width: 54,
-    alignItems: 'center',
-    gap: 3,
-  },
-  orderBadge: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 2,
-  },
   orderNum: {
     color: '#FFFFFF',
-    fontSize: 12.5,
+    fontSize: 12,
     fontFamily: fonts.monoBold,
-  },
-  timeStart: {
-    fontSize: 12.5,
-    fontFamily: fonts.monoBold,
-  },
-  timeEnd: {
-    fontSize: 11,
-    fontFamily: fonts.mono,
-  },
-  stopBody: {
-    flex: 1,
-    gap: 7,
   },
   stopTopLine: {
     flexDirection: 'row',
@@ -2233,7 +2634,7 @@ const styles = StyleSheet.create({
     gap: 4,
     paddingHorizontal: 8,
     paddingVertical: 3,
-    borderRadius: radius.pill,
+    borderRadius: surfaceMetrics.chipRadius,
   },
   stopCatText: {
     fontSize: 10.5,
@@ -2365,18 +2766,27 @@ const styles = StyleSheet.create({
     fontFamily: fonts.sans,
   },
   card: {
-    padding: 15,
-    borderRadius: radius.lg,
+    padding: 16,
+    borderRadius: surfaceMetrics.cardRadius,
     borderWidth: 1,
-    gap: 10,
+    gap: 12,
   },
   cardHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 10,
+  },
+  cardIconBox: {
+    width: surfaceMetrics.iconBoxSize,
+    height: surfaceMetrics.iconBoxSize,
+    borderRadius: surfaceMetrics.iconBoxRadius,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
   },
   cardTitle: {
-    fontSize: 15.5,
+    fontSize: surfaceMetrics.sectionTitleSize,
+    lineHeight: surfaceMetrics.sectionTitleLineHeight,
     fontFamily: fonts.sansBold,
   },
   stayName: {
@@ -2416,17 +2826,17 @@ const styles = StyleSheet.create({
     includeFontPadding: false,
   },
   input: {
-    minHeight: 42,
-    borderRadius: 10,
+    minHeight: surfaceMetrics.inputHeight,
+    borderRadius: surfaceMetrics.controlRadius,
     borderWidth: 1,
     paddingHorizontal: 12,
     fontSize: 13.5,
     fontFamily: fonts.sans,
   },
   squareAddBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 10,
+    width: surfaceMetrics.inputHeight,
+    height: surfaceMetrics.inputHeight,
+    borderRadius: surfaceMetrics.controlRadius,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -2459,7 +2869,7 @@ const styles = StyleSheet.create({
   statusChip: {
     paddingHorizontal: 9,
     paddingVertical: 4,
-    borderRadius: radius.pill,
+    borderRadius: surfaceMetrics.chipRadius,
   },
   statusChipText: {
     fontSize: 11.5,
@@ -2495,8 +2905,8 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   sheet: {
-    borderTopLeftRadius: radius.xxl,
-    borderTopRightRadius: radius.xxl,
+    borderTopLeftRadius: surfaceMetrics.sheetRadius,
+    borderTopRightRadius: surfaceMetrics.sheetRadius,
     borderTopWidth: 1,
     maxHeight: '84%',
     paddingHorizontal: spacing.md,
@@ -2518,6 +2928,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
+  sheetCloseBtn: {
+    width: surfaceMetrics.closeBtnSize,
+    height: surfaceMetrics.closeBtnSize,
+    borderRadius: surfaceMetrics.controlRadius,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   sheetTitle: {
     fontSize: 18,
     fontFamily: fonts.sansBold,
@@ -2527,93 +2945,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     padding: 12,
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.tileRadius,
     borderWidth: 1,
   },
-  groupBarRow: {
+  switcherActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    paddingHorizontal: 2,
+    gap: 6,
+    flexShrink: 0,
   },
-  groupBarHint: {
-    fontSize: 12,
-    fontFamily: fonts.sansSemiBold,
-  },
-  collapseAllBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-  },
-  collapseAllText: {
-    fontSize: 12,
-    fontFamily: fonts.sansBold,
-  },
-  accordionWrap: {
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    overflow: 'hidden',
-  },
-  accordionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 13,
-    paddingVertical: 12,
-  },
-  accordionIconBox: {
-    width: 34,
-    height: 34,
-    borderRadius: radius.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  accordionTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    flexWrap: 'wrap',
-  },
-  accordionTitle: {
-    fontSize: 14.5,
-    fontFamily: fonts.sansBold,
-  },
-  accordionCountPill: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: radius.pill,
-  },
-  accordionCountText: {
-    fontSize: 11,
-    fontFamily: fonts.sansBold,
-  },
-  accordionSub: {
-    fontSize: 11.5,
-    fontFamily: fonts.sans,
-    lineHeight: 16,
-  },
-  accordionChevron: {
-    width: 28,
-    height: 28,
-    borderRadius: radius.pill,
+  switcherIconBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: surfaceMetrics.chipRadius,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  accordionBody: {
-    borderTopWidth: 1,
-    padding: 10,
-    gap: 8,
-  },
-  fixedStopCard: {
-    borderWidth: 1.5,
-    borderStyle: 'dashed',
-    borderLeftWidth: 4,
   },
   fixedBadgePill: {
     flexDirection: 'row',
@@ -2621,7 +2968,7 @@ const styles = StyleSheet.create({
     gap: 5,
     paddingHorizontal: 8,
     paddingVertical: 3,
-    borderRadius: radius.pill,
+    borderRadius: surfaceMetrics.chipRadius,
   },
   fixedBadgeText: {
     color: '#FFFFFF',
@@ -2633,31 +2980,24 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 12,
-    height: 34,
-    borderRadius: radius.pill,
-    borderWidth: 1.25,
+    paddingHorizontal: 11,
+    height: 32,
+    borderRadius: surfaceMetrics.chipRadius,
+    borderWidth: 1,
   },
   editPillText: {
     fontSize: 12,
     fontFamily: fonts.sansBold,
   },
   returnStayCard: {
+    flex: 1,
+    marginLeft: 10,
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: 12,
     padding: 14,
-    borderRadius: radius.lg,
-    borderWidth: 1.5,
-    borderStyle: 'dashed',
-  },
-  returnStayIcon: {
-    width: 38,
-    height: 38,
-    borderRadius: radius.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 2,
+    borderRadius: surfaceMetrics.cardRadius,
+    borderWidth: 1,
+    borderLeftWidth: 3,
   },
   returnStayTopRow: {
     flexDirection: 'row',
@@ -2671,7 +3011,7 @@ const styles = StyleSheet.create({
     gap: 5,
     paddingHorizontal: 9,
     paddingVertical: 3,
-    borderRadius: radius.pill,
+    borderRadius: surfaceMetrics.chipRadius,
     borderWidth: 1,
   },
   flexibleTimeText: {
@@ -2690,6 +3030,6 @@ const styles = StyleSheet.create({
   returnStayHint: {
     fontSize: 12,
     fontFamily: fonts.sans,
-    lineHeight: 17,
+    lineHeight: 18,
   },
 });

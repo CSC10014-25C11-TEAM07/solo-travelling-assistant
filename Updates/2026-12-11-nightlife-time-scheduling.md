@@ -1,12 +1,35 @@
-# Update 2026-12-11 — Automated Itinerary Scheduling System (Master Schema & 5-Rule Biological State Machine), Database Metadata Refinement, Activity Variation, Smart Sequencing & Nightlife Scheduling
+# Update 2026-12-11 — Full-Bleed Sequential Video Login Screen (Riot Style), Master Schema & 5-Rule Biological State Machine, Database Metadata Refinement, Activity Variation, Smart Sequencing & Nightlife Scheduling
 
 - **Date:** 2026-12-11
 - **Branch:** `vndt4-personal-dev` (based on `main` @ `6cd52e0`)
-- **Scope:** Master Location Metadata Schema (5 Groups), 5-Rule Biological State Machine (`scheduling_state_machine.py`), 701-Record Catalog Refinement, Local `backend/.env` Setup, Activity Variation & Biological Pacing, Holistic Adjacent Sequencing, plus Context-Aware Nightlife Scheduling
+- **Scope:** Full-Bleed Sequential Video Login & Register Redesign, Backend Video Streaming Route, Stay-Signed-In Persistence, Master Location Metadata Schema (5 Groups), 5-Rule Biological State Machine, 701-Record Catalog Refinement, Local `backend/.env` Setup, Activity Variation & Biological Pacing, Holistic Adjacent Sequencing, plus Context-Aware Nightlife Scheduling
 
 ---
 
-## Part F (Newest) — Automated Itinerary Scheduling System Specification (Master Schema + 5-Rule Biological State Machine)
+## Part G (Newest) — Full-Bleed Sequential Video Login Screen (Riot Games Style)
+
+### 1. Sequential Background Video Pipeline (`mobile/public/videos/`, `backend/main.py`, `mobile/src/utils/login-video-playlist.ts`, `mobile/src/components/auth/SequentialVideoBackdrop.tsx`)
+- **Staged Video Reel:** Copied all 5 H.264 faststart MP4 clips (`134998-760679973_medium.mp4`, `183315-870892242_medium.mp4`, `328363_medium.mp4`, `33079-395456642_medium.mp4`, `59291-492700392_medium.mp4`) into `mobile/public/videos/` for instant same-origin serving on Expo Web (`/videos/<file>`).
+- **Backend Media Streaming & Discovery (`backend/main.py`):** Added `GET /api/v1/media/login-videos` (ordered `.mp4` catalog) and `GET`/`HEAD /media/login-videos/{filename}` (`FileResponse` with HTTP `206 Partial Content` Range streaming, `video/mp4` MIME type, and path-traversal validation) so native iOS/Android clients stream directly and web clients have a seamless fallback.
+- **Dual-Buffer Seamless Crossfade Player (`SequentialVideoBackdrop.tsx` & `login-video-playlist.ts`):**
+  - Plays all 5 videos sequentially (`1 → 2 → 3 → 4 → 5 → 1`) edge-to-edge (`object-fit: cover`), muted, inline auto-play.
+  - Preloads the next clip on a standby `<video>` layer and performs a smooth 750ms opacity crossfade at clip end (`onEnded` / final 0.7s overlap) with zero black frames, automatic URL fallback, error skipping, subtle top-left contrast veil, and discreet bottom-right clip progress indicators.
+  - Includes a matching native `WebView` HTML5 dual-video crossfade player (`buildNativeVideoLoopHtml`) for iOS/Android.
+
+### 2. Centered Riot-Style Auth Card & Functional "Stay Signed In" (`mobile/src/components/auth/AuthChrome.tsx`, `mobile/src/app/login.tsx`, `mobile/src/app/register.tsx`, `mobile/src/features/plan/api.ts`, `mobile/src/services/travel-api.ts`, `mobile/src/global.css`)
+- **Full-Bleed Centered-Card Composition:** Placed the crisp white floating brand emblem & stacked uppercase `SOLO TRAVELLING` wordmark at top-left over the full-bleed playing video backdrop, anchoring a sharp pure-white centered sign-in card (`maxWidth: 420`, `borderRadius: 4`, ambient shadow) matching the reference screenshot while staying true to the 6-shade flat blue palette and `Be Vietnam Pro` sans-serif typography.
+- **Iconic Controls & Zero Dead Actions:**
+  - Flat filled rectangular floating-label inputs (`TÊN ĐĂNG NHẬP`, `MẬT KHẨU`) with `#F1F5FB` rest state and clean `2px` `#08519C` focus frames (double browser outline suppressed via `global.css`).
+  - Real 1-click flat quick-access bar (`Tiếp tục với chế độ Khách`), functional **`Duy trì đăng nhập`** checkbox (`localStorage` vs `sessionStorage` on web; `SecureStore` vs in-memory session token on native via `login(..., staySignedIn)` & `quickGuestLogin(staySignedIn)`), centered **`68×68` rounded-square arrow submit button (`→`)** transitioning from hollow `#C6DBEF` to solid `#08519C` when inputs are ready, and centered uppercase footer micro-links (`KHÔNG THỂ ĐĂNG NHẬP?`, `TẠO TÀI KHOẢN`).
+  - Updated `register.tsx` with the matching sequential video backdrop and centered Riot-style card for seamless Login ↔ Register transitions.
+
+### 3. Verification (`mobile/tests/login-video-playlist.test.mjs`, `backend/tests/test_login_media.py`)
+- Added 5 mobile unit tests (`login-video-playlist.test.mjs`) verifying staged `.mp4` presence, wrap-around sequential indexing, filename sanitization, web/native URL resolution, and dual-video native HTML markup, plus 2 backend streaming tests (`test_login_media.py`) verifying ordered listing, `206` Range responses, `HEAD`, `400`, and `404`.
+- **Results:** `tsc --noEmit` (`0` errors), `eslint` (`0` errors / `0` warnings across all 7 touched mobile files), `NESTED_INTERACTIVE_COUNT=0`, **48/48** mobile unit tests passing, and **6/6** backend login-media & auth-flow tests passing.
+
+---
+
+## Part F — Automated Itinerary Scheduling System Specification (Master Schema + 5-Rule Biological State Machine)
 
 ### 1. Master Location Metadata Schema — All 5 Groups (`backend/location_metadata.py`, `backend/travel_schema.sql`, `backend/travel_store.py`)
 - Expanded `derive_location_metadata()`, `validate_location_metadata()`, `location_metadata` SQLite table (with `CHECK` constraints, additive auto-migrations, and post-migration `idx_location_metadata_bio` index), and `travel_store._normalize_place()` to enforce all 5 metadata groups on every location:

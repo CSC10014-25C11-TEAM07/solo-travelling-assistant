@@ -388,6 +388,30 @@ export const radius = {
   pill: 999,
 } as const;
 
+/**
+ * Unified flat geometric tokens shared across every tab, detail page, and modal sheet
+ * so cards, controls, chips, badges, inputs, and sheet chrome share one visual rhythm.
+ */
+export const surfaceMetrics = {
+  chipRadius: 8,
+  controlRadius: 10,
+  tileRadius: 12,
+  cardRadius: 14,
+  sheetRadius: 20,
+  toastRadius: 10,
+  inputHeight: 44,
+  toolbarHeight: 40,
+  chipHeight: 32,
+  badgeHeight: 24,
+  closeBtnSize: 36,
+  iconBoxSize: 34,
+  iconBoxRadius: 8,
+  screenTitleSize: 22,
+  screenTitleLineHeight: 30,
+  sectionTitleSize: 17,
+  sectionTitleLineHeight: 24,
+} as const;
+
 export const iconSize = {
   xs: 14,
   sm: 16,

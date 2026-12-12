@@ -193,7 +193,7 @@ class CreateManualTripInput(BaseModel):
 
 class UpdateTripInput(BaseModel):
     model_config = ConfigDict(extra="ignore")
-    title: str | None = Field(default=None, min_length=2, max_length=140)
+    title: str | None = None
     status: Literal["PLANNING", "ACTIVE", "COMPLETED", "ARCHIVED"] | None = None
     is_active: bool | None = None
     budget_vnd: int | None = Field(default=None, ge=0, le=500_000_000)
@@ -916,7 +916,17 @@ def patch_trip(
     user_id: Annotated[str, Depends(current_user)] = "",
 ):
     origin_url = _request_origin(request)
-    updated = tstore.update_trip_meta(trip_id, user_id, payload.model_dump(exclude_unset=True))
+    updates = payload.model_dump(exclude_unset=True)
+    if "title" in updates:
+        raw_title = updates["title"]
+        if raw_title is None:
+            del updates["title"]
+        else:
+            cleaned_title = " ".join(str(raw_title).split())
+            if len(cleaned_title) < 2 or len(cleaned_title) > 140:
+                raise APIError(400, "INVALID_TRIP_TITLE", "Tên chuyến đi cần từ 2 đến 140 ký tự.")
+            updates["title"] = cleaned_title
+    updated = tstore.update_trip_meta(trip_id, user_id, updates)
     if updated is None:
         raise APIError(404, "TRIP_NOT_FOUND", "Không tìm thấy chuyến đi.")
     enriched = planner.enrich_trip(updated, include_weather=True)

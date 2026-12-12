@@ -9,6 +9,7 @@ export type ItineraryItemLike = {
   title: string;
   start_time: string;
   end_time: string;
+  duration_minutes?: number;
   status: 'PLANNED' | 'VISITED' | 'SKIPPED';
   is_return_to_stay?: boolean;
   is_fixed_milestone?: boolean;
@@ -16,6 +17,38 @@ export type ItineraryItemLike = {
 };
 
 export type FixedMilestoneKind = 'CHECK_IN' | 'CHECK_OUT';
+
+export type TimeOfDayPeriod = 'MORNING' | 'NOON' | 'AFTERNOON' | 'EVENING';
+
+export type TimeOfDayIcon = 'sun' | 'cloudSun' | 'moon';
+
+export type LinearItineraryEntry<T extends ItineraryItemLike> = {
+  item: T;
+  originalIndex: number;
+  orderNumber: number;
+  fixedKind: FixedMilestoneKind | null;
+  period: TimeOfDayPeriod;
+  periodLabel: string;
+  periodIcon: TimeOfDayIcon;
+  isPeriodStart: boolean;
+  isFirst: boolean;
+  isLastScheduled: boolean;
+  hasNextNode: boolean;
+  prevWasVisited: boolean;
+  showTransitFromPrev: boolean;
+};
+
+export type LinearDayStats = {
+  totalStops: number;
+  visitedCount: number;
+  skippedCount: number;
+  remainingCount: number;
+  progressPct: number;
+  firstStartTime: string;
+  lastEndTime: string;
+  lastMovableIndex: number;
+  periodCount: number;
+};
 
 export type ItineraryGroupKey = 'PAST' | 'TRAVEL_STAY' | 'ACTIVITY' | 'FOOD_REST';
 
@@ -151,6 +184,110 @@ export function buildItineraryGroups<T extends ItineraryItemLike>(
     }));
 
   return { sections, returnToStayItem, lastMovableIndex };
+}
+
+const TIME_PERIOD_META: Record<TimeOfDayPeriod, { label: string; icon: TimeOfDayIcon }> = {
+  MORNING: { label: 'Buổi sáng', icon: 'sun' },
+  NOON: { label: 'Buổi trưa', icon: 'sun' },
+  AFTERNOON: { label: 'Buổi chiều', icon: 'cloudSun' },
+  EVENING: { label: 'Buổi tối', icon: 'moon' },
+};
+
+function parseClockMinutes(hhmm?: string): number | null {
+  if (!hhmm) return null;
+  const match = /^(\d{1,2}):(\d{2})/.exec(hhmm.trim());
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const mins = Number(match[2]);
+  if (!Number.isFinite(hours) || !Number.isFinite(mins) || hours < 0 || hours > 23 || mins < 0 || mins > 59) {
+    return null;
+  }
+  return hours * 60 + mins;
+}
+
+export function getTimeOfDayPeriod(startTime?: string): TimeOfDayPeriod {
+  const mins = parseClockMinutes(startTime);
+  if (mins === null || mins < 11 * 60 + 30) return 'MORNING';
+  if (mins < 14 * 60) return 'NOON';
+  if (mins < 18 * 60) return 'AFTERNOON';
+  return 'EVENING';
+}
+
+export function formatDurationBadge(minutes?: number | null): string {
+  if (!minutes || !Number.isFinite(minutes) || minutes <= 0) return '';
+  const rounded = Math.round(minutes);
+  if (rounded < 60) return `${rounded}p`;
+  const h = Math.floor(rounded / 60);
+  const m = rounded % 60;
+  return m === 0 ? `${h}g` : `${h}g${m}p`;
+}
+
+export function buildLinearItinerary<T extends ItineraryItemLike>(
+  items: T[]
+): {
+  entries: LinearItineraryEntry<T>[];
+  returnToStayItem: T | null;
+  stats: LinearDayStats;
+} {
+  let returnToStayItem: T | null = null;
+  const scheduled: { item: T; originalIndex: number }[] = [];
+
+  items.forEach((item, originalIndex) => {
+    if (isReturnToStayItem(item)) {
+      returnToStayItem = item;
+      return;
+    }
+    scheduled.push({ item, originalIndex });
+  });
+
+  let prevPeriod: TimeOfDayPeriod | null = null;
+  let visitedCount = 0;
+  let skippedCount = 0;
+  let periodCount = 0;
+
+  const entries: LinearItineraryEntry<T>[] = scheduled.map(({ item, originalIndex }, idx) => {
+    if (item.status === 'VISITED') visitedCount += 1;
+    else if (item.status === 'SKIPPED') skippedCount += 1;
+
+    const period = getTimeOfDayPeriod(item.start_time);
+    const meta = TIME_PERIOD_META[period];
+    const isPeriodStart = idx === 0 || period !== prevPeriod;
+    if (isPeriodStart) periodCount += 1;
+    prevPeriod = period;
+
+    const isLastScheduled = idx === scheduled.length - 1;
+    return {
+      item,
+      originalIndex,
+      orderNumber: idx + 1,
+      fixedKind: getFixedMilestoneKind(item),
+      period,
+      periodLabel: meta.label,
+      periodIcon: meta.icon,
+      isPeriodStart,
+      isFirst: idx === 0,
+      isLastScheduled,
+      hasNextNode: !isLastScheduled || Boolean(returnToStayItem),
+      prevWasVisited: idx > 0 && scheduled[idx - 1].item.status === 'VISITED',
+      showTransitFromPrev: idx > 0,
+    };
+  });
+
+  const totalStops = entries.length;
+  const lastEntry = entries[entries.length - 1];
+  const stats: LinearDayStats = {
+    totalStops,
+    visitedCount,
+    skippedCount,
+    remainingCount: Math.max(0, totalStops - visitedCount - skippedCount),
+    progressPct: totalStops > 0 ? Math.round((visitedCount / totalStops) * 100) : 0,
+    firstStartTime: entries[0]?.item.start_time ?? '',
+    lastEndTime: lastEntry ? (lastEntry.item.end_time || lastEntry.item.start_time || '') : '',
+    lastMovableIndex: lastEntry ? lastEntry.originalIndex : -1,
+    periodCount,
+  };
+
+  return { entries, returnToStayItem, stats };
 }
 
 export function parseReplanDiffLine(raw: string): ParsedReplanDiffLine {

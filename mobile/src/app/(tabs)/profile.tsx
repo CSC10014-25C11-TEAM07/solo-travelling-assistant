@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -15,7 +15,12 @@ import { PlaceCardV3 } from '@/components/travel/PlaceCardV3';
 import { TripWizardModal } from '@/components/travel/TripWizardModal';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { ActionButton } from '@/components/ui/travel-primitives';
-import { logout } from '@/features/plan/api';
+import {
+  changePassword,
+  getRecoverySettings,
+  logout,
+  updateRecoverySettings,
+} from '@/features/plan/api';
 import { usePlan } from '@/features/plan/state';
 import { useTravel } from '@/features/travel/context';
 import { useDesktopLayout } from '@/hooks/use-desktop-layout';
@@ -33,7 +38,8 @@ import {
   type TripPace,
 } from '@/services/travel-api';
 import { useAppTheme } from '@/theme/ThemeProvider';
-import { fonts, radius, spacing } from '@/theme/highland';
+import { fonts, spacing, surfaceMetrics } from '@/theme/highland';
+import { evaluatePasswordRules, isValidRecoveryEmail } from '@/utils/password-recovery';
 
 const BUDGET_TIERS: { id: 'BUDGET' | 'MODERATE' | 'COMFORT' | 'LUXURY'; label: string }[] = [
   { id: 'BUDGET', label: 'Tiết kiệm' },
@@ -100,6 +106,36 @@ export default function ProfileScreen() {
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState('');
 
+  // Security & password recovery state
+  const [recoveryEmail, setRecoveryEmail] = useState('');
+  const [hasRecoveryKey, setHasRecoveryKey] = useState(false);
+  const [isDemoAccount, setIsDemoAccount] = useState(false);
+  const [freshRecoveryKey, setFreshRecoveryKey] = useState('');
+  const [savingSecurity, setSavingSecurity] = useState(false);
+  const [securityError, setSecurityError] = useState('');
+
+  // Inline change-password state
+  const [passwordFormOpen, setPasswordFormOpen] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [changingPassword, setChangingPassword] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    getRecoverySettings()
+      .then(res => {
+        if (!active) return;
+        setRecoveryEmail(res.recovery_email || '');
+        setHasRecoveryKey(Boolean(res.has_recovery_key));
+        setIsDemoAccount(Boolean(res.is_demo_account));
+      })
+      .catch(() => null);
+    return () => {
+      active = false;
+    };
+  }, [account]);
+
   const [hydratedProfileKey, setHydratedProfileKey] = useState<string>('');
   const profileKey = profile ? `${profile.user_id}:${profile.updated_at || ''}` : '';
   if (profile && profileKey !== hydratedProfileKey) {
@@ -158,6 +194,77 @@ export default function ProfileScreen() {
       showToast(e instanceof Error ? e.message : 'Chưa lưu được hồ sơ.');
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleSaveRecoveryEmail() {
+    setSecurityError('');
+    const trimmed = recoveryEmail.trim().toLowerCase();
+    if (trimmed && !isValidRecoveryEmail(trimmed)) {
+      setSecurityError('Địa chỉ email khôi phục chưa đúng định dạng.');
+      return;
+    }
+    setSavingSecurity(true);
+    try {
+      const updated = await updateRecoverySettings({ recoveryEmail: trimmed });
+      setRecoveryEmail(updated.recovery_email || '');
+      setHasRecoveryKey(Boolean(updated.has_recovery_key));
+      showToast(
+        trimmed
+          ? 'Đã lưu email khôi phục mật khẩu.'
+          : 'Đã gỡ email khôi phục khỏi tài khoản.'
+      );
+    } catch (e) {
+      setSecurityError(e instanceof Error ? e.message : 'Chưa lưu được email khôi phục.');
+    } finally {
+      setSavingSecurity(false);
+    }
+  }
+
+  async function handleGenerateRecoveryKey() {
+    setSecurityError('');
+    setSavingSecurity(true);
+    try {
+      const updated = await updateRecoverySettings({ generateRecoveryKey: true });
+      setHasRecoveryKey(Boolean(updated.has_recovery_key));
+      if (updated.generated_recovery_key) {
+        setFreshRecoveryKey(updated.generated_recovery_key);
+      }
+      showToast('Đã tạo mã khôi phục dự phòng mới. Hãy lưu lại ngay.');
+    } catch (e) {
+      setSecurityError(e instanceof Error ? e.message : 'Chưa tạo được mã khôi phục.');
+    } finally {
+      setSavingSecurity(false);
+    }
+  }
+
+  async function handleChangePassword() {
+    setSecurityError('');
+    if (Array.from(currentPassword).length < 6) {
+      setSecurityError('Vui lòng nhập mật khẩu hiện tại (tối thiểu 6 ký tự).');
+      return;
+    }
+    const rules = evaluatePasswordRules(newPassword, confirmNewPassword);
+    if (!rules.lengthOk) {
+      setSecurityError('Mật khẩu mới cần từ 6 đến 128 ký tự.');
+      return;
+    }
+    if (!rules.matchesConfirm) {
+      setSecurityError('Mật khẩu xác nhận chưa khớp.');
+      return;
+    }
+    setChangingPassword(true);
+    try {
+      const res = await changePassword(currentPassword, newPassword);
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmNewPassword('');
+      setPasswordFormOpen(false);
+      showToast(res.message || 'Đã đổi mật khẩu thành công.');
+    } catch (e) {
+      setSecurityError(e instanceof Error ? e.message : 'Chưa thể đổi mật khẩu.');
+    } finally {
+      setChangingPassword(false);
     }
   }
 
@@ -652,14 +759,243 @@ export default function ProfileScreen() {
               style={isDesktop ? { minWidth: 210 } : { flex: 1 }}
               onPress={() => void handleSaveProfile()}
             />
-            <ActionButton
-              label="Đăng xuất tài khoản"
-              icon="logout"
-              variant="danger"
-              style={isDesktop ? { minWidth: 190 } : undefined}
-              onPress={() => void handleLogout()}
-            />
           </View>
+        </View>
+
+        {/* Account Security & Password Recovery Card */}
+        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <View style={styles.sectionHeaderRow}>
+            <View style={styles.sectionTitleLeft}>
+              <View style={[styles.sectionIconBox, { backgroundColor: theme.paletteMist }]}>
+                <AppIcon name="shield" size={16} color={theme.paletteNavy} weight="fill" />
+              </View>
+              <View style={{ flex: 1, gap: 1 }}>
+                <Text accessibilityRole="header" style={[styles.cardTitle, { color: theme.ink }]}>
+                  Bảo mật & Khôi phục mật khẩu
+                </Text>
+                <Text style={[styles.sectionSub, { color: theme.muted }]}>
+                  Thiết lập email, mã dự phòng và đổi mật khẩu tài khoản
+                </Text>
+              </View>
+            </View>
+          </View>
+
+          {isDemoAccount ? (
+            <View
+              style={[
+                styles.securityNoticeBox,
+                { backgroundColor: theme.paletteIce, borderColor: theme.border },
+              ]}
+            >
+              <AppIcon name="info" size={16} color={theme.primary} weight="fill" />
+              <Text style={[styles.securityNoticeText, { color: theme.inkSecondary }]}>
+                Bạn đang dùng chế độ Khách dùng thử. Hãy tạo tài khoản cá nhân để thiết lập email
+                khôi phục và bảo vệ dữ liệu chuyến đi lâu dài.
+              </Text>
+            </View>
+          ) : (
+            <>
+              {/* Recovery Email */}
+              <View style={styles.fieldGroup}>
+                <Text style={[styles.label, { color: theme.ink }]}>Email khôi phục mật khẩu</Text>
+                <View style={styles.securityInputRow}>
+                  <TextInput
+                    value={recoveryEmail}
+                    onChangeText={val => {
+                      setRecoveryEmail(val);
+                      if (securityError) setSecurityError('');
+                    }}
+                    autoCapitalize="none"
+                    autoComplete="email"
+                    keyboardType="email-address"
+                    placeholder="VD: ten_cua_ban@gmail.com"
+                    placeholderTextColor={theme.muted}
+                    style={[
+                      styles.input,
+                      {
+                        flex: 1,
+                        backgroundColor: theme.bg,
+                        borderColor: theme.border,
+                        color: theme.ink,
+                      },
+                    ]}
+                  />
+                  <Pressable
+                    disabled={savingSecurity}
+                    onPress={() => void handleSaveRecoveryEmail()}
+                    accessibilityRole="button"
+                    accessibilityLabel="Lưu email khôi phục"
+                    style={({ pressed }) => [
+                      styles.inlineSaveBtn,
+                      {
+                        backgroundColor: theme.primary,
+                        opacity: savingSecurity ? 0.55 : pressed ? 0.86 : 1,
+                      },
+                    ]}
+                  >
+                    <Text style={styles.inlineSaveBtnText}>Lưu email</Text>
+                  </Pressable>
+                </View>
+              </View>
+
+              {/* Backup Recovery Key */}
+              <View
+                style={[
+                  styles.backupKeyPanel,
+                  { backgroundColor: theme.paletteIce, borderColor: theme.border },
+                ]}
+              >
+                <View style={styles.backupKeyTop}>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text style={[styles.label, { color: theme.ink }]}>
+                      Mã khôi phục dự phòng (1 lần)
+                    </Text>
+                    <Text style={[styles.sectionSub, { color: theme.muted }]}>
+                      Dùng để đặt lại mật khẩu ngay cả khi không truy cập được email.
+                    </Text>
+                  </View>
+                  <View
+                    style={[
+                      styles.keyStatusBadge,
+                      {
+                        backgroundColor: hasRecoveryKey ? theme.successSoft : theme.surface,
+                        borderColor: hasRecoveryKey ? theme.successBorder : theme.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.keyStatusText,
+                        { color: hasRecoveryKey ? theme.success : theme.muted },
+                      ]}
+                    >
+                      {hasRecoveryKey ? 'Đã thiết lập' : 'Chưa tạo'}
+                    </Text>
+                  </View>
+                </View>
+
+                {!!freshRecoveryKey && (
+                  <View
+                    style={[
+                      styles.freshKeyBox,
+                      { backgroundColor: theme.surface, borderColor: theme.primary },
+                    ]}
+                  >
+                    <Text style={[styles.freshKeyCode, { color: theme.ink }]} selectable>
+                      {freshRecoveryKey}
+                    </Text>
+                    <Text style={[styles.freshKeyHint, { color: theme.primary }]}>
+                      Hãy lưu mã này ở nơi an toàn — mã chỉ hiển thị một lần duy nhất.
+                    </Text>
+                  </View>
+                )}
+
+                <ActionButton
+                  label={
+                    hasRecoveryKey ? 'Tạo lại mã khôi phục dự phòng mới' : 'Tạo mã khôi phục dự phòng'
+                  }
+                  icon="lock"
+                  variant="secondary"
+                  disabled={savingSecurity}
+                  onPress={() => void handleGenerateRecoveryKey()}
+                />
+              </View>
+
+              {/* Change Password Accordion */}
+              <View style={styles.fieldGroup}>
+                <Pressable
+                  onPress={() => {
+                    setPasswordFormOpen(v => !v);
+                    setSecurityError('');
+                  }}
+                  accessibilityRole="button"
+                  style={[
+                    styles.passwordToggleBtn,
+                    { backgroundColor: theme.bg, borderColor: theme.border },
+                  ]}
+                >
+                  <AppIcon name="lock" size={16} color={theme.primary} weight="fill" />
+                  <Text style={[styles.passwordToggleText, { color: theme.ink }]}>
+                    Đổi mật khẩu tài khoản
+                  </Text>
+                  <AppIcon
+                    name={passwordFormOpen ? 'caretUp' : 'caretDown'}
+                    size={14}
+                    color={theme.muted}
+                    weight="bold"
+                  />
+                </Pressable>
+
+                {passwordFormOpen && (
+                  <View style={styles.passwordForm}>
+                    <TextInput
+                      value={currentPassword}
+                      onChangeText={setCurrentPassword}
+                      secureTextEntry
+                      placeholder="Mật khẩu hiện tại"
+                      placeholderTextColor={theme.muted}
+                      style={[
+                        styles.input,
+                        { backgroundColor: theme.bg, borderColor: theme.border, color: theme.ink },
+                      ]}
+                    />
+                    <TextInput
+                      value={newPassword}
+                      onChangeText={setNewPassword}
+                      secureTextEntry
+                      placeholder="Mật khẩu mới (tối thiểu 6 ký tự)"
+                      placeholderTextColor={theme.muted}
+                      style={[
+                        styles.input,
+                        { backgroundColor: theme.bg, borderColor: theme.border, color: theme.ink },
+                      ]}
+                    />
+                    <TextInput
+                      value={confirmNewPassword}
+                      onChangeText={setConfirmNewPassword}
+                      secureTextEntry
+                      placeholder="Xác nhận mật khẩu mới"
+                      placeholderTextColor={theme.muted}
+                      onSubmitEditing={() => void handleChangePassword()}
+                      style={[
+                        styles.input,
+                        { backgroundColor: theme.bg, borderColor: theme.border, color: theme.ink },
+                      ]}
+                    />
+                    <ActionButton
+                      label={changingPassword ? 'Đang cập nhật...' : 'Cập nhật mật khẩu mới'}
+                      icon="checkCircle"
+                      loading={changingPassword}
+                      onPress={() => void handleChangePassword()}
+                    />
+                  </View>
+                )}
+              </View>
+
+              {!!securityError && (
+                <View
+                  accessibilityRole="alert"
+                  style={[
+                    styles.securityErrBox,
+                    { backgroundColor: theme.dangerSoft, borderColor: theme.dangerBorder },
+                  ]}
+                >
+                  <AppIcon name="warning" size={16} color={theme.danger} weight="fill" />
+                  <Text style={[styles.securityErrText, { color: theme.danger }]}>
+                    {securityError}
+                  </Text>
+                </View>
+              )}
+            </>
+          )}
+
+          <ActionButton
+            label="Đăng xuất tài khoản"
+            icon="logout"
+            variant="danger"
+            style={isDesktop ? { alignSelf: 'flex-start', minWidth: 210 } : undefined}
+            onPress={() => void handleLogout()}
+          />
         </View>
       </ScrollView>
 
@@ -704,10 +1040,10 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   headerTitle: {
-    fontSize: 23,
-    lineHeight: 32,
+    fontSize: surfaceMetrics.screenTitleSize,
+    lineHeight: surfaceMetrics.screenTitleLineHeight,
     fontFamily: fonts.sansExtraBold,
-    letterSpacing: -0.3,
+    letterSpacing: -0.35,
   },
   headerSubtitle: {
     fontSize: 13,
@@ -740,8 +1076,9 @@ const styles = StyleSheet.create({
     gap: 8,
     marginHorizontal: spacing.md,
     marginTop: 8,
-    padding: 11,
-    borderRadius: 10,
+    paddingHorizontal: 13,
+    paddingVertical: 11,
+    borderRadius: surfaceMetrics.toastRadius,
     borderWidth: 1,
   },
   toastText: {
@@ -757,8 +1094,8 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
   },
   card: {
-    padding: 18,
-    borderRadius: radius.lg,
+    padding: 16,
+    borderRadius: surfaceMetrics.cardRadius,
     borderWidth: 1,
     gap: 16,
   },
@@ -920,8 +1257,8 @@ const styles = StyleSheet.create({
     fontFamily: fonts.sansBold,
   },
   input: {
-    minHeight: 42,
-    borderRadius: 10,
+    minHeight: surfaceMetrics.inputHeight,
+    borderRadius: surfaceMetrics.controlRadius,
     borderWidth: 1,
     paddingHorizontal: 12,
     fontSize: 13.5,
@@ -953,5 +1290,111 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+  },
+  securityNoticeBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    padding: 12,
+    borderRadius: surfaceMetrics.controlRadius,
+    borderWidth: 1,
+  },
+  securityNoticeText: {
+    flex: 1,
+    fontSize: 13,
+    lineHeight: 20,
+    fontFamily: fonts.sans,
+  },
+  securityInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  inlineSaveBtn: {
+    height: surfaceMetrics.inputHeight,
+    paddingHorizontal: 16,
+    borderRadius: surfaceMetrics.controlRadius,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  inlineSaveBtnText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontFamily: fonts.sansBold,
+  },
+  backupKeyPanel: {
+    padding: 14,
+    borderRadius: surfaceMetrics.tileRadius,
+    borderWidth: 1,
+    gap: 12,
+  },
+  backupKeyTop: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  keyStatusBadge: {
+    height: 26,
+    paddingHorizontal: 9,
+    borderRadius: surfaceMetrics.chipRadius,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  keyStatusText: {
+    fontSize: 11.5,
+    fontFamily: fonts.sansBold,
+    includeFontPadding: false,
+  },
+  freshKeyBox: {
+    padding: 12,
+    borderRadius: surfaceMetrics.controlRadius,
+    borderWidth: 1.5,
+    gap: 4,
+    alignItems: 'center',
+  },
+  freshKeyCode: {
+    fontSize: 16,
+    fontFamily: fonts.sansExtraBold,
+    letterSpacing: 1.4,
+  },
+  freshKeyHint: {
+    fontSize: 11.5,
+    fontFamily: fonts.sansSemiBold,
+    textAlign: 'center',
+  },
+  passwordToggleBtn: {
+    height: surfaceMetrics.inputHeight,
+    paddingHorizontal: 14,
+    borderRadius: surfaceMetrics.controlRadius,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  passwordToggleText: {
+    flex: 1,
+    fontSize: 13.5,
+    fontFamily: fonts.sansBold,
+  },
+  passwordForm: {
+    gap: 10,
+    marginTop: 4,
+  },
+  securityErrBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 11,
+    borderRadius: surfaceMetrics.controlRadius,
+    borderWidth: 1,
+  },
+  securityErrText: {
+    flex: 1,
+    fontSize: 12.5,
+    fontFamily: fonts.sansSemiBold,
   },
 });

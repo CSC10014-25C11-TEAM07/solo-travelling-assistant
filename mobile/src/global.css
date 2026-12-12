@@ -57,6 +57,11 @@ textarea:focus-visible {
   outline-offset: 2px;
 }
 
+[data-testid='auth-floating-input']:focus,
+[data-testid='auth-floating-input']:focus-visible {
+  outline: none;
+}
+
 /* Smooth GPU hover zoom-in on place, stay & destination preview images */
 @media (hover: hover) and (pointer: fine) {
   [data-testid='hover-zoom-media'] {

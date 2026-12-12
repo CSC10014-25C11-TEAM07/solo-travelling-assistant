@@ -13,7 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppIcon } from '@/components/ui/AppIcon';
 import { useAppTheme } from '@/theme/ThemeProvider';
-import { fonts, radius } from '@/theme/highland';
+import { fonts, surfaceMetrics } from '@/theme/highland';
 
 const WEEKDAYS_MON_FIRST = ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Cn'] as const;
 const VI_WEEKDAYS = ['CN', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'] as const;
@@ -150,10 +150,10 @@ export function TravelDateRangeModal({
     }
   }
 
-  const headerBlue = theme.isDark ? '#0056B8' : '#0194F3';
-  const rangeBlue = theme.isDark ? '#2B8FF7' : '#0194F3';
-  const ctaOrange = '#FF5E1F';
-  const sundayRed = theme.isDark ? '#FF6B6B' : '#E53935';
+  const headerBlue = theme.primary;
+  const rangeBlue = theme.paletteSteel;
+  const ctaPrimary = theme.primary;
+  const sundayRed = theme.danger;
 
   const effectiveEnd = draftEnd ?? draftStart;
   const spanDays = Math.max(1, diffDaysIso(draftStart, effectiveEnd) + 1);
@@ -307,7 +307,7 @@ export function TravelDateRangeModal({
 
           {!!hint && (
             <View style={[styles.hintBanner, { backgroundColor: theme.warningSoft, borderBottomColor: theme.warningBorder }]}>
-              <AppIcon name="info" size={15} color={theme.warning} weight="duotone" />
+              <AppIcon name="info" size={15} color={theme.warning} weight="fill" />
               <Text style={[styles.hintText, { color: theme.warning }]}>{hint}</Text>
             </View>
           )}
@@ -353,11 +353,11 @@ export function TravelDateRangeModal({
 
                       let textColor = theme.ink;
                       if (isPast) {
-                        textColor = theme.isDark ? '#475569' : '#B0BAC5';
+                        textColor = theme.paletteSky;
                       } else if (isInRange) {
                         textColor = '#FFFFFF';
                       } else if (isStart || isEnd) {
-                        textColor = '#0F172A';
+                        textColor = theme.primary;
                       } else if (isSunday || isHoliday) {
                         textColor = sundayRed;
                       }
@@ -470,7 +470,7 @@ export function TravelDateRangeModal({
               accessibilityLabel="Xác nhận ngày chuyến đi"
               style={({ pressed }) => [
                 styles.continueBtn,
-                { backgroundColor: ctaOrange, opacity: pressed ? 0.88 : 1 },
+                { backgroundColor: ctaPrimary, opacity: pressed ? 0.88 : 1 },
               ]}
             >
               <Text style={styles.continueText}>Tiếp tục</Text>
@@ -489,8 +489,8 @@ const styles = StyleSheet.create({
   },
   sheet: {
     flex: 1,
-    borderTopLeftRadius: radius.xl,
-    borderTopRightRadius: radius.xl,
+    borderTopLeftRadius: surfaceMetrics.sheetRadius,
+    borderTopRightRadius: surfaceMetrics.sheetRadius,
     overflow: 'hidden',
     width: '100%',
     maxWidth: 660,
@@ -645,9 +645,9 @@ const styles = StyleSheet.create({
     fontFamily: fonts.sansBold,
   },
   durationTag: {
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    borderRadius: radius.pill,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: surfaceMetrics.chipRadius,
   },
   durationTagText: {
     fontSize: 10,
@@ -659,9 +659,9 @@ const styles = StyleSheet.create({
   },
   continueBtn: {
     paddingHorizontal: 18,
-    paddingVertical: 12,
-    borderRadius: radius.md,
-    minHeight: 44,
+    paddingVertical: 11,
+    borderRadius: surfaceMetrics.controlRadius,
+    minHeight: surfaceMetrics.inputHeight,
     justifyContent: 'center',
     alignItems: 'center',
   },

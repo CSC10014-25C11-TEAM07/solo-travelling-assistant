@@ -29,7 +29,7 @@ function SessionGuard() {
   useEffect(() => {
     let active = true;
     const page = String(segments[0] || '');
-    if (page === 'login' || page === 'register') {
+    if (page === 'login' || page === 'register' || page === 'forgot-password') {
       hydratedRef.current = false;
       return;
     }
@@ -72,6 +72,7 @@ function ThemedRootStack() {
           contentStyle: { backgroundColor: theme.bg },
         }}
       >
+        <Stack.Screen name="forgot-password" options={{ animation: 'fade' }} />
         <Stack.Screen name="onboarding" options={{ animation: 'fade' }} />
         <Stack.Screen name="search" options={{ animation: 'fade_from_bottom' }} />
       </Stack>

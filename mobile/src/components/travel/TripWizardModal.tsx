@@ -51,7 +51,7 @@ import {
   type TripWizardPrefillV3,
 } from '@/services/travel-api';
 import { useAppTheme } from '@/theme/ThemeProvider';
-import { fonts, radius, spacing, type AppIconName } from '@/theme/highland';
+import { fonts, spacing, surfaceMetrics, type AppIconName } from '@/theme/highland';
 
 const TRANSPORT_OPTIONS: { id: TransportMode; icon: AppIconName }[] = [
   { id: 'FLIGHT', icon: 'airplane' },
@@ -833,7 +833,7 @@ export function TripWizardModal({
                             name={opt.icon}
                             size={18}
                             color={active ? theme.primary : theme.muted}
-                            weight={active ? 'duotone' : 'regular'}
+                            weight="fill"
                           />
                           <Text
                             numberOfLines={1}
@@ -1028,7 +1028,7 @@ export function TripWizardModal({
                               idx > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.border },
                             ]}
                           >
-                            <AppIcon name="pin" size={15} color={theme.primary} weight="duotone" />
+                            <AppIcon name="pin" size={15} color={theme.primary} weight="fill" />
                             <View style={{ flex: 1 }}>
                               <Text numberOfLines={1} style={[styles.originResultName, { color: theme.ink }]}>
                                 {result.name}
@@ -1664,8 +1664,8 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   sheet: {
-    borderTopLeftRadius: radius.xxl,
-    borderTopRightRadius: radius.xxl,
+    borderTopLeftRadius: surfaceMetrics.sheetRadius,
+    borderTopRightRadius: surfaceMetrics.sheetRadius,
     borderTopWidth: 1,
     maxHeight: '92%',
     paddingHorizontal: spacing.md,
@@ -1738,7 +1738,7 @@ const styles = StyleSheet.create({
   budgetStatusBadge: {
     paddingHorizontal: 9,
     paddingVertical: 3,
-    borderRadius: radius.pill,
+    borderRadius: surfaceMetrics.chipRadius,
   },
   budgetStatusText: {
     fontSize: 11,
@@ -1747,7 +1747,7 @@ const styles = StyleSheet.create({
   durationPill: {
     paddingHorizontal: 10,
     paddingVertical: 3,
-    borderRadius: radius.pill,
+    borderRadius: surfaceMetrics.chipRadius,
   },
   durationPillText: {
     fontSize: 11.5,
@@ -1756,7 +1756,7 @@ const styles = StyleSheet.create({
   travelokaDateCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: radius.lg,
+    borderRadius: surfaceMetrics.cardRadius,
     borderWidth: 1,
     paddingVertical: 12,
     paddingHorizontal: 14,
@@ -1789,13 +1789,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
     padding: 12,
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     borderWidth: 1,
   },
   iconBox: {
-    width: 38,
-    height: 38,
-    borderRadius: radius.sm,
+    width: surfaceMetrics.iconBoxSize,
+    height: surfaceMetrics.iconBoxSize,
+    borderRadius: surfaceMetrics.iconBoxRadius,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1818,10 +1818,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   chip: {
-    minHeight: 36,
+    minHeight: 34,
     paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: radius.pill,
+    paddingVertical: 6,
+    borderRadius: surfaceMetrics.chipRadius,
     borderWidth: 1,
     justifyContent: 'center',
   },
@@ -1834,8 +1834,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   textInput: {
-    minHeight: 42,
-    borderRadius: radius.md,
+    minHeight: surfaceMetrics.inputHeight,
+    borderRadius: surfaceMetrics.controlRadius,
     borderWidth: 1,
     paddingHorizontal: 12,
     fontSize: 13.5,
@@ -1850,7 +1850,7 @@ const styles = StyleSheet.create({
     width: '31%',
     flexGrow: 1,
     minHeight: 62,
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1866,7 +1866,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     padding: 12,
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     borderWidth: 1,
   },
   toggleTitle: {
@@ -1883,7 +1883,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     padding: 12,
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     borderWidth: 1,
   },
   paceTitle: {
@@ -1896,7 +1896,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   aiEstimateCard: {
-    borderRadius: radius.lg,
+    borderRadius: surfaceMetrics.cardRadius,
     borderWidth: 1.5,
     padding: 14,
     gap: 10,
@@ -1956,7 +1956,7 @@ const styles = StyleSheet.create({
   breakdownPill: {
     paddingHorizontal: 10,
     paddingVertical: 6,
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.chipRadius,
     borderWidth: 1,
     gap: 1,
   },
@@ -1978,7 +1978,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     padding: 12,
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     borderWidth: 1,
   },
   overrideToggleTitle: {
@@ -1997,8 +1997,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    minHeight: 48,
-    borderRadius: radius.md,
+    minHeight: 46,
+    borderRadius: surfaceMetrics.controlRadius,
     borderWidth: 1.5,
     paddingHorizontal: 12,
   },
@@ -2017,7 +2017,7 @@ const styles = StyleSheet.create({
     fontFamily: fonts.sansMedium,
   },
   mustVisitCard: {
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     borderWidth: 1,
     padding: 12,
     gap: 10,
@@ -2033,7 +2033,7 @@ const styles = StyleSheet.create({
     gap: 5,
     paddingHorizontal: 10,
     paddingVertical: 7,
-    borderRadius: radius.pill,
+    borderRadius: surfaceMetrics.chipRadius,
   },
   addSpotBtnText: {
     fontSize: 12,
@@ -2045,7 +2045,7 @@ const styles = StyleSheet.create({
     gap: 5,
     paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: radius.pill,
+    borderRadius: surfaceMetrics.chipRadius,
     borderWidth: 1,
     maxWidth: 210,
   },
@@ -2058,7 +2058,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     padding: 12,
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     borderWidth: 1,
   },
   errText: {
@@ -2082,7 +2082,7 @@ const styles = StyleSheet.create({
     fontFamily: fonts.sansSemiBold,
   },
   roadTripCard: {
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     borderWidth: 1,
     padding: 12,
     gap: 10,
@@ -2098,7 +2098,7 @@ const styles = StyleSheet.create({
   },
   evChipBtn: {
     minHeight: 42,
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     borderWidth: 1,
     paddingHorizontal: 10,
     flexDirection: 'row',
@@ -2115,7 +2115,7 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     gap: 8,
     padding: 10,
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     borderWidth: 1,
   },
   roadSummaryText: {
@@ -2129,7 +2129,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     padding: 10,
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     borderWidth: 1,
   },
   originSelectedTitle: {
@@ -2142,7 +2142,7 @@ const styles = StyleSheet.create({
     lineHeight: 16,
   },
   originResultsBox: {
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     borderWidth: 1,
     overflow: 'hidden',
   },
@@ -2167,7 +2167,7 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     gap: 10,
     padding: 12,
-    borderRadius: radius.md,
+    borderRadius: surfaceMetrics.controlRadius,
     borderWidth: 1,
   },
   prefillTitle: {

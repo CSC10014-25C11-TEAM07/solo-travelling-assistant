@@ -52,6 +52,7 @@ type TravelContextValue = {
   setActiveDestination: (d: Destination) => void;
   setActiveTrip: (t: TripDetailV3 | null) => void;
   selectTrip: (tripId: string) => Promise<TripDetailV3 | null>;
+  renameTrip: (tripId: string, title: string) => Promise<TripDetailV3>;
   toggleSavePlace: (place: Partial<PlaceV3> & { place_id: string }) => Promise<boolean>;
   refreshAll: () => Promise<TravelerProfileV3 | null>;
   refreshTrips: (focusTripId?: string) => Promise<void>;
@@ -110,6 +111,15 @@ export function TravelProvider({ children }: { children: ReactNode }) {
     } catch {
       return null;
     }
+  }, []);
+
+  const renameTrip = useCallback(async (tripId: string, title: string) => {
+    const updated = await patchTripV3(tripId, { title });
+    setTrips(prev =>
+      prev.map(t => (t.trip_id === tripId ? { ...t, title: updated.title } : t))
+    );
+    setActiveTrip(prev => (prev && prev.trip_id === tripId ? updated : prev));
+    return updated;
   }, []);
 
   const refreshAll = useCallback(async (): Promise<TravelerProfileV3 | null> => {
@@ -199,6 +209,7 @@ export function TravelProvider({ children }: { children: ReactNode }) {
         setActiveDestination,
         setActiveTrip,
         selectTrip,
+        renameTrip,
         toggleSavePlace,
         refreshAll,
         refreshTrips,
