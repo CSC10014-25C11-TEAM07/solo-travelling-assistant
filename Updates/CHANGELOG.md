@@ -4,6 +4,17 @@ Reverse-chronological log of product features, UI/UX improvements, backend APIs,
 
 ---
 
+## [2026-12-12] — Tự động deploy bản Web lên Cloudflare Workers (GitHub Actions)
+
+> Chi tiết đầy đủ: [2026-12-12-web-cloudflare-auto-deploy.md](./2026-12-12-web-cloudflare-auto-deploy.md)
+
+### Added
+- **Auto-deploy Expo Web → Cloudflare Workers** (`.github/workflows/web-main-release.yml`, `mobile/wrangler.jsonc`, `mobile/scripts/prepare-cloudflare-dist.mjs`, `mobile/package.json`, `mobile/.gitignore`, `README.md`):
+  - Tự động chạy `tsc --noEmit`, unit tests, export Expo Web (`EXPO_PUBLIC_API_URL=https://solo-travelling-assistant.up.railway.app`) và `wrangler deploy --dry-run` trên mọi PR vào `main`, sau đó tự động deploy bản build đã kiểm định lên `https://travelling-assistant.solotrip.workers.dev` khi merge/push vào `main` (hoặc chạy tay qua `workflow_dispatch`).
+  - Bật sẵn `observability` logs & traces trong `mobile/wrangler.jsonc` và tự động lọc các file tĩnh vượt quá ngưỡng `24 MiB` khỏi `mobile/dist` (như `videos/183315-870892242_medium.mp4` 56.09 MiB, để `SequentialVideoBackdrop` phát qua Railway `/media/login-videos/` fallback) nhằm đáp ứng giới hạn `25 MiB`/file của Cloudflare Workers Static Assets.
+
+---
+
 ## [Unreleased · 2026-12-12] — Rename Trip Feature, Linear Plan Display, AI Chatbot Markdown Fix, Password Recovery & Unified Flat Blue UI (`vndt4-personal-dev`)
 
 > Detailed breakdown: [2026-12-12-unified-ui-style.md](./2026-12-12-unified-ui-style.md)
