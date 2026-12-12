@@ -1,132 +1,121 @@
 # Solo Travelling Assistant
 
-App hỗ trợ lập và điều chỉnh lịch trình du lịch một mình.
+Ứng dụng khám phá điểm đến, lập lịch trình du lịch thông minh bằng AI và đồng hành xuyên suốt chuyến đi — hỗ trợ cả **Web** và **ứng dụng Android**.
 
-## Công cụ cần có
+---
 
-- Git
-- Node.js LTS và npm
-- Python 3.10 trở lên
-- Expo Go trên điện thoại
-## Chuẩn bị môi trường trên Windows
+## Truy cập nhanh
 
-Mỗi thành viên thực hiện một lần trên máy của mình.
+Cả bản **Web** và **ứng dụng Android** đều kết nối chung máy chủ dữ liệu, nên tài khoản, lịch trình, địa điểm đã lưu và ngân sách được đồng bộ tự động giữa máy tính và điện thoại.
 
-### 1. Cài công cụ
+| Nền tảng | Truy cập ngay | Ghi chú |
+| --- | --- | --- |
+| **Web (Máy tính & Điện thoại)** | **[https://travelling-assistant.solotrip.workers.dev](https://travelling-assistant.solotrip.workers.dev)** | Mở trực tiếp trên trình duyệt, không cần cài đặt (host trên Cloudflare Workers). |
+| **App Android (APK chính thức)** | **[Tải `solo-travelling-assistant.apk`](https://github.com/CSC10014-25C11-TEAM07/solo-travelling-assistant/releases/download/android-main/solo-travelling-assistant.apk)** | Cài trực tiếp từ [GitHub Release `android-main`](https://github.com/CSC10014-25C11-TEAM07/solo-travelling-assistant/releases/tag/android-main), tự cập nhật OTA. |
+| **iPhone / iPad (iOS)** | **[https://travelling-assistant.solotrip.workers.dev](https://travelling-assistant.solotrip.workers.dev)** | Dùng trực tiếp trên Safari; có thể *Thêm vào Màn hình chính* để mở như app. |
 
-- Cài Git từ https://git-scm.com/install/windows.
-- Cài Node.js bản LTS từ https://nodejs.org/en/download.
-  Bộ cài Node.js đi kèm npm và npx.
-- Cài Python từ https://www.python.org/downloads/windows/.
-- Cài Expo Go trên điện thoại từ Google Play hoặc App Store.
+---
 
-Bộ khung đã chạy thử trên máy Leader với Node.js 26.13.0,
-npm 11.20.0 và Python 3.14.7.
+## Hướng dẫn sử dụng cho người dùng
 
-Sau khi cài, đóng và mở lại VS Code để Terminal nhận công cụ mới.
+### 1. Truy cập trên Web (Cloudflare)
 
-### 2. Kiểm tra cài đặt
+1. Mở trình duyệt bất kỳ (Chrome, Safari, Edge, Firefox...) trên máy tính hoặc điện thoại.
+2. Vào địa chỉ: **https://travelling-assistant.solotrip.workers.dev**
+3. Giao diện tự thích ứng theo thiết bị:
+   - **Trên máy tính:** thanh điều hướng nổi gọn gàng ở cạnh dưới, bản đồ chia 2 cột kèm danh sách địa điểm, hình ảnh độ phân giải cao.
+   - **Trên điện thoại:** giao diện cảm ứng tối ưu theo màn hình dọc.
+4. **Mẹo ghim ra màn hình chính như ứng dụng:**
+   - **iPhone / iPad (Safari):** Bấm nút **Chia sẻ (Share)** → chọn **Thêm vào Màn hình chính (Add to Home Screen)**.
+   - **Android (Chrome):** Bấm nút menu **⋮** → chọn **Thêm vào màn hình chính** hoặc **Cài đặt ứng dụng**.
 
-Mở Terminal trong VS Code và chạy:
+### 2. Cài đặt ứng dụng Android (APK từ GitHub)
 
-```powershell
-git --version
-node --version
-npm.cmd --version
-py --version
-```
+1. Trên điện thoại Android, bấm vào link tải cố định:
+   **https://github.com/CSC10014-25C11-TEAM07/solo-travelling-assistant/releases/download/android-main/solo-travelling-assistant.apk**
+   *(Hoặc vào trang [GitHub Release `android-main`](https://github.com/CSC10014-25C11-TEAM07/solo-travelling-assistant/releases/tag/android-main) và chọn tệp `solo-travelling-assistant.apk`, dung lượng khoảng 111 MB.)*
+2. Mở tệp `.apk` vừa tải về để cài đặt.
+3. Nếu điện thoại hiện cảnh báo bảo mật khi cài ứng dụng ngoài Google Play:
+   - Chọn **Cài đặt (Settings)** → bật **Cho phép từ nguồn này (Allow from this source)** → quay lại và bấm **Cài đặt (Install)**.
+4. **Cập nhật phiên bản mới:**
+   - Ứng dụng tự nhận bản cập nhật qua mạng (OTA — kênh Expo `main`). Khi có phiên bản mới, bạn chỉ cần mở app lúc có Internet, chờ tải xong rồi đóng và mở lại app.
+   - Nếu có thay đổi ở tầng Android cần cài lại APK, tệp mới sẽ luôn được cập nhật tại đúng link cố định ở bước 1.
 
-Mỗi lệnh cần hiện số phiên bản. Nếu máy chỉ nhận lệnh `python`,
-dùng `python` thay cho `py` trong bước tạo môi trường backend.
+### 3. Đăng nhập và bắt đầu dùng
 
-Nếu lệnh nào báo `not recognized`, kiểm tra lại công cụ đó đã
-được cài và đã mở lại VS Code chưa.
+Tại màn hình đầu tiên trên cả Web và App Android, bạn có thể chọn:
 
-### 3. Clone và mở đúng thư mục
+- **Trải nghiệm nhanh không cần đăng ký:** Bấm **Trải nghiệm nhanh không cần đăng ký** để vào dùng thử ngay toàn bộ tính năng.
+- **Tạo tài khoản mới:** Bấm **Chưa có tài khoản? Tạo tài khoản mới** (tên đăng nhập gồm 3–30 ký tự chữ thường `a–z`, số `0–9` hoặc `_`; mật khẩu tối thiểu 6 ký tự). Sau khi đăng ký, hệ thống tự đăng nhập và hướng dẫn thiết lập nhanh sở thích du lịch để tự động điền sẵn cho các chuyến đi sau.
+- **Đăng nhập tài khoản đã có:** Dùng cùng tài khoản trên cả Web và Android để đồng bộ dữ liệu chuyến đi.
 
-Chấp nhận lời mời vào repo Private của nhóm.
+### 4. Các chức năng chính
 
-Trên GitHub, chọn Code → HTTPS và sao chép URL repo.
-Trong VS Code, nhấn Ctrl + Shift + P, chọn Git: Clone,
-dán URL và chọn thư mục lưu.
+- **Khám phá:** Chọn điểm đến, xem thời tiết trực tiếp, tìm kiếm và lọc địa điểm lưu trú, ẩm thực, cà phê, tham quan kèm hình ảnh và thông tin giờ mở cửa.
+- **Bản đồ:** Bản đồ tương tác hiển thị địa điểm theo bộ lọc và các tiện ích thiết yếu quanh khu vực.
+- **Chuyến đi:** Quản lý nhiều chuyến đi, tạo lịch trình tự động bằng AI hoặc tự xây dựng thủ công, chỉnh sửa trực tiếp thời gian/thứ tự điểm dừng, tối ưu tuyến đường, điều chỉnh nhanh khi gặp mưa/trễ giờ, đồng thời theo dõi đặt chỗ, chi phí thực tế và danh sách hành lý.
+- **Trợ lý AI:** Trò chuyện hỏi đáp du lịch, tạo lịch trình theo yêu cầu tự nhiên và xem bảng so sánh **Trước → Sau** trước khi áp dụng thay đổi vào lịch trình.
+- **Hồ Sơ:** Quản lý danh sách địa điểm **Đã lưu**, thông tin tài khoản và sở thích du lịch mặc định.
 
-Sau khi clone, mở thư mục `solo-travelling-assistant`.
-Trong thư mục này cần có `mobile/`, `backend/` và `README.md`.
+---
 
-### 4. Hiểu các lệnh chạy mobile
+## Dành cho lập trình viên (Chạy cục bộ)
 
-- `npm.cmd ci` cài các thư viện theo `package-lock.json` của nhóm.
-  Chạy lần đầu sau khi clone hoặc khi thư viện của dự án thay đổi.
-- `npx.cmd expo start` khởi động Expo và hiện mã QR để mở app.
-  Chạy lệnh này tại thư mục `mobile/`.
+Phần này chỉ dành cho thành viên phát triển muốn chạy mã nguồn tại máy cá nhân (Windows, macOS hoặc Linux). Người dùng cuối chỉ cần dùng link Web hoặc tải APK ở mục [Truy cập nhanh](#truy-cập-nhanh).
 
-### 5. Mở app trên Android hoặc iPhone
+### 1. Công cụ cần có
 
-Giữ backend đang chạy. Mở Terminal khác tại thư mục `mobile/`:
+- [Git](https://git-scm.com/downloads)
+- [Node.js LTS](https://nodejs.org/en/download) (đi kèm `npm` và `npx`)
+- [Python 3.10+](https://www.python.org/downloads/) (khuyến nghị Python 3.12)
+- Ứng dụng **Expo Go** trên điện thoại (chỉ cần nếu muốn chạy thử bản dev qua Wi-Fi LAN)
 
-```powershell
-npx.cmd expo start
-```
-
-Khi mã QR xuất hiện, thực hiện theo loại điện thoại.
-
-#### Android
-
-1. Cài Expo Go từ Google Play.
-2. Kết nối điện thoại và máy tính cùng Wi-Fi.
-3. Mở Expo Go, chọn Scan QR code và quét mã trong Terminal.
-4. Chờ tải app rồi mở màn hình đăng nhập.
-
-#### iPhone
-
-1. Cài Expo Go từ App Store.
-2. Trong Terminal tại thư mục `mobile/`, chạy:
+Clone repo và mở thư mục gốc `solo-travelling-assistant` (gồm `backend/`, `mobile/`, `start-app.bat` và `README.md`):
 
 ```powershell
-npx.cmd expo login
-npx.cmd expo whoami
+git clone https://github.com/CSC10014-25C11-TEAM07/solo-travelling-assistant.git
+cd solo-travelling-assistant
 ```
 
-3. Hoàn tất đăng nhập và kiểm tra `whoami` hiện đúng tài khoản.
-4. Đăng nhập cùng tài khoản đó trong Expo Go trên iPhone.
-5. Kết nối iPhone và máy tính cùng Wi-Fi.
-6. Dùng Camera mặc định quét mã QR, bấm mở trong Expo Go.
-7. Chờ tải app rồi mở màn hình đăng nhập.
-
-#### Kết quả mong đợi
-
-Mở Safari hoặc Chrome trên điện thoại tại `http://IPV4_CUA_MAY_TINH:8002/health`.
-Khi thấy `{"status":"ok"}`, đăng ký tài khoản thử, đăng nhập và chọn một sở thích để xem gợi ý.
-Nếu dùng cổng khác, thay `8002` bằng cổng Uvicorn in ra ở cả địa chỉ kiểm tra và `mobile/.env`.
-Sau khi đổi cấu hình, tải lại app trong Expo Go.
-
-### 6. Kiểm tra cấu hình kết nối
-
-- Điện thoại và máy tính kết nối cùng Wi-Fi.
-- Tạo `mobile/.env` từ `mobile/.env.example`.
-- Dùng `ipconfig` để tìm IPv4 Wi-Fi của máy tính.
-- Đặt `EXPO_PUBLIC_API_URL=http://IPV4_CUA_MAY_TINH:8002`.
-- Giữ Terminal FastAPI và Terminal Expo chạy song song.
-
-Nếu chạy Expo trên trình duyệt, xem [cấu hình cho Expo Web](mobile/README.md#expo-web).
-
-## Chạy backend trên Windows
-
-Mở Terminal tại thư mục gốc repo:
+### 2. Chuẩn bị môi trường Backend (thực hiện lần đầu)
 
 ```powershell
 cd backend
 py -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m uvicorn main:app --reload --host 0.0.0.0 --port 8002
 ```
 
-Mở http://127.0.0.1:8002/health trên máy tính.
-Kết quả mong đợi là {"status":"ok"}.
+*(Tùy chọn — bật AI thực tế)* Sao chép `backend/.env.example` thành `backend/.env` và điền `OPENAI_API_KEY` hoặc `GEMINI_API_KEY`. Nếu không cấu hình key, backend vẫn chạy đầy đủ bằng chế độ dự phòng thông minh (Smart Heuristic Fallback). Không bao giờ commit tệp `backend/.env`.
 
-## Chạy mobile
+### 3. Cách 1: Khởi động 1-Click trên Windows (Khuyên dùng)
 
-Mở Terminal khác tại thư mục gốc repo:
+Tại thư mục gốc repo, nháy đúp vào [`start-app.bat`](start-app.bat) hoặc chạy từ Terminal:
+
+```powershell
+.\start-app.bat
+```
+
+Script sẽ tự động:
+1. Kiểm tra Python (`backend/.venv` hoặc Python 3.12 trên máy) và cài `mobile/node_modules` qua `npm ci` nếu chưa có.
+2. Tự dò IPv4 Wi-Fi thật (bỏ qua các card mạng ảo) và cập nhật `EXPO_PUBLIC_API_URL` trong `mobile/.env`.
+3. Mở song song 2 cửa sổ:
+   - **Backend FastAPI:** `http://127.0.0.1:8002/health` (và `http://<IP_LAN>:8002/health`)
+   - **Expo Web (trình duyệt):** `http://localhost:8081`
+   - **Expo Go (điện thoại cùng Wi-Fi):** quét mã QR hiển thị trong cửa sổ Expo
+
+*(Để kiểm tra môi trường trước khi mở cửa sổ server, chạy `.\start-app.bat --check`.)*
+
+### 4. Cách 2: Chạy thủ công (Windows / macOS / Linux)
+
+**Terminal 1 — Chạy Backend** (tại thư mục gốc repo):
+
+```powershell
+.\backend\.venv\Scripts\python.exe -m uvicorn main:app --app-dir backend --reload --host 0.0.0.0 --port 8002 --env-file backend/.env
+```
+
+*(Nếu chưa tạo `backend/.env`, bỏ phần `--env-file backend/.env`.)* Kiểm tra `http://127.0.0.1:8002/health` trả về `{"status":"ok"}`.
+
+**Terminal 2 — Chạy Web & Mobile** (tại thư mục `mobile/`):
 
 ```powershell
 cd mobile
@@ -134,40 +123,50 @@ npm.cmd ci
 if (!(Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-Dùng `ipconfig` để tìm IPv4 của máy tính.
-Sửa `EXPO_PUBLIC_API_URL` trong `mobile/.env` thành
-`http://IPV4_CUA_MAY_TINH:8002`, rồi chạy:
+Mở `mobile/.env` và đặt `EXPO_PUBLIC_API_URL`:
+- Chạy cục bộ cùng máy: `http://127.0.0.1:8002` (hoặc `http://<IPV4_WIFI_CUA_MAY>:8002` nếu cần quét QR trên điện thoại cùng Wi-Fi).
+- Hoặc trỏ trực tiếp sang backend production trên Railway: `https://solo-travelling-assistant.up.railway.app`.
+
+Khởi động Expo:
 
 ```powershell
-npx.cmd expo start
+# Mở đồng thời cho Expo Go (QR) và Web (nhấn phím w trong Terminal)
+npx.cmd expo start --lan
+
+# Hoặc mở thẳng trình duyệt Web tại http://localhost:8081
+npx.cmd expo start --web
 ```
 
-Điện thoại và máy tính kết nối cùng Wi-Fi.
-Mở Expo Go để quét mã QR. Với iPhone, dùng Camera quét mã,
-đồng thời đăng nhập cùng tài khoản trên Expo Go và Expo CLI.
+> **Lưu ý CORS cho Expo Web cục bộ:** Backend mặc định cho phép `http://localhost:8081`, `http://127.0.0.1:8081`, `http://localhost:8082` và `http://127.0.0.1:8082`. Nếu mở web bằng IP LAN hoặc cổng khác, xem thêm tại [mobile/README.md](mobile/README.md#expo-web-cục-bộ).
 
-Giữ backend chạy trong suốt buổi thử.
+### 5. Kiểm thử & kiểm tra mã nguồn
 
-## Dữ liệu địa điểm và API gợi ý F01
+```powershell
+# Backend tests (tại thư mục gốc repo)
+$env:PYTHONUTF8 = '1'
+.\backend\.venv\Scripts\python.exe -m unittest discover -s backend/tests -v
 
-- [Bộ bàn giao 10/11: tuyến 3/4 ngày, ba ca MOCK, nguồn và phần còn thiếu](docs/DATASET-HANDOFF-BAO04.md).
-- [Hướng dẫn phần việc Bảo 04, chạy thử trên Mac và các bước bàn giao](docs/F01-HUONG-DAN-BAO04.md).
-- [Hợp đồng F01 và các chi tiết dữ liệu còn là đề xuất](docs/api/f01.md).
-- [Nguồn, trạng thái dữ liệu và bộ kiểm thử MOCK](backend/data/README.md).
-
-## Nạp lại lịch MOCK cho kiểm thử tích hợp
-
-Từ thư mục gốc, dùng Python trong môi trường backend đã cài thư viện:
-
-```bash
-python -X utf8 backend/scripts/reset_demo.py
+# Mobile typecheck, lint và unit tests (tại thư mục mobile/)
+cd mobile
+npx.cmd tsc --noEmit
+npm.cmd run lint
+node --experimental-strip-types --test tests/*.test.mjs
 ```
 
-Lệnh khôi phục CURRENT v1 bốn ngày vào SQLite kiểm thử riêng, không dùng database
-app mặc định. Xem [hướng dẫn](docs/testing/demo-reset-guide.md) để chọn lịch
-3/4 ngày, catalog T15, tài khoản thử và cách đọc bằng chứng chạy lại hai lần.
+---
 
-## Quy tắc làm việc
+## Kiến trúc triển khai & Tài liệu liên quan
 
-Mỗi việc có nhánh riêng và mở Pull Request vào main.
-PR ghi đầu ra, cách thử và kết quả, có một người review trước khi ghép.
+- **Frontend Web:** Expo Web xuất bản tự động lên **Cloudflare Workers** (`travelling-assistant.solotrip.workers.dev`).
+- **Mobile Android:** Tự động kiểm thử, phát hành OTA kênh Expo `main` và cập nhật APK tại GitHub Release `android-main` qua GitHub Actions ([chi tiết quy trình phát hành](docs/testing/android-release-channels.md)).
+- **Backend API:** FastAPI + SQLite triển khai tự động trên **Railway** (`https://solo-travelling-assistant.up.railway.app/health`).
+- **Tài liệu khác:**
+  - [Lịch sử tính năng & cập nhật (`Updates/CHANGELOG.md`)](Updates/CHANGELOG.md)
+  - [Hướng dẫn chi tiết thư mục Mobile & Expo Web](mobile/README.md)
+  - [Nguồn dữ liệu địa điểm & kiểm thử](backend/data/README.md)
+  - [Hướng dẫn nạp lại dữ liệu demo cho kiểm thử tích hợp](docs/testing/demo-reset-guide.md)
+
+## Quy tắc đóng góp
+
+- Tạo nhánh riêng cho từng đầu việc và mở Pull Request vào nhánh `main`.
+- Ghi rõ thay đổi, cách kiểm thử và kết quả trong PR; cần có ít nhất một người review trước khi merge.

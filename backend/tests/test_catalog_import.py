@@ -66,14 +66,14 @@ class CatalogImportTests(unittest.TestCase):
             tmp_path = Path(tmp)
             photos_dir = tmp_path / "photos"
             photos_dir.mkdir()
-            (photos_dir / "zoodoo.jpg").write_bytes(SAMPLE_JPEG_BYTES)
+            (photos_dir / "sample_farm.jpg").write_bytes(SAMPLE_JPEG_BYTES)
 
             # 1. Test CSV with 1 new valid place + 1 smart duplicate (<150m from Mongo Land) + 2 invalid rows
             csv_path = tmp_path / "batch.csv"
             headers = ["name", "category", "address", "lat_lng", "opening_hours", "price_min_vnd", "price_max_vnd", "rating", "image", "notes"]
             rows = [
-                # Valid new place with local photo
-                ["Vườn Thú Zoodoo Đà Lạt", "SIGHTSEEING", "Xã Đạ Nhim, Lạc Dương, Lâm Đồng", "12.1489, 108.5873", "08:00-16:00", "100k", "150k", "4.6", "zoodoo.jpg", "Nông trại thú rừng thông"],
+                # Valid new synthetic place with local photo
+                ["Nông Trại Thử Nghiệm Đạ Sar Đà Lạt", "SIGHTSEEING", "Xã Đạ Sar, Lạc Dương, Lâm Đồng", "12.0650, 108.5320", "08:00-16:00", "100k", "150k", "4.6", "sample_farm.jpg", "Nông trại thử nghiệm rừng thông"],
                 # Smart duplicate near Mongo Land (within ~40m + similar name -> must UPDATE DL-SG-019!)
                 ["Mongo Land Đà Lạt", "SIGHTSEEING", mongo["address"], f"{mongo['lat'] + 0.0002:.5f}, {mongo['lng'] + 0.0002:.5f}", "07:00-17:30", "100000", "140000", "4.7", "", "Cập nhật giá vé mới"],
                 # Invalid row: swapped lat/lng
@@ -223,6 +223,52 @@ class CatalogImportTests(unittest.TestCase):
                         ).json()
                         self.assertEqual(exp["overrides_count"], 1)
                         self.assertEqual(exp["overrides"][0]["place_id"], "DL-SG-999")
+
+    def test_upgraded_dedup_place_id_phone_and_token_jaccard(self):
+        existing_by_id = {
+            "DL-CF-032": {
+                "place_id": "DL-CF-032",
+                "name": "Tiệm Cà Phê Túi Mơ To",
+                "lat": 11.9541,
+                "lng": 108.4712,
+                "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Tui+Mo+To&query_place_id=ChIJ5aTO4wITcTER2e8QW8IBp6k",
+                "phone": "0938 622 234",
+            }
+        }
+        # 1. Exact Google query_place_id match even with different name/coords
+        dup_pid = ciu.find_duplicate_place(
+            "Quán Khác Tên Hoàn Toàn",
+            11.9400,
+            108.4400,
+            None,
+            existing_by_id,
+            google_maps_url="https://maps.google.com/?query_place_id=ChIJ5aTO4wITcTER2e8QW8IBp6k",
+        )
+        self.assertIsNotNone(dup_pid)
+        self.assertEqual(dup_pid["place_id"], "DL-CF-032")
+
+        # 2. Normalized Vietnamese phone match (+84 vs 0) within 500m
+        dup_phone = ciu.find_duplicate_place(
+            "Túi Mơ To Garden",
+            11.9555,
+            108.4720,
+            None,
+            existing_by_id,
+            phone="+84 938-622-234",
+        )
+        self.assertIsNotNone(dup_phone)
+        self.assertEqual(dup_phone["place_id"], "DL-CF-032")
+
+        # 3. Token-Jaccard match within 500m
+        dup_tok = ciu.find_duplicate_place(
+            "Cà Phê Túi Mơ To",
+            11.9560,
+            108.4725,
+            None,
+            existing_by_id,
+        )
+        self.assertIsNotNone(dup_tok)
+        self.assertEqual(dup_tok["place_id"], "DL-CF-032")
 
 
 if __name__ == "__main__":

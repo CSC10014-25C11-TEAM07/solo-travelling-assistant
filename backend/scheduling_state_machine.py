@@ -234,6 +234,7 @@ def _pick_recovery_candidate(
     required_purpose: str | None = None,  # e.g. "food" for Hunger Guard, or None for any energy_cost > 0
     post_lunch_only: bool = False,
     rain_risk: bool = False,
+    block_early_morning: bool = False,
     travel_group: str = "SOLO",
     profile_ctx: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
@@ -259,6 +260,8 @@ def _pick_recovery_candidate(
             if place_energy_cost(c) <= 0:
                 continue
         if post_lunch_only and not place_is_post_lunch_friendly(c):
+            continue
+        if block_early_morning and place_has_early_morning_tag(c):
             continue
         if rain_risk and not bool(c.get("rain_friendly", True)):
             continue
@@ -395,6 +398,7 @@ def enforce_day_state_machine(
                 required_purpose=None,
                 post_lunch_only=(POST_LUNCH_DIP_START_M <= cursor_m + 15 < POST_LUNCH_DIP_END_M),
                 rain_risk=af_rain_risk and (cursor_m + 15 >= 12 * 60 + 30),
+                block_early_morning=block_early,
                 travel_group=travel_group,
                 profile_ctx=profile_ctx,
             )
@@ -447,6 +451,7 @@ def enforce_day_state_machine(
                 required_purpose="food",
                 post_lunch_only=False,
                 rain_risk=af_rain_risk and (target_meal_m >= 12 * 60 + 30),
+                block_early_morning=block_early,
                 travel_group=travel_group,
                 profile_ctx=profile_ctx,
             )
@@ -499,6 +504,7 @@ def enforce_day_state_machine(
                 required_purpose=None,
                 post_lunch_only=True,
                 rain_risk=af_rain_risk,
+                block_early_morning=block_early,
                 travel_group=travel_group,
                 profile_ctx=profile_ctx,
             )

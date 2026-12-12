@@ -120,7 +120,7 @@ def list_rich_places(
     lat: float | None = Query(default=None),
     lng: float | None = Query(default=None),
     radius_km: float | None = Query(default=None, gt=0),
-    limit: int = Query(default=500, ge=1, le=1000),
+    limit: int = Query(default=1000, ge=1, le=2000),
     account=Depends(authenticate),
 ):
     if isinstance(account, JSONResponse):
@@ -310,7 +310,7 @@ def admin_export_overrides(
 def place_categories_summary(account=Depends(authenticate)):
     if isinstance(account, JSONResponse):
         return account
-    all_places = ustore.query_rich_places(user_id=account["user_id"], limit=1000)
+    all_places = ustore.query_rich_places(user_id=account["user_id"], limit=2000)
     counts: dict[str, int] = {}
     for item in all_places:
         cat = item["category"]

@@ -19,6 +19,7 @@ VALID_AREAS = (
     "EN_ROUTE",
     "DALAT_CENTER",
     "DALAT_SOUTH",
+    "DALAT_TUYENLAM",
     "DALAT_NORTH",
     "DALAT_CAUDAT",
     "DALAT_TANUNG",
@@ -332,30 +333,83 @@ def _infer_interests(category: str, name: str, notes: str) -> list[str]:
     return tags[:6]
 
 
+def _extract_gmaps_place_id(url: Any) -> str | None:
+    s = str(url or "").strip()
+    if not s:
+        return None
+    m = re.search(r"query_place_id=([^&\s]+)", s)
+    return m.group(1).strip() if m else None
+
+
+def _norm_phone(phone: Any) -> str | None:
+    digits = re.sub(r"\D+", "", str(phone or ""))
+    if digits.startswith("84") and len(digits) >= 10:
+        digits = "0" + digits[2:]
+    return digits if len(digits) >= 9 else None
+
+
+_GENERIC_NAME_TOKENS = frozenset({
+    "da", "lat", "dalat", "quan", "tiem", "ca", "phe", "cafe", "coffee",
+    "homestay", "hotel", "nha", "hang", "cho", "thue", "xe", "may", "vuon",
+    "khu", "du", "lich", "kdl", "tram", "sac", "cay", "xang", "sua", "an",
+    "bar", "pub", "cocktail", "lam", "dong", "viet", "nam", "tai", "o",
+})
+
+
 def find_duplicate_place(
     name: str,
     lat: float,
     lng: float,
     requested_place_id: str | None,
     existing_by_id: dict[str, dict[str, Any]],
+    *,
+    google_maps_url: str | None = None,
+    phone: str | None = None,
 ) -> dict[str, Any] | None:
-    """Smart duplicate detector: exact place_id OR (similar normalized name AND distance < 150m)."""
+    """Smart duplicate detector: exact place_id, Google Maps place_id, phone+proximity, or name+proximity."""
     if requested_place_id and requested_place_id in existing_by_id:
         return existing_by_id[requested_place_id]
 
+    target_gpid = _extract_gmaps_place_id(google_maps_url)
+    target_phone = _norm_phone(phone)
     target_norm = norm_text(name)
+    target_tokens = {t for t in re.findall(r"[a-z0-9]+", target_norm) if len(t) >= 2 and t not in _GENERIC_NAME_TOKENS}
+
     for existing in existing_by_id.values():
+        if target_gpid:
+            ex_gpid = _extract_gmaps_place_id(existing.get("google_maps_url"))
+            if ex_gpid and ex_gpid == target_gpid:
+                return existing
+
         dist_km = haversine_km(lat, lng, float(existing["lat"]), float(existing["lng"]))
-        if dist_km > 0.15:
+        if dist_km > 0.5:
             continue
+
         ex_norm = norm_text(existing.get("name", ""))
         if not ex_norm or not target_norm:
             continue
+
         ratio = SequenceMatcher(None, target_norm, ex_norm).ratio()
         short_len = min(len(target_norm), len(ex_norm))
         contained = short_len >= 5 and (target_norm in ex_norm or ex_norm in target_norm)
-        if ratio >= 0.78 or contained:
+
+        if dist_km <= 0.15 and (ratio >= 0.78 or contained):
             return existing
+
+        # Reordered-name duplicate within 500m (e.g., "Memory Acoustic" vs "Acoustic Memory")
+        ex_tokens = {t for t in re.findall(r"[a-z0-9]+", ex_norm) if len(t) >= 2 and t not in _GENERIC_NAME_TOKENS}
+        if target_tokens and ex_tokens:
+            overlap = target_tokens & ex_tokens
+            union = target_tokens | ex_tokens
+            jaccard = len(overlap) / len(union)
+            if len(overlap) >= 2 and jaccard >= 0.78:
+                return existing
+
+        # Same phone number within 500m with moderate name similarity
+        if target_phone:
+            ex_phone = _norm_phone(existing.get("phone"))
+            if ex_phone and ex_phone == target_phone and (ratio >= 0.50 or (target_tokens & ex_tokens)):
+                return existing
     return None
 
 
@@ -466,7 +520,15 @@ def normalize_and_validate_place(
 
     assert lat is not None and lng is not None and opening_hours is not None
 
-    duplicate = find_duplicate_place(name, lat, lng, req_pid, existing_by_id)
+    duplicate = find_duplicate_place(
+        name,
+        lat,
+        lng,
+        req_pid,
+        existing_by_id,
+        google_maps_url=str(raw.get("google_maps_url") or "").strip() or None,
+        phone=str(raw.get("phone") or "").strip() or None,
+    )
     action = "UPDATE" if duplicate else "INSERT"
     place_id = duplicate["place_id"] if duplicate else (req_pid or next_place_id(category, set(existing_by_id.keys()), name))
 
@@ -550,6 +612,16 @@ def normalize_and_validate_place(
         else:
             image_url = f"/api/v1/places/photos/{place_id.lower()}.jpg"
 
+    raw_reviews = raw.get("review_count")
+    review_count: int | None = None
+    if raw_reviews is not None and str(raw_reviews).strip() != "":
+        try:
+            review_count = max(0, int(float(re.sub(r"[,\s]", "", str(raw_reviews).strip()))))
+        except ValueError:
+            review_count = None
+    elif duplicate and duplicate.get("review_count") is not None:
+        review_count = int(duplicate["review_count"])
+
     normalized: dict[str, Any] = {
         "place_id": place_id,
         "name": name,
@@ -563,6 +635,7 @@ def normalize_and_validate_place(
         "solo_friendly": parse_bool(raw.get("solo_friendly"), duplicate.get("solo_friendly", True) if duplicate else True),
         "parking_safe": parse_bool(raw.get("parking_safe"), duplicate.get("parking_safe", True) if duplicate else True),
         "rating": rating,
+        "review_count": review_count,
         "price_min_vnd": int(price_min or 0),
         "price_max_vnd": int(price_max or 0),
         "interests": interests,

@@ -488,6 +488,7 @@ def _normalize_place(raw: dict[str, Any], default_destination_id: str = "dalat")
         "environment": meta["venue_type"].upper(),
         "road_difficulty": str(raw.get("road_difficulty") or "EASY").upper(),
         "rating": round(float(raw.get("rating") or 4.5), 1),
+        "review_count": int(raw["review_count"]) if isinstance(raw.get("review_count"), int) and raw["review_count"] >= 0 else None,
         "price_min_vnd": pmin,
         "price_max_vnd": pmax,
         "price_level": _compute_price_level(cat, pmin, pmax),
