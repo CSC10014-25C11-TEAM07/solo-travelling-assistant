@@ -39,18 +39,8 @@ export function PlaceCard({
   const diff = diffMap[place.road_difficulty || 'EASY'] ?? diffMap.EASY;
   const resolvedImage = resolveAssetUrl(place.image_url);
 
-  const cardInner = (
-    <LiquidGlassCard
-      variant="surface"
-      borderRadius={radius.xl}
-      tintBorder={selectedStay ? theme.pine : undefined}
-      style={[
-        styles.cardOuter,
-        compact && styles.compactCard,
-        selectedStay && { borderWidth: 1.5, borderColor: theme.pine },
-      ]}
-      contentStyle={styles.cardContent}
-    >
+  const mediaAndDetails = (
+    <>
       {/* Polarsteps 16:10 photographic window */}
       <View
         style={[
@@ -106,7 +96,7 @@ export function PlaceCard({
         )}
       </View>
 
-      <View style={styles.body}>
+      <View style={[styles.body, primaryAction && styles.bodyWithAction]}>
         <Text numberOfLines={2} style={[styles.name, { color: theme.ink }]}>
           {place.name}
         </Text>
@@ -162,8 +152,36 @@ export function PlaceCard({
             </Text>
           </View>
         )}
+      </View>
+    </>
+  );
 
-        {primaryAction && (
+  return (
+    <LiquidGlassCard
+      variant="surface"
+      borderRadius={radius.xl}
+      tintBorder={selectedStay ? theme.pine : undefined}
+      style={[
+        styles.cardOuter,
+        compact && styles.compactCard,
+        selectedStay && { borderWidth: 1.5, borderColor: theme.pine },
+      ]}
+      contentStyle={styles.cardContent}
+    >
+      {onPress ? (
+        <LiquidGlassPressable
+          onPress={onPress}
+          accessibilityRole="button"
+          accessibilityLabel={place.name ? `Xem chi tiết ${place.name}` : undefined}
+        >
+          {mediaAndDetails}
+        </LiquidGlassPressable>
+      ) : (
+        mediaAndDetails
+      )}
+
+      {primaryAction && (
+        <View style={styles.actionFooter}>
           <LiquidGlassPressable
             onPress={primaryAction.onPress}
             accessibilityRole="button"
@@ -192,21 +210,9 @@ export function PlaceCard({
               {primaryAction.label.replace(/^[✓🏡+\s]+/, '')}
             </Text>
           </LiquidGlassPressable>
-        )}
-      </View>
+        </View>
+      )}
     </LiquidGlassCard>
-  );
-
-  if (!onPress) return cardInner;
-
-  return (
-    <LiquidGlassPressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={place.name ? `Xem chi tiết ${place.name}` : undefined}
-    >
-      {cardInner}
-    </LiquidGlassPressable>
   );
 }
 
@@ -272,6 +278,13 @@ const styles = StyleSheet.create({
   body: {
     padding: spacing.md,
     gap: spacing.xs,
+  },
+  bodyWithAction: {
+    paddingBottom: spacing.xs,
+  },
+  actionFooter: {
+    paddingHorizontal: spacing.md,
+    paddingBottom: spacing.md,
   },
   name: {
     fontSize: 17,

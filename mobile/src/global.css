@@ -1,35 +1,103 @@
-@import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400&family=JetBrains+Mono:wght@500;700&family=Playfair+Display:ital,wght@0,600;0,700;1,600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400&family=Dancing+Script:wght@600;700&display=swap');
 
 :root {
   --font-display:
     'Be Vietnam Pro', Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI',
-    Roboto, sans-serif;
-  --font-serif: 'Playfair Display', Georgia, 'Times New Roman', serif;
-  --font-mono:
-    'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono,
-    monospace;
-  --font-rounded: 'Be Vietnam Pro', 'SF Pro Rounded', ui-sans-serif, system-ui, sans-serif;
+    Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-handwritten: 'Dancing Script', 'DancingScript_700Bold', cursive;
+  --font-serif: var(--font-display);
+  --font-mono: var(--font-display);
+  --font-rounded: var(--font-display);
   color-scheme: light;
 }
 
-:root[data-theme='dark'] {
-  color-scheme: dark;
-}
-
 html,
-body {
+body,
+button,
+input,
+textarea,
+select {
   font-family: var(--font-display);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
+body {
+  background-color: #eff3ff;
+  color: #072549;
+  line-height: 1.55;
+}
+
+[data-testid='hero-handwritten-title'] {
+  font-family: var(--font-handwritten) !important;
+  font-weight: 700;
+  font-synthesis: none;
+}
+
+::selection {
+  background-color: #c6dbef;
+  color: #072549;
+}
+
+button,
+a,
+[role='button'],
+[role='tab'],
+[role='radio'] {
+  cursor: pointer;
+}
+
 button:focus-visible,
 [role='button']:focus-visible,
+[role='tab']:focus-visible,
 a:focus-visible,
 input:focus-visible,
 textarea:focus-visible {
-  outline: 2px solid #44d4b6;
+  outline: 2px solid #3182bd;
   outline-offset: 2px;
+}
+
+/* Smooth GPU hover zoom-in on place, stay & destination preview images */
+@media (hover: hover) and (pointer: fine) {
+  [data-testid='hover-zoom-media'] {
+    transition: transform 380ms cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: transform;
+  }
+
+  [data-testid='hover-zoom-card']:hover [data-testid='hover-zoom-media'] {
+    transform: scale(1.075);
+  }
+
+  [data-testid='hover-zoom-media-subtle'] {
+    transition: transform 460ms cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: transform;
+  }
+
+  [data-testid='hover-zoom-card']:hover [data-testid='hover-zoom-media-subtle'] {
+    transform: scale(1.035);
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: #9ecae1;
+    border-radius: 999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: #3182bd;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

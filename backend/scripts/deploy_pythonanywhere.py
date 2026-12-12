@@ -20,7 +20,7 @@ def check_health(client: httpx.Client, health_url: str) -> str:
 
 
 def wait_for_release(client: httpx.Client, health_url: str, revision: str) -> None:
-    for _ in range(12):
+    for _ in range(24):
         time.sleep(5)
         try:
             if check_health(client, health_url) == revision:
@@ -41,8 +41,8 @@ def main() -> None:
     reload_url = f"{api}/v1/user/{username}/websites/{domain}/reload/"
     health_url = f"https://{domain}/health"
 
-    with httpx.Client(timeout=15) as public, httpx.Client(
-        timeout=30, headers={"Authorization": f"Token {os.environ['PYTHONANYWHERE_API_TOKEN']}"}
+    with httpx.Client(timeout=20) as public, httpx.Client(
+        timeout=90, headers={"Authorization": f"Token {os.environ['PYTHONANYWHERE_API_TOKEN']}"}
     ) as private:
         previous = check_health(public, health_url)
         if previous == revision:
@@ -51,8 +51,30 @@ def main() -> None:
         if previous and not re.fullmatch(r"[0-9a-f]{40}", previous):
             raise ValueError("Unexpected revision on the running backend")
 
+        def prune_old_archives(keep: set[str]) -> None:
+            """Remove stale release archives from ~/solo-deploy so Free disk quota does not fill up."""
+            try:
+                listing = private.get(f"{files}/")
+                if listing.status_code != 200:
+                    return
+                entries = listing.json()
+                if not isinstance(entries, dict):
+                    return
+                for entry_name in entries:
+                    sha_match = re.fullmatch(r"([0-9a-f]{40})(?:\.zip)?", entry_name)
+                    if sha_match and sha_match.group(1) not in keep:
+                        private.delete(f"{files}/{entry_name}")
+            except Exception:
+                pass
+
         def upload(name: str, content: bytes) -> None:
-            private.post(f"{files}/{name}", files={"content": (name, content)}).raise_for_status()
+            resp = private.post(f"{files}/{name}", files={"content": (name, content)})
+            if resp.status_code >= 400:
+                detail = (resp.text or "")[:300].strip()
+                print(f"Upload failed for {name} ({len(content)} bytes): HTTP {resp.status_code} {detail}", file=sys.stderr)
+            resp.raise_for_status()
+
+        prune_old_archives({revision, previous} - {""})
 
         with TemporaryDirectory() as tmp:
             archive = Path(tmp) / "release.zip"

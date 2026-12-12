@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -9,147 +9,127 @@ import {
   View,
 } from 'react-native';
 
-import { PlaceCard } from './PlaceCard';
+import { AddToTripSheet } from '@/components/travel/AddToTripSheet';
+import { PlaceCardV3 } from '@/components/travel/PlaceCardV3';
 import { AppIcon } from '@/components/ui/AppIcon';
-import { ActionButton, cardShadow } from '@/components/ui/travel-primitives';
-import { useAssistant } from '@/features/v2/context';
-import { addPlaceToTrip, importSocialReview, type RichPlace } from '@/services/v2-api';
+import { ActionButton } from '@/components/ui/travel-primitives';
+import { useTravel } from '@/features/travel/context';
+import { importSocialReviewV3, type PlaceV3 } from '@/services/travel-api';
 import { useAppTheme } from '@/theme/ThemeProvider';
-import { fonts, radius, type AppPalette } from '@/theme/highland';
-
-const SAMPLE_REVIEW =
-  'Tiệm Cà Phê Mây Ngủ · Xuân Thọ Đà Lạt\nMới đi sáng nay trên Threads thấy đẹp quá trời, view thung lũng săn mây siêu chill cho người đi một mình. Giá nước khoảng 55k–75k, có cả không gian trong nhà gỗ ấm cúng. Hẻm vào hơi dốc nhẹ khoảng 100m nhưng xe tay ga đi ban ngày vẫn ổn áp!';
+import { fonts, radius, spacing } from '@/theme/highland';
 
 export function SocialImportModal({
   visible,
   onClose,
   onImported,
+  onRequestNewTrip,
 }: {
   visible: boolean;
   onClose: () => void;
-  onImported?: (place: RichPlace) => void;
+  onImported?: (place: PlaceV3) => void;
+  onRequestNewTrip?: () => void;
 }) {
-  const { enriched, setEnriched, setSelectedStay } = useAssistant();
   const { theme } = useAppTheme();
-  const s = useMemo(() => createStyles(theme), [theme]);
+  const { activeDestination, toggleSavePlace } = useTravel();
 
-  const [platform, setPlatform] = useState<'THREADS' | 'FACEBOOK' | 'TIKTOK'>('THREADS');
+  const [platform, setPlatform] = useState<'THREADS' | 'FACEBOOK' | 'TIKTOK' | 'INSTAGRAM'>('THREADS');
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
-  const [adding, setAdding] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState<{
-    place: RichPlace;
+    place: PlaceV3;
     recommended_time_slot: string;
     summary: string;
   } | null>(null);
-  const [addedMsg, setAddedMsg] = useState('');
+  const [addSheetOpen, setAddSheetOpen] = useState(false);
+  const [feedbackMsg, setFeedbackMsg] = useState('');
+
+  function fillSample() {
+    setText(
+      `Quán cà phê view đồi yên tĩnh tại ${activeDestination.name}. Đồ uống ngon khoảng 55k–75k, không gian rộng rãi có khu trong nhà và ngoài trời, thích hợp ngồi buổi sáng hoặc ngắm hoàng hôn.`
+    );
+    setResult(null);
+    setError('');
+    setFeedbackMsg('');
+  }
 
   async function handleExtract() {
     if (text.trim().length < 5) {
-      setError('Hãy dán đoạn nội dung bài review từ Facebook / Threads / TikTok (tối thiểu 5 ký tự).');
+      setError('Hãy dán nội dung bài review từ Facebook, Threads, TikTok hoặc Instagram (tối thiểu 5 ký tự).');
       return;
     }
     setBusy(true);
     setError('');
-    setAddedMsg('');
+    setFeedbackMsg('');
     try {
-      const res = await importSocialReview(text.trim(), platform);
+      const res = await importSocialReviewV3(text.trim(), platform, activeDestination.destination_id);
       setResult(res);
       onImported?.(res.place);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Không thể trích xuất địa điểm.');
+      setError(e instanceof Error ? e.message : 'Không thể phân tích bài review.');
     } finally {
       setBusy(false);
     }
   }
 
-  async function handleAddToCurrent() {
-    if (!result) return;
-    if (result.place.category === 'STAY') {
-      setSelectedStay(result.place.place_id, result.place.name, result.place);
-      setAddedMsg(`Đã chọn ${result.place.name} làm điểm lưu trú!`);
-      return;
-    }
-    if (!enriched?.itinerary) {
-      setAddedMsg('Đã lưu vào kho địa điểm cá nhân! Hãy tạo lịch trình để chèn vào chuyến đi.');
-      return;
-    }
-    setAdding(true);
-    try {
-      const targetDay = enriched.itinerary.days.length >= 2 ? 2 : 1;
-      const updated = await addPlaceToTrip(
-        enriched.itinerary.itinerary_id,
-        result.place.place_id,
-        targetDay
-      );
-      setEnriched(updated);
-      setAddedMsg(`Đã thêm "${result.place.name}" vào Ngày ${targetDay} của lịch trình!`);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Chưa thêm được vào lịch.');
-    } finally {
-      setAdding(false);
-    }
-  }
-
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <View style={s.backdrop}>
-        <View style={[s.sheet, cardShadow(theme)]}>
-          <View style={s.handle} />
-          <View style={s.header}>
+      <View style={[styles.backdrop, { backgroundColor: theme.scrim }]}>
+        <View style={[styles.sheet, { backgroundColor: theme.bg, borderColor: theme.border }]}>
+          <View style={[styles.handle, { backgroundColor: theme.borderStrong }]} />
+
+          <View style={styles.header}>
             <View style={{ flex: 1, gap: 2 }}>
-              <View style={s.eyebrowRow}>
-                <AppIcon name="article" size={13} color={theme.accentDark} weight="duotone" />
-                <Text style={s.eyebrow}>SMART SOCIAL IMPORT</Text>
-              </View>
-              <Text accessibilityRole="header" style={s.title}>
-                Dán bài review MXH → AI trích xuất
+              <Text style={[styles.eyebrow, { color: theme.primary }]}>
+                TRÍCH XUẤT TỪ BÀI REVIEW · {activeDestination.name.toUpperCase()}
+              </Text>
+              <Text accessibilityRole="header" style={[styles.title, { color: theme.ink }]}>
+                Lưu địa điểm từ mạng xã hội
               </Text>
             </View>
             <Pressable
               onPress={onClose}
               accessibilityRole="button"
-              accessibilityLabel="Đóng hộp thoại dán review"
-              style={({ pressed }) => [s.closeBtn, pressed && { opacity: 0.78 }]}
+              accessibilityLabel="Đóng trích xuất bài review"
+              style={[styles.closeBtn, { backgroundColor: theme.surface, borderColor: theme.border }]}
             >
               <AppIcon name="close" size={18} color={theme.ink} weight="bold" />
             </Pressable>
           </View>
 
-          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.body}>
-            <Text style={s.desc}>
-              Thấy quán cafe, homestay hay quán ăn ngon trên Facebook, Threads hoặc TikTok? Dán đoạn
-              review vào đây — AI sẽ tự bóc tách mức giá, độ khó đường đi, lưu ý đi một mình và lưu
-              vào hành trình cho bạn.
+          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.body}>
+            <Text style={[styles.desc, { color: theme.muted }]}>
+              Dán nội dung bài viết bạn thấy trên Threads, Facebook, TikTok hoặc Instagram. AI sẽ
+              tự động trích xuất tên địa điểm, mức giá, khung giờ phù hợp và định vị trên bản đồ.
             </Text>
 
-            <View style={s.row}>
-              {(['THREADS', 'FACEBOOK', 'TIKTOK'] as const).map(p => {
+            <View style={styles.row}>
+              {(['THREADS', 'FACEBOOK', 'TIKTOK', 'INSTAGRAM'] as const).map(p => {
                 const active = platform === p;
                 return (
                   <Pressable
                     key={p}
                     onPress={() => setPlatform(p)}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: active }}
-                    style={[s.chip, active && s.chipActive]}
+                    style={[
+                      styles.chip,
+                      {
+                        backgroundColor: active ? theme.primary : theme.surface,
+                        borderColor: active ? theme.primary : theme.border,
+                      },
+                    ]}
                   >
-                    <Text style={[s.chipText, active && { color: theme.onPine }]}>{p}</Text>
+                    <Text style={[styles.chipText, { color: active ? theme.onPrimary : theme.ink }]}>
+                      {p}
+                    </Text>
                   </Pressable>
                 );
               })}
               <Pressable
-                onPress={() => {
-                  setText(SAMPLE_REVIEW);
-                  setResult(null);
-                  setError('');
-                }}
-                accessibilityRole="button"
-                style={s.sampleBtn}
+                onPress={fillSample}
+                style={[styles.sampleBtn, { backgroundColor: theme.primarySoft, borderColor: theme.primaryBorder }]}
               >
-                <AppIcon name="bolt" size={14} color={theme.accentDark} weight="duotone" />
-                <Text style={s.sampleText}>Dán mẫu thử</Text>
+                <AppIcon name="sparkle" size={13} color={theme.primary} weight="duotone" />
+                <Text style={[styles.sampleText, { color: theme.primary }]}>Mẫu thử</Text>
               </Pressable>
             </View>
 
@@ -157,52 +137,69 @@ export function SocialImportModal({
               value={text}
               onChangeText={setText}
               accessibilityLabel="Nội dung bài review từ mạng xã hội"
-              placeholder="Dán nội dung bài review quán cafe / homestay Đà Lạt vào đây…"
+              placeholder={`Dán nội dung bài review quán ăn, quán cafe hoặc khách sạn tại ${activeDestination.name}...`}
               placeholderTextColor={theme.muted}
               multiline
-              style={s.input}
+              style={[styles.input, { backgroundColor: theme.surface, borderColor: theme.border, color: theme.ink }]}
             />
 
             {!!error && (
-              <View accessibilityRole="alert" style={s.errorBox}>
-                <AppIcon name="warning" size={18} color={theme.danger} weight="duotone" />
-                <Text style={s.errorText}>{error}</Text>
+              <View style={[styles.errorBox, { backgroundColor: theme.dangerSoft, borderColor: theme.dangerBorder }]}>
+                <AppIcon name="warning" size={17} color={theme.danger} weight="duotone" />
+                <Text style={[styles.errorText, { color: theme.danger }]}>{error}</Text>
               </View>
             )}
 
             <ActionButton
-              label={busy ? 'AI đang phân tích…' : 'AI phân tích & trích xuất địa điểm'}
+              label={busy ? 'Đang phân tích bài viết...' : 'Phân tích & Trích xuất địa điểm'}
               icon="sparkle"
-              variant="primary"
               loading={busy}
               onPress={() => void handleExtract()}
             />
 
             {result && (
               <View style={{ gap: 10 }}>
-                <View style={s.slotBox}>
-                  <View style={s.slotHead}>
-                    <AppIcon name="checkCircle" size={16} color={theme.pine} weight="fill" />
-                    <Text style={s.slotTitle}>{result.summary.replace(/\*\*/g, '')}</Text>
+                <View style={[styles.slotBox, { backgroundColor: theme.primarySoft, borderColor: theme.primaryBorder }]}>
+                  <View style={styles.slotHead}>
+                    <AppIcon name="checkCircle" size={16} color={theme.primary} weight="fill" />
+                    <Text style={[styles.slotTitle, { color: theme.primary }]}>
+                      {result.summary.replace(/\*\*/g, '')}
+                    </Text>
                   </View>
-                  <Text style={s.slotSub}>Khung giờ AI gợi ý: {result.recommended_time_slot}</Text>
+                  <Text style={[styles.slotSub, { color: theme.inkSecondary }]}>
+                    Khung giờ gợi ý: {result.recommended_time_slot}
+                  </Text>
                 </View>
 
-                <PlaceCard
+                <PlaceCardV3
                   place={result.place}
-                  primaryAction={{
-                    label: adding
-                      ? 'Đang thêm…'
-                      : result.place.category === 'STAY'
-                        ? 'Chọn làm Homestay lưu trú'
-                        : 'Thêm ngay vào lịch trình hiện tại',
-                    onPress: () => void handleAddToCurrent(),
-                  }}
+                  onAddPress={() => setAddSheetOpen(true)}
+                  addLabel={result.place.category === 'STAY' ? 'Chọn lưu trú' : 'Thêm vào chuyến đi'}
                 />
-                {!!addedMsg && (
-                  <View style={s.successBox}>
+
+                <View style={styles.resultActions}>
+                  <ActionButton
+                    label="Lưu vào Yêu thích"
+                    icon="heart"
+                    variant="secondary"
+                    style={{ flex: 1 }}
+                    onPress={() => {
+                      void toggleSavePlace(result.place);
+                      setFeedbackMsg(`Đã lưu "${result.place.name}" vào mục Đã Lưu trong Hồ Sơ.`);
+                    }}
+                  />
+                  <ActionButton
+                    label="Thêm vào lịch"
+                    icon="plus"
+                    style={{ flex: 1 }}
+                    onPress={() => setAddSheetOpen(true)}
+                  />
+                </View>
+
+                {!!feedbackMsg && (
+                  <View style={[styles.successBox, { backgroundColor: theme.successSoft, borderColor: theme.successBorder }]}>
                     <AppIcon name="checkCircle" size={16} color={theme.success} weight="fill" />
-                    <Text style={s.successText}>{addedMsg}</Text>
+                    <Text style={[styles.successText, { color: theme.success }]}>{feedbackMsg}</Text>
                   </View>
                 )}
               </View>
@@ -210,119 +207,111 @@ export function SocialImportModal({
           </ScrollView>
         </View>
       </View>
+
+      <AddToTripSheet
+        visible={addSheetOpen}
+        place={result?.place ?? null}
+        onClose={() => setAddSheetOpen(false)}
+        onAdded={(_, msg) => setFeedbackMsg(msg)}
+        onRequestNewTrip={() => {
+          setAddSheetOpen(false);
+          onClose();
+          onRequestNewTrip?.();
+        }}
+      />
     </Modal>
   );
 }
 
-const createStyles = (t: AppPalette) =>
-  StyleSheet.create({
-    backdrop: { flex: 1, backgroundColor: t.scrim, justifyContent: 'flex-end' },
-    sheet: {
-      backgroundColor: t.bg,
-      borderTopLeftRadius: radius.xxl,
-      borderTopRightRadius: radius.xxl,
-      borderTopWidth: 1,
-      borderColor: t.glassRimTop,
-      maxHeight: '90%',
-      paddingHorizontal: 18,
-      paddingTop: 10,
-      paddingBottom: 24,
-      width: '100%',
-      maxWidth: 680,
-      alignSelf: 'center',
-    },
-    handle: {
-      width: 44,
-      height: 5,
-      borderRadius: 3,
-      backgroundColor: t.borderStrong,
-      alignSelf: 'center',
-      marginBottom: 10,
-    },
-    header: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10 },
-    eyebrowRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-    eyebrow: { fontSize: 10.5, fontFamily: fonts.monoBold, color: t.accentDark, letterSpacing: 0.7 },
-    title: { fontSize: 21, fontFamily: fonts.serifBold, color: t.ink, letterSpacing: -0.3 },
-    closeBtn: {
-      width: 42,
-      height: 42,
-      borderRadius: radius.pill,
-      backgroundColor: t.surface,
-      borderWidth: 1,
-      borderColor: t.border,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    body: { gap: 12, paddingBottom: 16 },
-    desc: { fontSize: 13, fontFamily: fonts.sans, color: t.muted, lineHeight: 20 },
-    row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
-    chip: {
-      minHeight: 38,
-      paddingHorizontal: 12,
-      borderRadius: radius.sm,
-      backgroundColor: t.surface,
-      borderWidth: 1,
-      borderColor: t.border,
-      justifyContent: 'center',
-    },
-    chipActive: { backgroundColor: t.pine, borderColor: t.pine },
-    chipText: { fontSize: 12, fontFamily: fonts.monoBold, color: t.ink },
-    sampleBtn: {
-      marginLeft: 'auto',
-      minHeight: 38,
-      paddingHorizontal: 11,
-      borderRadius: radius.sm,
-      backgroundColor: t.accentSoft,
-      borderWidth: 1,
-      borderColor: t.accentBorder,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 4,
-    },
-    sampleText: { fontSize: 12, fontFamily: fonts.sansBold, color: t.accentDark },
-    input: {
-      backgroundColor: t.surface,
-      borderRadius: radius.lg,
-      borderWidth: 1,
-      borderColor: t.border,
-      padding: 14,
-      minHeight: 110,
-      fontSize: 14,
-      fontFamily: fonts.sans,
-      color: t.ink,
-      textAlignVertical: 'top',
-    },
-    errorBox: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-      backgroundColor: t.dangerSoft,
-      borderColor: t.dangerBorder,
-      borderWidth: 1,
-      padding: 11,
-      borderRadius: radius.md,
-    },
-    errorText: { flex: 1, color: t.danger, fontSize: 13, fontFamily: fonts.sansSemiBold },
-    slotBox: {
-      backgroundColor: t.pineSoft,
-      borderColor: t.pineBorder,
-      borderWidth: 1,
-      padding: 12,
-      borderRadius: radius.md,
-      gap: 4,
-    },
-    slotHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-    slotTitle: { flex: 1, fontSize: 13, fontFamily: fonts.sansBold, color: t.pine },
-    slotSub: { fontSize: 12, fontFamily: fonts.sans, color: t.inkSecondary },
-    successBox: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-      backgroundColor: t.successSoft,
-      borderColor: t.successBorder,
-      borderWidth: 1,
-      padding: 11,
-      borderRadius: radius.md,
-    },
-    successText: { flex: 1, color: t.success, fontSize: 13, fontFamily: fonts.sansBold },
-  });
+const styles = StyleSheet.create({
+  backdrop: { flex: 1, justifyContent: 'flex-end' },
+  sheet: {
+    borderTopLeftRadius: radius.xxl,
+    borderTopRightRadius: radius.xxl,
+    borderTopWidth: 1,
+    maxHeight: '90%',
+    paddingHorizontal: spacing.md,
+    paddingTop: 10,
+    paddingBottom: 24,
+    width: '100%',
+    maxWidth: 640,
+    alignSelf: 'center',
+    gap: 10,
+  },
+  handle: {
+    width: 42,
+    height: 4,
+    borderRadius: 2,
+    alignSelf: 'center',
+  },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  eyebrow: { fontSize: 10.5, fontFamily: fonts.monoBold, letterSpacing: 0.5 },
+  title: { fontSize: 20, fontFamily: fonts.sansBold, letterSpacing: -0.3 },
+  closeBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  body: { gap: 12, paddingBottom: 16 },
+  desc: { fontSize: 13, fontFamily: fonts.sans, lineHeight: 19 },
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, alignItems: 'center' },
+  chip: {
+    minHeight: 34,
+    paddingHorizontal: 10,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    justifyContent: 'center',
+  },
+  chipText: { fontSize: 11.5, fontFamily: fonts.monoBold },
+  sampleBtn: {
+    marginLeft: 'auto',
+    minHeight: 34,
+    paddingHorizontal: 10,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  sampleText: { fontSize: 12, fontFamily: fonts.sansBold },
+  input: {
+    borderRadius: radius.md,
+    borderWidth: 1,
+    padding: 13,
+    minHeight: 108,
+    fontSize: 14,
+    fontFamily: fonts.sans,
+    textAlignVertical: 'top',
+  },
+  errorBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 1,
+    padding: 11,
+    borderRadius: radius.md,
+  },
+  errorText: { flex: 1, fontSize: 13, fontFamily: fonts.sansSemiBold },
+  slotBox: {
+    borderWidth: 1,
+    padding: 12,
+    borderRadius: radius.md,
+    gap: 4,
+  },
+  slotHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  slotTitle: { flex: 1, fontSize: 13.5, fontFamily: fonts.sansBold },
+  slotSub: { fontSize: 12, fontFamily: fonts.sans },
+  resultActions: { flexDirection: 'row', gap: 10 },
+  successBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 1,
+    padding: 11,
+    borderRadius: radius.md,
+  },
+  successText: { flex: 1, fontSize: 13, fontFamily: fonts.sansBold },
+});

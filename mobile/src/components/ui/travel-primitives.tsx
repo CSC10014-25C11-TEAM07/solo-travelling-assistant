@@ -1,7 +1,6 @@
-import { useState, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import {
   ActivityIndicator,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -13,180 +12,45 @@ import Animated, {
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
-  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 
-import {
-  LiquidGlassCard,
-  LiquidGlassPressable,
-  glassShadow,
-} from '@/components/glass/LiquidGlass';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import {
   fonts,
-  iconSize,
   mapWeatherIconName,
-  motion,
-  radius,
   spacing,
-  touchTarget,
   type AppIconName,
   type AppPalette,
-  type ThemeMode,
 } from '@/theme/highland';
+import { FLAT_CONTROL_METRICS } from '@/utils/icon-style';
 
 export type { AppIconName };
 
-export function cardShadow(theme: AppPalette): ViewStyle {
-  return glassShadow(theme, 'surface');
+export function cardShadow(_theme: AppPalette): ViewStyle {
+  return {};
 }
 
 /**
- * 1-tap Liquid Glass Sun / Moon theme switcher button with tactile spring feedback (>=44pt).
+ * Dark mode is disabled; theme switchers are intentionally rendered as no-ops.
  */
-export function ThemeToggleButton({
-  variant = 'surface',
-  compact = false,
-}: {
+export function ThemeToggleButton(_props: {
   variant?: 'surface' | 'hero';
   compact?: boolean;
 }) {
-  const { theme, isDark, toggleTheme } = useAppTheme();
-
-  const iconColor = variant === 'hero' ? theme.heroInk : isDark ? theme.warning : theme.pine;
-
-  return (
-    <LiquidGlassPressable
-      onPress={toggleTheme}
-      accessibilityRole="button"
-      accessibilityLabel={isDark ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối'}
-      accessibilityState={{ selected: isDark }}
-      hitSlop={4}
-    >
-      <LiquidGlassCard
-        variant={variant === 'hero' ? 'canopy' : 'clear'}
-        borderRadius={radius.pill}
-        contentStyle={[styles.themeBtn, compact && styles.themeBtnCompact]}
-      >
-        <AppIcon name={isDark ? 'sun' : 'moon'} size={iconSize.md} color={iconColor} weight="duotone" />
-      </LiquidGlassCard>
-    </LiquidGlassPressable>
-  );
+  return null;
 }
 
 /**
- * Animated Spring Liquid Glass 3-mode Appearance switcher (Sáng / Tối / Tự động).
+ * Dark mode is disabled; theme mode control is intentionally rendered as a no-op.
  */
 export function ThemeModeSegmentedControl() {
-  const { theme, mode, setMode, isDark } = useAppTheme();
-  const reducedMotion = useReducedMotion();
-  const [trackWidth, setTrackWidth] = useState(0);
-
-  const options: { id: ThemeMode; label: string; icon: AppIconName }[] = [
-    { id: 'light', label: 'Sáng', icon: 'sun' },
-    { id: 'dark', label: 'Tối', icon: 'moon' },
-    { id: 'system', label: 'Tự động', icon: 'device' },
-  ];
-
-  const activeIdx = Math.max(0, options.findIndex(o => o.id === mode));
-  const pillWidth = trackWidth > 8 ? (trackWidth - 8) / 3 : 0;
-
-  const indicatorStyle = useAnimatedStyle(() => {
-    const targetX = activeIdx * pillWidth;
-    return {
-      transform: [
-        {
-          translateX: reducedMotion
-            ? targetX
-            : withSpring(targetX, {
-                damping: motion.pillDamping,
-                stiffness: motion.pillStiffness,
-                mass: motion.pillMass,
-              }),
-        },
-      ],
-    };
-  }, [activeIdx, pillWidth, reducedMotion]);
-
-  return (
-    <View style={{ gap: spacing.xs }}>
-      <View
-        onLayout={e => setTrackWidth(e.nativeEvent.layout.width)}
-        style={[
-          styles.segmentedTrack,
-          {
-            backgroundColor: theme.glassInset,
-            borderColor: theme.border,
-          },
-        ]}
-        accessibilityRole="radiogroup"
-        accessibilityLabel="Chế độ hiển thị giao diện"
-      >
-        {pillWidth > 0 && (
-          <Animated.View
-            pointerEvents="none"
-            style={[
-              styles.segmentedActiveThumb,
-              {
-                width: pillWidth,
-                backgroundColor: theme.surfaceElevated,
-                borderColor: theme.glassRimTop,
-              },
-              glassShadow(theme, 'surface'),
-              indicatorStyle,
-            ]}
-          />
-        )}
-        {options.map(opt => {
-          const active = mode === opt.id;
-          return (
-            <Pressable
-              key={opt.id}
-              onPress={() => setMode(opt.id)}
-              accessibilityRole="radio"
-              accessibilityState={{ selected: active, checked: active }}
-              accessibilityLabel={`Giao diện ${opt.label}`}
-              style={({ pressed }) => [
-                styles.segmentedItem,
-                pressed && !active && { opacity: 0.72 },
-              ]}
-            >
-              <AppIcon
-                name={opt.icon}
-                size={iconSize.sm}
-                color={active ? theme.pine : theme.muted}
-                weight={active ? 'duotone' : 'regular'}
-              />
-              <Text
-                style={[
-                  styles.segmentedLabel,
-                  {
-                    color: active ? theme.ink : theme.muted,
-                    fontFamily: active ? fonts.sansBold : fonts.sansSemiBold,
-                  },
-                ]}
-              >
-                {opt.label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-      <Text style={[styles.modeHint, { color: theme.muted }]}>
-        {mode === 'system'
-          ? `Đang đồng bộ theo thiết bị (hiện tại: ${isDark ? 'Đêm Rừng Thông Sương · Tối' : 'Sương Sớm Rừng Thông · Sáng'}).`
-          : isDark
-            ? 'Đêm Rừng Thông Sương (Tối) — ánh kính dịu mắt khi chạy đèo buổi tối và tiết kiệm pin OLED.'
-            : 'Sương Sớm Rừng Thông (Sáng) — sắc sương lạnh trong trẻo, độ tương phản cao ngoài trời.'}
-      </Text>
-    </View>
-  );
+  return null;
 }
 
 /**
- * Tinted glass icon container using Phosphor duotone icons.
+ * Flat solid-tint icon container with crisp single-weight Phosphor icon.
  */
 export function IconBadge({
   name,
@@ -199,9 +63,9 @@ export function IconBadge({
   bg: string;
   size?: 'sm' | 'md' | 'lg';
 }) {
-  const box = size === 'sm' ? 32 : size === 'lg' ? 48 : 40;
-  const r = size === 'sm' ? 10 : size === 'lg' ? 16 : 13;
-  const iSize = size === 'sm' ? 16 : size === 'lg' ? 23 : 20;
+  const box = size === 'sm' ? 32 : size === 'lg' ? 44 : 38;
+  const r = size === 'sm' ? 8 : size === 'lg' ? 12 : 10;
+  const iSize = size === 'sm' ? 16 : size === 'lg' ? 22 : 18;
 
   return (
     <View
@@ -212,17 +76,18 @@ export function IconBadge({
         backgroundColor: bg,
         alignItems: 'center',
         justifyContent: 'center',
+        flexShrink: 0,
       }}
       accessibilityElementsHidden
       importantForAccessibility="no"
     >
-      <AppIcon name={name} size={iSize} color={color} weight="duotone" />
+      <AppIcon name={name} size={iSize} color={color} weight="fill" />
     </View>
   );
 }
 
 /**
- * Semantic pill with Phosphor icon and AA-checked foreground/background pairing.
+ * Semantic flat badge pill with Phosphor icon and AA-checked foreground/background pairing.
  */
 export function BadgePill({
   icon,
@@ -250,7 +115,7 @@ export function BadgePill({
         },
       ]}
     >
-      {icon ? <AppIcon name={icon} size={13} color={color} weight="duotone" /> : null}
+      {icon ? <AppIcon name={icon} size={13} color={color} weight="fill" /> : null}
       <Text
         style={[
           styles.pillText,
@@ -265,7 +130,7 @@ export function BadgePill({
 }
 
 /**
- * Joyful animated "Làm mới" (Refresh / Shuffle suggestions) Liquid Glass pill button.
+ * Clean flat "Làm mới" (Refresh / Shuffle suggestions) button with subtle icon spin.
  */
 export function RefreshPillButton({
   label = 'Làm mới',
@@ -292,28 +157,26 @@ export function RefreshPillButton({
   }
 
   return (
-    <LiquidGlassPressable
+    <Pressable
       onPress={handleTap}
       accessibilityRole="button"
       accessibilityLabel={label}
       hitSlop={4}
+      style={({ pressed }) => [
+        styles.refreshBtn,
+        compact && styles.refreshBtnCompact,
+        {
+          backgroundColor: theme.pineSoft,
+          borderColor: theme.pineBorder,
+          opacity: pressed ? 0.8 : 1,
+        },
+      ]}
     >
-      <View
-        style={[
-          styles.refreshBtn,
-          compact && styles.refreshBtnCompact,
-          {
-            backgroundColor: theme.pineSoft,
-            borderColor: theme.pineBorder,
-          },
-        ]}
-      >
-        <Animated.View style={iconAnim}>
-          <AppIcon name="refresh" size={14} color={theme.pine} weight="bold" />
-        </Animated.View>
-        <Text style={[styles.refreshText, { color: theme.pine }]}>{label}</Text>
-      </View>
-    </LiquidGlassPressable>
+      <Animated.View style={iconAnim}>
+        <AppIcon name="refresh" size={14} color={theme.pine} weight="bold" />
+      </Animated.View>
+      <Text style={[styles.refreshText, { color: theme.pine }]}>{label}</Text>
+    </Pressable>
   );
 }
 
@@ -374,7 +237,7 @@ export function SectionHeader({
 }
 
 /**
- * Tactile 48pt button with UI-thread spring press, specular highlight bevel & Phosphor icon.
+ * Crisp flat-style 44pt CTA button with uniform 1px border, centered icon & zero bevel/shadow.
  */
 export function ActionButton({
   label,
@@ -397,70 +260,59 @@ export function ActionButton({
 
   let bg = theme.pine;
   let fg = theme.onPine;
-  let borderTop = 'rgba(255, 255, 255, 0.28)';
-  let border = 'transparent';
+  let border = theme.pine;
 
   if (variant === 'accent') {
     bg = theme.accent;
     fg = theme.onAccent;
-    borderTop = 'rgba(255, 255, 255, 0.34)';
+    border = theme.accent;
   } else if (variant === 'secondary') {
-    bg = theme.glassSurface;
+    bg = theme.surface;
     fg = theme.ink;
-    border = theme.border;
-    borderTop = theme.glassRimTop;
+    border = theme.borderStrong;
   } else if (variant === 'danger') {
     bg = theme.dangerSoft;
     fg = theme.danger;
     border = theme.dangerBorder;
-    borderTop = theme.dangerBorder;
   } else if (variant === 'heroPrimary') {
     bg = theme.heroPrimaryBtnBg;
     fg = theme.heroPrimaryBtnText;
-    borderTop = 'rgba(255, 255, 255, 0.92)';
+    border = theme.heroPrimaryBtnBg;
   } else if (variant === 'heroSecondary') {
     bg = theme.heroSecondaryBtnBg;
     fg = theme.heroSecondaryBtnText;
     border = theme.heroBorder;
-    borderTop = theme.heroBorder;
   }
 
   const isDisabled = disabled || loading;
 
   return (
-    <LiquidGlassPressable
+    <Pressable
       disabled={isDisabled}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled: isDisabled, busy: loading }}
-      style={[
+      style={({ pressed }) => [
         styles.actionBtn,
         {
           backgroundColor: bg,
-          borderColor: border === 'transparent' ? bg : border,
-          borderTopColor: borderTop,
+          borderColor: border,
           borderWidth: 1,
-          opacity: isDisabled ? 0.52 : 1,
+          opacity: isDisabled ? 0.5 : pressed ? 0.84 : 1,
         },
-        Platform.OS === 'web' &&
-          variant === 'secondary' &&
-          ({
-            backdropFilter: 'blur(12px) saturate(140%)',
-            WebkitBackdropFilter: 'blur(12px) saturate(140%)',
-          } as ViewStyle),
         style,
       ]}
     >
       {loading ? (
         <ActivityIndicator color={fg} size="small" />
       ) : icon ? (
-        <AppIcon name={icon} size={18} color={fg} weight="duotone" />
+        <AppIcon name={icon} size={16} color={fg} weight="fill" />
       ) : null}
       <Text style={[styles.actionBtnText, { color: fg }]} numberOfLines={1}>
         {label}
       </Text>
-    </LiquidGlassPressable>
+    </Pressable>
   );
 }
 
@@ -482,87 +334,46 @@ export function WeatherConditionIcon({
     iconName === 'storm' || (rainProbPct ?? 0) >= 60
       ? theme.danger
       : iconName === 'rain'
-        ? theme.coolAccent
+        ? theme.paletteSteel
         : iconName === 'sun' || iconName === 'cloudSun'
           ? theme.warning
-          : theme.muted;
+          : theme.paletteAzure;
 
-  return <AppIcon name={iconName} size={size} color={color} weight="duotone" />;
+  return <AppIcon name={iconName} size={size} color={color} weight="fill" />;
 }
 
 const styles = StyleSheet.create({
-  themeBtn: {
-    width: touchTarget.minWidth,
-    height: touchTarget.minHeight,
+  pill: {
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: FLAT_CONTROL_METRICS.radiusCompact,
   },
-  themeBtnCompact: {
-    width: 44,
-    height: 44,
+  pillText: {
+    fontSize: 11,
+    includeFontPadding: false,
   },
-  segmentedTrack: {
-    flexDirection: 'row',
-    borderRadius: radius.lg,
+  refreshBtn: {
+    height: 34,
+    paddingHorizontal: 11,
+    borderRadius: FLAT_CONTROL_METRICS.radiusCompact,
     borderWidth: 1,
-    padding: 4,
-    position: 'relative',
-  },
-  segmentedActiveThumb: {
-    position: 'absolute',
-    top: 4,
-    bottom: 4,
-    left: 4,
-    borderRadius: 13,
-    borderWidth: 1,
-  },
-  segmentedItem: {
-    flex: 1,
-    minHeight: 44,
-    borderRadius: 13,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    zIndex: 1,
-  },
-  segmentedLabel: {
-    fontSize: 13,
-  },
-  modeHint: {
-    fontSize: 12,
-    lineHeight: 18,
-    fontFamily: fonts.sans,
-  },
-  pill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: radius.pill,
-  },
-  pillText: {
-    fontSize: 11,
-  },
-  refreshBtn: {
-    minHeight: 36,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
   },
   refreshBtnCompact: {
-    minHeight: 32,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    height: 30,
+    paddingHorizontal: 9,
   },
   refreshText: {
     fontSize: 12,
     fontFamily: fonts.sansBold,
+    includeFontPadding: false,
   },
   sectionHeaderRow: {
     flexDirection: 'row',
@@ -578,26 +389,28 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     fontSize: 16,
+    lineHeight: 24,
     letterSpacing: -0.2,
   },
   sectionSub: {
-    fontSize: 12,
-    lineHeight: 17,
+    fontSize: 12.5,
+    lineHeight: 20,
     fontFamily: fonts.sans,
   },
   actionBtn: {
-    minHeight: 48,
-    borderRadius: radius.md,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 12,
+    minHeight: FLAT_CONTROL_METRICS.ctaHeight,
+    borderRadius: FLAT_CONTROL_METRICS.radiusButton,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
+    gap: 7,
   },
   actionBtnText: {
-    fontSize: 14,
+    fontSize: 13.5,
     fontFamily: fonts.sansBold,
     letterSpacing: -0.1,
+    includeFontPadding: false,
   },
 });

@@ -5,6 +5,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from pathlib import Path
 from contextlib import asynccontextmanager
 
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv(Path(__file__).resolve().parent / ".env", override=False)
+except Exception:
+    pass
+
 from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -12,6 +19,8 @@ from fastapi.responses import JSONResponse
 
 import auth
 import itinerary_store as store
+import travel_store as tstore
+import planner_engine
 import upgrade_store as ustore
 from itinerary_api import APIError, mock_plan, router as itinerary_router
 from places_api import router as places_router
@@ -21,6 +30,7 @@ from ai_assistant_api import router as ai_router
 from plan_v2 import router as plan_v2_router
 from adapt_v2 import router as adapt_v2_router
 from tracking_api import router as tracking_router
+from travel_api import router as travel_v3_router
 
 
 @asynccontextmanager
@@ -31,6 +41,7 @@ async def lifespan(app):
     from adapt_store import initialize
     initialize()
     ustore.initialize_upgrade_db()
+    tstore.initialize_travel_db()
     yield
 
 
@@ -49,6 +60,7 @@ def create_app(plan_provider=mock_plan, option_validator=None, *, catalog_provid
     app.include_router(plan_v2_router)
     app.include_router(adapt_v2_router)
     app.include_router(tracking_router)
+    app.include_router(travel_v3_router)
 
     @app.exception_handler(APIError)
     async def api_error(request: Request, error: APIError):
@@ -56,6 +68,11 @@ def create_app(plan_provider=mock_plan, option_validator=None, *, catalog_provid
             status_code=error.status,
             content={"code": error.code, "message": error.message},
         )
+
+    @app.exception_handler(planner_engine.ScheduleConflict)
+    @app.exception_handler(tstore.TripWriteConflict)
+    async def trip_conflict(request: Request, error: ValueError | tstore.TripWriteConflict):
+        return JSONResponse(status_code=409, content={"code": "SCHEDULE_CONFLICT", "message": str(error)})
 
     app.add_exception_handler(RequestValidationError, auth.handle_validation_error)
 
@@ -68,11 +85,21 @@ def create_app(plan_provider=mock_plan, option_validator=None, *, catalog_provid
 
     @app.get("/health")
     def health(response: Response):
-        release = os.environ.get("STA_RELEASE_SHA")
+        release = os.environ.get("STA_RELEASE_SHA") or os.environ.get("RAILWAY_GIT_COMMIT_SHA")
         if release:
             response.headers["X-STA-Release"] = release
             response.headers["Cache-Control"] = "no-store"
         return {"status": "ok"}
+
+    @app.get("/health/ai")
+    def health_ai(response: Response):
+        import llm_client
+
+        release = os.environ.get("STA_RELEASE_SHA") or os.environ.get("RAILWAY_GIT_COMMIT_SHA")
+        if release:
+            response.headers["X-STA-Release"] = release
+            response.headers["Cache-Control"] = "no-store"
+        return {"status": "ok", "ai": llm_client.active_ai_config_summary()}
 
     return app
 

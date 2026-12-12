@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 import external_services as ext
 import itinerary_store as store
 from itinerary_api import APIError, current_user, owned
-from plan_v2 import build_day_route_stops
+from plan_v2 import _enrich_itinerary_response, build_day_route_stops
 import upgrade_store as ustore
 
 router = APIRouter(prefix="/api/v2/tracking", tags=["Live Tracking & Safety Companion"])
@@ -39,13 +39,20 @@ class SafetyTimerInput(BaseModel):
     checkpoint_note: str = Field(default="Đang vượt Đèo Bảo Lộc — sẽ check-in khi tới Bảo Lộc", max_length=200)
 
 
+class CheckinInput(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    activity_id: str = Field(min_length=1, max_length=128)
+    base_version: int = Field(ge=1)
+
+
 class JournalInput(BaseModel):
     model_config = ConfigDict(extra="ignore")
     activity_id: str | None = None
     place_name: str = Field(default="", max_length=120)
-    note: str = Field(min_length=1, max_length=1000)
+    note: str = Field(default="", max_length=1000)
     mood: Literal["AMAZING", "GREAT", "TIRED", "RAINY"] = "GREAT"
     actual_cost_vnd: int = Field(default=0, ge=0)
+    expense_category: Literal["FUEL", "STAY", "FOOD", "COFFEE_TICKET", "REPAIR_OTHER", "OTHER"] = "OTHER"
 
 
 def _infer_phase(
@@ -127,6 +134,14 @@ def _next_pending_context(
             p = catalog[pid]
             dist = round(ustore.haversine_km(lat, lng, p["lat"], p["lng"]), 2)
             eta = ustore.estimate_motorbike_minutes(lat, lng, p["lat"], p["lng"])
+            stop_dict = {
+                "lat": p["lat"],
+                "lng": p["lng"],
+                "name": p["name"],
+                "canonical_name": p["name"],
+                "address": p.get("address", ""),
+                "use_coords": pid == "EN-MADAGUI",
+            }
             return {
                 "activity_id": a["activity_id"],
                 "name": a["name"],
@@ -136,6 +151,9 @@ def _next_pending_context(
                 "eta_minutes": eta,
                 "auto_checkin_ready": dist <= 0.45,
                 "place_id": pid,
+                "lat": p["lat"],
+                "lng": p["lng"],
+                "google_maps_nav_url": ext.build_google_maps_single_leg_url(lat, lng, stop_dict),
             }
     return None
 
@@ -163,16 +181,31 @@ def get_map_data(
     tracking = ustore.get_tracking_state(itinerary_id)
     weather = ext.fetch_corridor_weather(day["date"])
 
-    # Determine rider position (if simulation active or first load on this day)
-    rider_lat = tracking["current_lat"] or wp_coords[0][0]
-    rider_lng = tracking["current_lng"] or wp_coords[0][1]
+    # Resolve accurate rider position: simulation > fresh GPS > latest checked-in DONE stop > anchor
     if tracking["simulation_enabled"]:
         rider_lat, rider_lng = _interpolate_polyline(route["coordinates"], tracking["simulation_progress"])
+        pos_source = "SIMULATION"
+    else:
+        rider_lat, rider_lng, pos_source = ustore.infer_active_rider_position(
+            itinerary,
+            tracking,
+            catalog,
+            metadata=meta,
+            day_number=day_number,
+        )
+
+    # Attach direct turn-by-turn Google Maps navigation link to each marker
+    for m in markers:
+        m["google_maps_nav_url"] = ext.build_google_maps_single_leg_url(rider_lat, rider_lng, m)
 
     next_stop = _next_pending_context(day, rider_lat, rider_lng, catalog)
-    nearby_utilities = ustore.query_rich_places(
-        user_id=user_id, category="UTILITY", lat=rider_lat, lng=rider_lng, radius_km=40.0, limit=4
-    )
+    nearby_utilities = [
+        p for p in ustore.query_rich_places(
+            user_id=user_id, category="UTILITY", lat=rider_lat, lng=rider_lng, radius_km=40.0, limit=6
+        )
+        if not p["place_id"].startswith("UT-MED")
+    ][:4]
+    is_corridor_day = day_number == 1 or day_number == total_days
 
     return {
         "itinerary_id": itinerary_id,
@@ -181,14 +214,111 @@ def get_map_data(
         "theme": meta["day_themes"].get(str(day_number), f"Ngày {day_number}"),
         "origin": origin_point,
         "google_maps_dir_url": google_maps_dir_url,
+        "next_stop_maps_url": next_stop["google_maps_nav_url"] if next_stop else google_maps_dir_url,
+        "motorbike_route_notice": (
+            "Tuyến liên tỉnh mở bằng chế độ đường bộ tiêu chuẩn để tránh lỗi giới hạn mô tô trên Google Maps. "
+            "Xe máy lưu ý bật 'Tránh đường cao tốc' và đi theo trục QL1A → Ngã tư Dầu Giây → QL20."
+            if is_corridor_day
+            else "Tuyến nội/ngoại thành Đà Lạt hỗ trợ trực tiếp chế độ xe máy 2 bánh trên Google Maps."
+        ),
         "markers": markers,
         "route": route,
-        "rider_position": {"lat": rider_lat, "lng": rider_lng},
+        "rider_position": {"lat": rider_lat, "lng": rider_lng, "source": pos_source},
         "tracking": tracking,
         "next_stop": next_stop,
         "nearby_utilities": nearby_utilities,
         "weather": weather,
     }
+
+
+@router.post("/{itinerary_id}/checkin")
+def checkin_stop_and_sync(
+    itinerary_id: str,
+    payload: CheckinInput,
+    user_id: Annotated[str, Depends(current_user)],
+):
+    """Atomically check in a stop (DONE), auto-complete its preceding PENDING TRAVEL legs,
+    and update rider tracking coordinates so Live Map, Timeline, and ADAPT stay 100% synced.
+    """
+    now = store.utc_now()
+    catalog = ustore.rich_catalog_by_id(user_id)
+    meta = ustore.get_itinerary_metadata(itinerary_id)
+    target_place_id: str | None = None
+    target_day_number = 1
+
+    with store.connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            itinerary = owned(db, itinerary_id, user_id)
+            if store.current_id(db, user_id) != itinerary_id:
+                raise APIError(409, "NOT_CURRENT_ITINERARY", "Chỉ có thể check-in trên lịch trình hiện hành.")
+            if itinerary["version"] != payload.base_version:
+                raise APIError(409, "STALE_ITINERARY", "Lịch trình đã được cập nhật. Vui lòng tải lại.")
+
+            target_day = None
+            target_act = None
+            for d in itinerary["days"]:
+                for a in d["activities"]:
+                    if a["activity_id"] == payload.activity_id:
+                        target_day = d
+                        target_act = a
+                        break
+                if target_act:
+                    break
+            if not target_act or not target_day:
+                raise APIError(404, "ACTIVITY_NOT_FOUND", "Không tìm thấy hoạt động cần check-in.")
+            if target_act["status"] in ("DROPPED", "REPLACED"):
+                raise APIError(409, "INVALID_ACTIVITY_STATUS", "Hoạt động này đã bị thay thế hoặc hủy bỏ.")
+
+            target_place_id = target_act.get("place_id")
+            target_day_number = int(target_day["day_number"])
+
+            if target_act["status"] != "DONE":
+                # Auto-complete preceding PENDING TRAVEL legs on the same day so Timeline never desyncs!
+                ordered_acts = sorted(target_day["activities"], key=lambda x: (x["start_time"], x["activity_id"]))
+                to_complete: list[str] = [target_act["activity_id"]]
+                for act in ordered_acts:
+                    if act["activity_id"] == target_act["activity_id"]:
+                        break
+                    if act["status"] == "PENDING" and act["type"] == "TRAVEL":
+                        to_complete.append(act["activity_id"])
+
+                for aid in to_complete:
+                    db.execute(
+                        "UPDATE activities SET status = 'DONE', completed_at = COALESCE(completed_at, ?) WHERE activity_id = ?",
+                        (now, aid),
+                    )
+                db.execute(
+                    "UPDATE itineraries SET version = version + 1 WHERE itinerary_id = ?",
+                    (itinerary_id,),
+                )
+            db.commit()
+            updated_itinerary = owned(db, itinerary_id, user_id)
+        except Exception:
+            db.rollback()
+            raise
+
+    # Sync rider tracking coordinates to checked-in stop so Live Map & ADAPT never stay stuck at HCMC!
+    if target_place_id and target_place_id in catalog:
+        pl = catalog[target_place_id]
+        lat, lng = float(pl["lat"]), float(pl["lng"])
+        phase = _infer_phase(updated_itinerary, target_day_number, lat, lng, origin_point=meta.get("origin"))
+        tracking = ustore.upsert_tracking_state(
+            itinerary_id,
+            {
+                "current_phase": phase,
+                "current_lat": lat,
+                "current_lng": lng,
+                "active_day_number": target_day_number,
+                "active_activity_id": None,
+                "simulation_enabled": False,
+            },
+        )
+    else:
+        tracking = ustore.get_tracking_state(itinerary_id)
+
+    enriched = _enrich_itinerary_response(user_id, updated_itinerary)
+    return {**enriched, "tracking": tracking}
 
 
 @router.post("/{itinerary_id}/location")
@@ -362,15 +492,44 @@ def create_journal_entry(
 ):
     with store.connect() as db:
         owned(db, itinerary_id, user_id)
+    clean_note = payload.note.strip()
+    clean_place = payload.place_name.strip()
+    if not clean_note and payload.actual_cost_vnd <= 0:
+        raise APIError(422, "EMPTY_JOURNAL_ENTRY", "Vui lòng nhập số tiền chi tiêu hoặc ghi chú cảm nhận.")
+    if not clean_note and payload.actual_cost_vnd > 0:
+        cat_labels = {
+            "FUEL": "Đổ xăng",
+            "STAY": "Lưu trú / Homestay",
+            "FOOD": "Ăn uống",
+            "COFFEE_TICKET": "Cà phê / Vé tham quan",
+            "REPAIR_OTHER": "Sửa xe / Bảo dưỡng",
+            "OTHER": "Chi phí chuyến đi",
+        }
+        clean_note = f"Ghi chi tiêu: {clean_place or cat_labels.get(payload.expense_category, 'Chi phí chuyến đi')}"
     entry = ustore.add_journal_entry(
         itinerary_id,
-        payload.note.strip(),
+        clean_note,
         activity_id=payload.activity_id,
-        place_name=payload.place_name.strip(),
+        place_name=clean_place,
         mood=payload.mood,
         actual_cost_vnd=payload.actual_cost_vnd,
+        expense_category=payload.expense_category,
     )
     return {"entry": entry}
+
+
+@router.delete("/{itinerary_id}/journal/{entry_id}")
+def remove_journal_entry(
+    itinerary_id: str,
+    entry_id: str,
+    user_id: Annotated[str, Depends(current_user)],
+):
+    with store.connect() as db:
+        owned(db, itinerary_id, user_id)
+    deleted = ustore.delete_journal_entry(itinerary_id, entry_id)
+    if not deleted:
+        raise APIError(404, "NOT_FOUND", "Không tìm thấy khoản chi tiêu / nhật ký cần xóa.")
+    return {"deleted": True, "entry_id": entry_id}
 
 
 @router.get("/{itinerary_id}/recap")
@@ -384,12 +543,36 @@ def get_trip_recap(
     journal = ustore.list_journal_entries(itinerary_id)
     checklist = ustore.list_checklist_items(itinerary_id)
 
-    all_acts = [a for d in itinerary["days"] for a in d["activities"] if a["status"] in ("PENDING", "DONE")]
-    done_acts = [a for a in all_acts if a["status"] == "DONE"]
-    visited_places = [a["name"] for a in done_acts if a["type"] == "VISIT"]
+    # Progress counts meaningful stops (VISIT / REST) so travel legs don't skew completion
+    stop_acts = [
+        a for d in itinerary["days"] for a in d["activities"]
+        if a["status"] in ("PENDING", "DONE") and a["type"] != "TRAVEL"
+    ]
+    done_stops = [a for a in stop_acts if a["status"] == "DONE"]
+    visited_places = [a["name"] for a in done_stops if a["type"] == "VISIT"]
     actual_spent = sum(e.get("actual_cost_vnd", 0) for e in journal)
-    estimated_total = meta.get("estimated_budget", {}).get("total_vnd", 0)
-    progress_pct = round((len(done_acts) / len(all_acts)) * 100) if all_acts else 0
+    estimated_total = int(meta.get("estimated_budget", {}).get("total_vnd") or 0)
+    budget_cap_vnd = meta.get("budget_vnd") or estimated_total or 0
+    remaining_budget_vnd = budget_cap_vnd - actual_spent if budget_cap_vnd > 0 else 0
+    budget_usage_pct = round((actual_spent / budget_cap_vnd) * 100) if budget_cap_vnd > 0 else 0
+    progress_pct = round((len(done_stops) / len(stop_acts)) * 100) if stop_acts else 0
+
+    expense_by_category: dict[str, int] = {
+        "FUEL": 0,
+        "STAY": 0,
+        "FOOD": 0,
+        "COFFEE_TICKET": 0,
+        "REPAIR_OTHER": 0,
+        "OTHER": 0,
+    }
+    for e in journal:
+        cost = int(e.get("actual_cost_vnd") or 0)
+        if cost <= 0:
+            continue
+        cat = str(e.get("expense_category") or "OTHER").upper()
+        if cat not in expense_by_category:
+            cat = "OTHER"
+        expense_by_category[cat] += cost
 
     return {
         "itinerary_id": itinerary_id,
@@ -398,13 +581,17 @@ def get_trip_recap(
         "days_count": len(itinerary["days"]),
         "stay_place_name": meta.get("stay_place_name"),
         "progress_pct": progress_pct,
-        "completed_activities": len(done_acts),
-        "total_activities": len(all_acts),
+        "completed_activities": len(done_stops),
+        "total_activities": len(stop_acts),
         "estimated_distance_km": 610 + max(0, len(itinerary["days"]) - 2) * 35,
         "passes_conquered": ["Đèo Bảo Lộc (10km)", "Đèo Prenn / Mimosa"],
         "visited_places": visited_places,
         "estimated_budget_vnd": estimated_total,
+        "budget_cap_vnd": budget_cap_vnd,
         "actual_spent_vnd": actual_spent,
+        "remaining_budget_vnd": remaining_budget_vnd,
+        "budget_usage_pct": budget_usage_pct,
+        "expense_by_category": expense_by_category,
         "checklist_done": sum(1 for c in checklist if c["is_checked"]),
         "checklist_total": len(checklist),
         "journal_entries": journal,

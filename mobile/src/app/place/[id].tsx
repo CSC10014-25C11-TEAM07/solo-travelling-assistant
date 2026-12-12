@@ -1,622 +1,801 @@
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Linking,
+  Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
-import {
-  LiquidGlassCard,
-  LiquidGlassPressable,
-  SylvanScene,
-} from '@/components/glass/LiquidGlass';
+import { AddToTripSheet } from '@/components/travel/AddToTripSheet';
+import { PlaceCardV3 } from '@/components/travel/PlaceCardV3';
+import { TripWizardModal } from '@/components/travel/TripWizardModal';
 import { AppIcon } from '@/components/ui/AppIcon';
-import {
-  ActionButton,
-  IconBadge,
-  RefreshPillButton,
-  SectionHeader,
-  ThemeToggleButton,
-} from '@/components/ui/travel-primitives';
-import { PlaceCard } from '@/components/v2/PlaceCard';
+import { ActionButton } from '@/components/ui/travel-primitives';
 import { resolveAssetUrl } from '@/features/plan/api';
-import { useAssistant } from '@/features/v2/context';
-import { addPlaceToTrip, fetchPlaceDetail, type RichPlace } from '@/services/v2-api';
-import { useAppTheme } from '@/theme/ThemeProvider';
+import { useTravel } from '@/features/travel/context';
+import { useDesktopLayout } from '@/hooks/use-desktop-layout';
 import {
-  fonts,
-  formatPriceRange,
-  getCategoryMeta,
-  getDifficultyMeta,
-  radius,
-  spacing,
-  type AppIconName,
-} from '@/theme/highland';
+  fetchPlaceDetailV3,
+  formatPriceRangeV3,
+  type PlaceV3,
+} from '@/services/travel-api';
+import { useAppTheme } from '@/theme/ThemeProvider';
+import { fonts, getCategoryMeta, radius, spacing } from '@/theme/highland';
+import { getDesktopHeroFitMode, optimizePreviewImageUrl } from '@/utils/image-url';
+
+const ENV_LABELS: Record<string, string> = {
+  INDOOR: 'Trong nhà (có mái che)',
+  OUTDOOR: 'Ngoài trời',
+  MIXED: 'Trong nhà & Ngoài trời',
+};
 
 export default function PlaceDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { enriched, setEnriched, setSelectedStay, selectedStayId } = useAssistant();
   const { theme } = useAppTheme();
-  const insets = useSafeAreaInsets();
-  const [place, setPlace] = useState<RichPlace | null>(null);
-  const [nearby, setNearby] = useState<RichPlace[]>([]);
-  const [nearbyOffset, setNearbyOffset] = useState(0);
-  const [loadedId, setLoadedId] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState('');
-  const loading = Boolean(id) && loadedId !== String(id);
+  const { isDesktop, detailMaxWidth, contentMaxWidth, height: winHeight } = useDesktopLayout();
+  const { savedPlaceIds, toggleSavePlace } = useTravel();
+
+  const [place, setPlace] = useState<PlaceV3 | null>(null);
+  const [nearby, setNearby] = useState<PlaceV3[]>([]);
+  const [loadedId, setLoadedId] = useState<string>('');
+  const [error, setError] = useState('');
+  const [addSheetOpen, setAddSheetOpen] = useState(false);
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [heroDims, setHeroDims] = useState<{ uri: string; width: number; height: number } | null>(null);
+  const [toast, setToast] = useState('');
+
+  const placeKey = id ? String(id) : '';
+  const loading = Boolean(placeKey) && loadedId !== placeKey;
 
   useEffect(() => {
-    if (!id) return;
-    const targetId = String(id);
-    let active = true;
-    fetchPlaceDetail(targetId)
+    if (!placeKey) return;
+    let mounted = true;
+    fetchPlaceDetailV3(placeKey)
       .then(res => {
-        if (!active) return;
+        if (!mounted) return;
         setPlace(res.place);
         setNearby(res.nearby);
-        setNearbyOffset(0);
+        setError('');
+        setLoadedId(placeKey);
       })
-      .catch(() => {
-        if (active) setFeedback('Không tải được thông tin địa điểm.');
-      })
-      .finally(() => {
-        if (active) setLoadedId(targetId);
+      .catch(e => {
+        if (!mounted) return;
+        setError(e instanceof Error ? e.message : 'Không tải được thông tin địa điểm.');
+        setLoadedId(placeKey);
       });
     return () => {
-      active = false;
+      mounted = false;
     };
-  }, [id]);
+  }, [placeKey]);
 
-  const visibleNearby = useMemo(() => {
-    if (nearby.length <= 3) return nearby;
-    const out: RichPlace[] = [];
-    for (let i = 0; i < 3; i++) {
-      out.push(nearby[(nearbyOffset + i) % nearby.length]);
-    }
-    return out;
-  }, [nearby, nearbyOffset]);
-
-  async function handlePrimaryAction() {
-    if (!place) return;
-    setFeedback('');
-    if (place.category === 'STAY') {
-      setSelectedStay(place.place_id, place.name, place);
-      if (enriched?.itinerary) {
-        setBusy(true);
-        try {
-          const updated = await addPlaceToTrip(enriched.itinerary.itinerary_id, place.place_id, 1);
-          setEnriched(updated);
-        } finally {
-          setBusy(false);
-        }
-      }
-      setFeedback(`Đã chọn "${place.name}" làm điểm lưu trú — tự động điền sẵn trong Studio Lập Kế Hoạch!`);
-      return;
-    }
-
-    if (!enriched?.itinerary) {
-      setFeedback('Bạn chưa có lịch trình hiện hành — hãy vào Trợ lý AI hoặc Trang chủ để tạo lịch nhé!');
-      return;
-    }
-    setBusy(true);
-    try {
-      const targetDay = enriched.itinerary.days.length >= 2 ? 2 : 1;
-      const updated = await addPlaceToTrip(enriched.itinerary.itinerary_id, place.place_id, targetDay);
-      setEnriched(updated);
-      setFeedback(`Đã thêm "${place.name}" vào Ngày ${targetDay} của lịch trình.`);
-    } catch (e) {
-      setFeedback(e instanceof Error ? e.message : 'Chưa thể thêm vào lịch.');
-    } finally {
-      setBusy(false);
-    }
-  }
+  useEffect(() => {
+    if (!lightboxOpen || Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setLightboxOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [lightboxOpen]);
 
   if (loading) {
     return (
-      <SylvanScene>
-        <SafeAreaView style={styles.center}>
-          <ActivityIndicator color={theme.pine} size="large" />
-        </SafeAreaView>
-      </SylvanScene>
+      <SafeAreaView style={[styles.centerScreen, { backgroundColor: theme.bg }]}>
+        <ActivityIndicator size="large" color={theme.primary} />
+      </SafeAreaView>
     );
   }
 
-  if (!place) {
+  if (error || !place) {
     return (
-      <SylvanScene>
-        <SafeAreaView style={styles.center}>
-          <IconBadge name="warning" color={theme.muted} bg={theme.surfaceMuted} size="lg" />
-          <Text style={[styles.title, { color: theme.ink }]}>Không tìm thấy địa điểm</Text>
-          <ActionButton label="Quay lại" icon="arrowLeft" onPress={() => router.back()} />
-        </SafeAreaView>
-      </SylvanScene>
+      <SafeAreaView style={[styles.centerScreen, { backgroundColor: theme.bg }]}>
+        <AppIcon name="warning" size={34} color={theme.danger} weight="duotone" />
+        <Text style={[styles.errTitle, { color: theme.ink }]}>
+          {error || 'Không tìm thấy địa điểm'}
+        </Text>
+        <ActionButton label="Quay lại" icon="arrowLeft" variant="secondary" onPress={() => router.back()} />
+      </SafeAreaView>
     );
   }
 
   const catMap = getCategoryMeta(theme);
-  const diffMap = getDifficultyMeta(theme);
-  const cat = catMap[place.category] ?? catMap.SIGHTSEEING;
-  const diff = diffMap[place.road_difficulty] ?? diffMap.EASY;
-  const isChosenStay = selectedStayId === place.place_id;
-  const resolvedPhoto = resolveAssetUrl(place.image_url);
-
-  const envLabel =
-    place.environment === 'INDOOR'
-      ? 'Trong nhà'
-      : place.environment === 'OUTDOOR'
-        ? 'Ngoài trời'
-        : 'Trong & Ngoài trời';
-  const envIcon: AppIconName =
-    place.environment === 'INDOOR'
-      ? 'umbrella'
-      : place.environment === 'OUTDOOR'
-        ? 'sun'
-        : 'cloudSun';
-
-  const kmFromHcmc = (place as RichPlace & { km_from_hcmc?: number | null }).km_from_hcmc;
+  const cat = catMap[place.subcategory || place.category] ?? catMap[place.category] ?? catMap.SIGHTSEEING;
+  const resolvedImage = optimizePreviewImageUrl(resolveAssetUrl(place.image_url), {
+    isDesktop,
+    variant: 'hero',
+  });
+  const activeDims = resolvedImage && heroDims?.uri === resolvedImage ? heroDims : null;
+  const heroFitMode = isDesktop
+    ? getDesktopHeroFitMode(activeDims?.width, activeDims?.height)
+    : 'cover';
+  const desktopHeroMaxHeight = Math.min(600, Math.max(380, Math.round(winHeight * 0.64)));
+  const isSaved = savedPlaceIds.has(place.place_id);
+  const priceLabel = formatPriceRangeV3(
+    place.price_min_vnd,
+    place.price_max_vnd,
+    place.category === 'STAY' ? '/đêm' : ''
+  );
 
   return (
-    <SylvanScene>
-      <View style={styles.screen}>
-        <ScrollView
-          contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, 24) + 20 }]}
-          showsVerticalScrollIndicator={false}
-        >
-          {/* Full-bleed Hero Photography */}
-          <View style={[styles.heroWrap, { backgroundColor: theme.surfaceMuted }]}>
-            {resolvedPhoto ? (
-              <Image
-                source={{ uri: resolvedPhoto }}
-                contentFit="cover"
-                transition={220}
-                style={StyleSheet.absoluteFill}
-              />
-            ) : (
-              <View style={[StyleSheet.absoluteFill, { backgroundColor: cat.bg, alignItems: 'center', justifyContent: 'center' }]}>
-                <AppIcon name={cat.icon} size={52} color={cat.color} weight="duotone" />
-              </View>
-            )}
+    <SafeAreaView edges={['bottom']} style={[styles.screen, { backgroundColor: theme.bg }]}>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
+        {/* Full-Landscape Hero Image (clickable to inspect uncropped HD view) */}
+        <View style={[isDesktop && styles.heroStageDesktop]}>
+          <View
+            testID="hover-zoom-card"
+            style={[
+              styles.heroWrap,
+              isDesktop && [
+                styles.heroWrapDesktop,
+                { maxWidth: contentMaxWidth, maxHeight: desktopHeroMaxHeight, borderColor: theme.border },
+              ],
+              { backgroundColor: theme.surfaceMuted },
+            ]}
+          >
+            <Pressable
+              onPress={() => resolvedImage && setLightboxOpen(true)}
+              disabled={!resolvedImage}
+              accessibilityRole={resolvedImage ? 'button' : undefined}
+              accessibilityLabel={`Xem toàn màn hình ảnh ${place.name}`}
+              style={StyleSheet.absoluteFill}
+            >
+              {resolvedImage ? (
+                <View testID="hover-zoom-media-subtle" style={StyleSheet.absoluteFill} pointerEvents="none">
+                  {heroFitMode === 'contain-ambient' && (
+                    <Image
+                      source={{ uri: resolvedImage }}
+                      contentFit="cover"
+                      contentPosition="center"
+                      blurRadius={26}
+                      style={[StyleSheet.absoluteFill, styles.heroAmbientBlur]}
+                    />
+                  )}
+                  <Image
+                    source={{ uri: resolvedImage }}
+                    contentFit={heroFitMode === 'contain-ambient' ? 'contain' : 'cover'}
+                    contentPosition="center"
+                    transition={220}
+                    onLoad={event => {
+                      const w = event.source?.width;
+                      const h = event.source?.height;
+                      if (w > 0 && h > 0) {
+                        setHeroDims({ uri: resolvedImage, width: w, height: h });
+                      }
+                    }}
+                    style={StyleSheet.absoluteFill}
+                  />
+                </View>
+              ) : (
+                <View style={[StyleSheet.absoluteFill, styles.fallbackHero, { backgroundColor: cat.bg }]}>
+                  <AppIcon name={cat.icon} size={52} color={cat.color} weight="duotone" />
+                </View>
+              )}
+            </Pressable>
 
-            {/* Floating Liquid Glass Top Controls */}
-            <View style={[styles.floatingTopBar, { top: Math.max(insets.top, 12) + 4 }]}>
-              <LiquidGlassPressable
+            <SafeAreaView edges={['top']} style={styles.heroControls} pointerEvents="box-none">
+              <Pressable
                 onPress={() => router.back()}
                 accessibilityRole="button"
                 accessibilityLabel="Quay lại"
+                style={styles.heroBtn}
               >
-                <LiquidGlassCard
-                  variant="clear"
-                  borderRadius={radius.pill}
-                  contentStyle={styles.floatingBack}
-                >
-                  <AppIcon name="arrowLeft" size={18} color={theme.ink} weight="bold" />
-                  <Text style={[styles.floatingBackText, { color: theme.ink }]}>Quay lại</Text>
-                </LiquidGlassCard>
-              </LiquidGlassPressable>
-              <ThemeToggleButton />
+                <AppIcon name="arrowLeft" size={20} color="#FFFFFF" weight="bold" />
+              </Pressable>
+
+              <Pressable
+                onPress={() => void toggleSavePlace(place)}
+                accessibilityRole="button"
+                accessibilityLabel={isSaved ? 'Bỏ lưu địa điểm' : 'Lưu địa điểm'}
+                style={styles.heroBtn}
+              >
+                <AppIcon
+                  name="heart"
+                  size={19}
+                  color={isSaved ? '#FF5A5F' : 'rgba(239, 243, 255, 0.65)'}
+                  weight="fill"
+                />
+              </Pressable>
+            </SafeAreaView>
+
+            {resolvedImage ? (
+              <Pressable
+                onPress={() => setLightboxOpen(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Xem ảnh gốc toàn màn hình"
+                style={({ pressed }) => [styles.heroExpandPill, pressed && { opacity: 0.85 }]}
+              >
+                <AppIcon name="eye" size={14} color="#FFFFFF" weight="bold" />
+                <Text style={styles.heroExpandText}>Xem toàn ảnh</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        </View>
+
+        <View
+          style={[
+            styles.body,
+            {
+              maxWidth: detailMaxWidth,
+              paddingHorizontal: isDesktop ? spacing.lg : spacing.md,
+            },
+          ]}
+        >
+          {!!toast && (
+            <View style={[styles.toastBar, { backgroundColor: theme.successSoft, borderColor: theme.successBorder }]}>
+              <AppIcon name="checkCircle" size={16} color={theme.success} weight="fill" />
+              <Text style={[styles.toastText, { color: theme.success }]}>{toast}</Text>
+            </View>
+          )}
+
+          {/* Badges */}
+          <View style={styles.badgeRow}>
+            <View style={[styles.pill, { backgroundColor: cat.bg }]}>
+              <AppIcon name={cat.icon} size={13} color={cat.color} weight="duotone" />
+              <Text style={[styles.pillText, { color: cat.color }]}>{cat.label}</Text>
             </View>
 
-            <View style={[styles.heroBadge, { backgroundColor: theme.floatingDarkBg }]}>
-              <AppIcon name={cat.icon} size={13} color="#FFFFFF" weight="duotone" />
-              <Text style={styles.heroBadgeText}>{cat.label}</Text>
-              <View style={styles.heroBadgeDot} />
-              <AppIcon name="star" size={12} color="#FBBF24" weight="fill" />
-              <Text style={[styles.heroBadgeText, styles.monoText]}>
-                {place.rating.toFixed(1)}
+            {place.rating > 0 && (
+              <View style={[styles.pill, { backgroundColor: theme.warningSoft }]}>
+                <AppIcon name="star" size={13} color={theme.warning} weight="fill" />
+                <Text style={[styles.pillText, { color: theme.warning }]}>{place.rating.toFixed(1)}</Text>
+              </View>
+            )}
+
+            {place.is_open_now !== undefined && (
+              <View
+                style={[
+                  styles.pill,
+                  { backgroundColor: place.is_open_now ? theme.successSoft : theme.dangerSoft },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.pillText,
+                    { color: place.is_open_now ? theme.success : theme.danger },
+                  ]}
+                >
+                  {place.is_open_now ? 'Đang mở cửa' : 'Đang đóng cửa'}
+                </Text>
+              </View>
+            )}
+          </View>
+
+          <Text accessibilityRole="header" style={[styles.title, { color: theme.ink }]}>
+            {place.name}
+          </Text>
+
+          {!!place.address && (
+            <Pressable
+              onPress={() => place.google_maps_url && void Linking.openURL(place.google_maps_url)}
+              style={styles.addrRow}
+            >
+              <AppIcon name="pin" size={16} color={theme.primary} weight="duotone" />
+              <Text style={[styles.addrText, { color: theme.inkSecondary }]}>{place.address}</Text>
+            </Pressable>
+          )}
+
+          {/* 2x2 Key Facts Grid */}
+          <View style={styles.factsGrid}>
+            <View style={[styles.factBox, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+              <Text style={[styles.factLabel, { color: theme.muted }]}>Mức giá tham khảo</Text>
+              <Text style={[styles.factValue, { color: theme.primary }]}>{priceLabel}</Text>
+            </View>
+            <View style={[styles.factBox, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+              <Text style={[styles.factLabel, { color: theme.muted }]}>Giờ mở cửa</Text>
+              <Text style={[styles.factValue, { color: theme.ink }]}>
+                {place.opening_hours?.open
+                  ? `${place.opening_hours.open} – ${place.opening_hours.close}`
+                  : 'Linh hoạt'}
+              </Text>
+            </View>
+            <View style={[styles.factBox, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+              <Text style={[styles.factLabel, { color: theme.muted }]}>Thời lượng gợi ý</Text>
+              <Text style={[styles.factValue, { color: theme.ink }]}>
+                {place.visit_duration_minutes ? `~${place.visit_duration_minutes} phút` : '60 – 90 phút'}
+              </Text>
+            </View>
+            <View style={[styles.factBox, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+              <Text style={[styles.factLabel, { color: theme.muted }]}>Không gian</Text>
+              <Text style={[styles.factValue, { color: theme.ink }]}>
+                {ENV_LABELS[place.environment] || 'Kết hợp'}
               </Text>
             </View>
           </View>
 
-          {/* Overlapping Editorial Glass Sheet */}
-          <View style={styles.bodySheet}>
-            <LiquidGlassCard variant="surface" contentStyle={styles.titleCard}>
-              <Text accessibilityRole="header" style={[styles.title, { color: theme.ink }]}>
-                {place.name}
-              </Text>
-              <View style={styles.addressRow}>
-                <AppIcon name="pin" size={15} color={theme.pine} weight="duotone" />
-                <Text style={[styles.address, { color: theme.muted }]}>
-                  {place.address}
-                  {place.dist_to_center_km != null
-                    ? ` · Cách Chợ Đà Lạt ~${place.dist_to_center_km} km`
-                    : kmFromHcmc != null && kmFromHcmc > 0
-                      ? ` · Cách TP.HCM ~${kmFromHcmc} km trên QL20`
-                      : ''}
-                </Text>
-              </View>
-            </LiquidGlassCard>
-
-            {/* 2x2 Bento Quick Facts in Liquid Glass */}
-            <View style={styles.factsGrid}>
-              <LiquidGlassCard variant="surface" borderRadius={radius.lg} style={styles.factWrap} contentStyle={styles.factTile}>
-                <IconBadge name="tag" color={theme.pine} bg={theme.pineSoft} size="sm" />
-                <Text style={[styles.factLabel, { color: theme.muted }]}>MỨC GIÁ</Text>
-                <Text style={[styles.factVal, styles.monoText, { color: theme.ink }]} numberOfLines={1}>
-                  {formatPriceRange(place.price_min_vnd, place.price_max_vnd)}
-                  {place.category === 'STAY' ? '/đêm' : ''}
-                </Text>
-              </LiquidGlassCard>
-
-              <LiquidGlassCard variant="surface" borderRadius={radius.lg} style={styles.factWrap} contentStyle={styles.factTile}>
-                <IconBadge name={diff.icon} color={diff.color} bg={diff.bg} size="sm" />
-                <Text style={[styles.factLabel, { color: theme.muted }]}>ĐỘ KHÓ ĐƯỜNG</Text>
-                <Text style={[styles.factVal, { color: theme.ink }]} numberOfLines={1}>
-                  {diff.label}
-                </Text>
-              </LiquidGlassCard>
-
-              <LiquidGlassCard variant="surface" borderRadius={radius.lg} style={styles.factWrap} contentStyle={styles.factTile}>
-                <IconBadge name={envIcon} color={theme.info} bg={theme.infoSoft} size="sm" />
-                <Text style={[styles.factLabel, { color: theme.muted }]}>KHÔNG GIAN</Text>
-                <Text style={[styles.factVal, { color: theme.ink }]} numberOfLines={1}>
-                  {envLabel}
-                </Text>
-              </LiquidGlassCard>
-
-              <LiquidGlassCard variant="surface" borderRadius={radius.lg} style={styles.factWrap} contentStyle={styles.factTile}>
-                <IconBadge name="clock" color={theme.accentDark} bg={theme.accentSoft} size="sm" />
-                <Text style={[styles.factLabel, { color: theme.muted }]}>GIỜ MỞ CỬA</Text>
-                <Text style={[styles.factVal, styles.monoText, { color: theme.ink }]} numberOfLines={1}>
-                  {place.opening_hours
-                    ? `${place.opening_hours.open} – ${place.opening_hours.close}`
-                    : 'Cả ngày'}
-                </Text>
-              </LiquidGlassCard>
-            </View>
-
-            {/* Official External Links */}
-            {(place.website_url || place.fanpage_url || place.phone) && (
-              <View style={styles.pillsRow}>
-                {!!place.website_url && (
-                  <Pressable
-                    onPress={() => void Linking.openURL(place.website_url!)}
-                    accessibilityRole="link"
-                    style={[styles.extPill, { backgroundColor: theme.infoSoft, borderColor: theme.infoBorder }]}
-                  >
-                    <AppIcon name="globe" size={15} color={theme.info} weight="duotone" />
-                    <Text style={[styles.extPillText, { color: theme.info }]}>Website</Text>
-                  </Pressable>
-                )}
-                {!!place.fanpage_url && (
-                  <Pressable
-                    onPress={() => void Linking.openURL(place.fanpage_url!)}
-                    accessibilityRole="link"
-                    style={[styles.extPill, { backgroundColor: theme.infoSoft, borderColor: theme.infoBorder }]}
-                  >
-                    <AppIcon name="facebook" size={15} color={theme.info} weight="duotone" />
-                    <Text style={[styles.extPillText, { color: theme.info }]}>Fanpage</Text>
-                  </Pressable>
-                )}
-                {!!place.phone && (
-                  <Pressable
-                    onPress={() => void Linking.openURL(`tel:${place.phone!.replace(/\s+/g, '')}`)}
-                    accessibilityRole="link"
-                    style={[styles.extPill, { backgroundColor: theme.pineSoft, borderColor: theme.pineBorder }]}
-                  >
-                    <AppIcon name="phone" size={15} color={theme.pine} weight="duotone" />
-                    <Text style={[styles.extPillText, styles.monoText, { color: theme.pine }]}>
-                      {place.phone}
-                    </Text>
-                  </Pressable>
-                )}
-              </View>
-            )}
-
-            {!!place.social_highlights?.length && (
-              <LiquidGlassCard variant="surface" contentStyle={styles.card}>
-                <SectionHeader
-                  icon="sparkle"
-                  iconColor={theme.accentDark}
-                  iconBg={theme.accentSoft}
-                  title="Trải nghiệm nổi bật từ cộng đồng"
-                  serif
-                />
-                {place.social_highlights.map((h, i) => (
-                  <View key={i} style={styles.bulletRow}>
-                    <View style={[styles.bulletDot, { backgroundColor: theme.pine }]} />
-                    <Text style={[styles.bullet, { color: theme.inkSecondary }]}>{h}</Text>
+          {/* Highlights */}
+          {place.highlights?.length > 0 && (
+            <View style={[styles.infoCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+              <Text style={[styles.cardHeading, { color: theme.ink }]}>Điểm nổi bật</Text>
+              <View style={styles.tagWrap}>
+                {place.highlights.map((h, i) => (
+                  <View key={i} style={[styles.highlightTag, { backgroundColor: theme.primarySoft }]}>
+                    <AppIcon name="check" size={12} color={theme.primary} weight="bold" />
+                    <Text style={[styles.highlightText, { color: theme.primary }]}>{h}</Text>
                   </View>
                 ))}
-              </LiquidGlassCard>
-            )}
-
-            {!!place.solo_tips && (
-              <LiquidGlassCard
-                variant="tinted"
-                tintBg={theme.pineSoft}
-                tintBorder={theme.pineBorder}
-                contentStyle={styles.card}
-              >
-                <SectionHeader
-                  icon="bulb"
-                  iconColor={theme.pine}
-                  iconBg={theme.surfaceElevated}
-                  title="Mẹo riêng cho người đi một mình"
-                />
-                <Text style={[styles.bodyText, { color: theme.ink }]}>{place.solo_tips}</Text>
-              </LiquidGlassCard>
-            )}
-
-            {!!place.warnings?.length && (
-              <LiquidGlassCard
-                variant="tinted"
-                tintBg={theme.warningSoft}
-                tintBorder={theme.warningBorder}
-                contentStyle={styles.card}
-              >
-                <SectionHeader
-                  icon="warning"
-                  iconColor={theme.warning}
-                  iconBg={theme.surfaceElevated}
-                  title="Lưu ý cần biết"
-                />
-                {place.warnings.map((w, i) => (
-                  <View key={i} style={styles.bulletRow}>
-                    <View style={[styles.bulletDot, { backgroundColor: theme.warning }]} />
-                    <Text style={[styles.bullet, { color: theme.ink }]}>{w}</Text>
-                  </View>
-                ))}
-              </LiquidGlassCard>
-            )}
-
-            {!!feedback && (
-              <LiquidGlassCard
-                variant="tinted"
-                tintBg={theme.successSoft}
-                tintBorder={theme.successBorder}
-                borderRadius={radius.md}
-                contentStyle={styles.feedbackBox}
-              >
-                <AppIcon name="checkCircle" size={18} color={theme.success} weight="fill" />
-                <Text style={[styles.feedbackText, { color: theme.success }]}>{feedback}</Text>
-              </LiquidGlassCard>
-            )}
-
-            <View style={styles.actions}>
-              <ActionButton
-                label={
-                  busy
-                    ? 'Đang cập nhật…'
-                    : place.category === 'STAY'
-                      ? isChosenStay
-                        ? 'Đang là điểm lưu trú của bạn'
-                        : 'Chọn làm Homestay lưu trú'
-                      : 'Thêm vào lịch trình hiện tại'
-                }
-                icon={
-                  place.category === 'STAY'
-                    ? isChosenStay
-                      ? 'checkCircle'
-                      : 'home'
-                    : 'plusCircle'
-                }
-                variant="primary"
-                loading={busy}
-                onPress={() => void handlePrimaryAction()}
-              />
-              <ActionButton
-                label="Mở địa điểm & chỉ đường Google Maps"
-                icon="navigate"
-                variant="secondary"
-                onPress={() =>
-                  void Linking.openURL(
-                    place.google_maps_url || `https://maps.google.com/?q=${place.lat},${place.lng}`
-                  )
-                }
-              />
+              </View>
             </View>
+          )}
 
-            {visibleNearby.length > 0 && (
-              <View style={{ gap: 12, marginTop: spacing.xs }}>
-                <SectionHeader
-                  icon="compass"
-                  iconColor={theme.pine}
-                  iconBg={theme.pineSoft}
-                  title="Gần địa điểm này"
-                  serif
-                  right={
-                    nearby.length > 3 ? (
-                      <RefreshPillButton
-                        compact
-                        label="Làm mới"
-                        onPress={() => setNearbyOffset(o => (o + 3) % nearby.length)}
-                      />
-                    ) : undefined
-                  }
-                />
-                {visibleNearby.map(item => (
-                  <PlaceCard
-                    key={item.place_id}
-                    place={item}
-                    onPress={() => router.replace(`/place/${item.place_id}`)}
+          {/* Practical Tips */}
+          {!!place.tips && (
+            <View style={[styles.infoCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+              <View style={styles.cardHeadRow}>
+                <AppIcon name="bulb" size={18} color={theme.warning} weight="duotone" />
+                <Text style={[styles.cardHeading, { color: theme.ink }]}>Kinh nghiệm hữu ích</Text>
+              </View>
+              <Text style={[styles.bodyText, { color: theme.inkSecondary }]}>{place.tips}</Text>
+            </View>
+          )}
+
+          {/* Warnings */}
+          {place.warnings?.length > 0 && (
+            <View style={[styles.warnCard, { backgroundColor: theme.warningSoft, borderColor: theme.warningBorder }]}>
+              <View style={styles.cardHeadRow}>
+                <AppIcon name="warning" size={18} color={theme.warning} weight="duotone" />
+                <Text style={[styles.cardHeading, { color: theme.warning }]}>Lưu ý trước khi đi</Text>
+              </View>
+              {place.warnings.map((w, i) => (
+                <Text key={i} style={[styles.bodyText, { color: theme.ink }]}>
+                  • {w}
+                </Text>
+              ))}
+            </View>
+          )}
+
+          {/* External Links */}
+          <View style={styles.linksRow}>
+            {!!place.google_maps_url && (
+              <Pressable
+                onPress={() => void Linking.openURL(place.google_maps_url)}
+                style={[styles.extBtn, { backgroundColor: theme.surface, borderColor: theme.border }]}
+              >
+                <AppIcon name="navigate" size={16} color={theme.primary} weight="duotone" />
+                <Text style={[styles.extBtnText, { color: theme.ink }]}>Google Maps</Text>
+              </Pressable>
+            )}
+            {!!place.website_url && (
+              <Pressable
+                onPress={() => void Linking.openURL(place.website_url!)}
+                style={[styles.extBtn, { backgroundColor: theme.surface, borderColor: theme.border }]}
+              >
+                <AppIcon name="globe" size={16} color={theme.primary} weight="duotone" />
+                <Text style={[styles.extBtnText, { color: theme.ink }]}>Website</Text>
+              </Pressable>
+            )}
+            {!!place.phone && (
+              <Pressable
+                onPress={() => void Linking.openURL(`tel:${place.phone}`)}
+                style={[styles.extBtn, { backgroundColor: theme.surface, borderColor: theme.border }]}
+              >
+                <AppIcon name="phone" size={16} color={theme.primary} weight="duotone" />
+                <Text style={[styles.extBtnText, { color: theme.ink }]}>{place.phone}</Text>
+              </Pressable>
+            )}
+          </View>
+
+          {/* Nearby Places */}
+          {nearby.length > 0 && (
+            <View style={{ gap: 10, marginTop: 4 }}>
+              <Text style={[styles.sectionTitle, { color: theme.ink }]}>Địa điểm lân cận</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12 }}>
+                {nearby.map(n => (
+                  <PlaceCardV3
+                    key={n.place_id}
+                    place={n}
+                    compact
+                    onPress={() => router.push(`/place/${encodeURIComponent(n.place_id)}`)}
                   />
                 ))}
+              </ScrollView>
+            </View>
+          )}
+        </View>
+      </ScrollView>
+
+      {/* Sticky Bottom Action Bar */}
+      <View style={[styles.bottomBar, { backgroundColor: theme.surface, borderTopColor: theme.border }]}>
+        <View style={[styles.bottomBarInner, { maxWidth: detailMaxWidth }]}>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.bottomPriceLabel, { color: theme.muted }]}>Mức giá</Text>
+            <Text style={[styles.bottomPrice, { color: theme.primary }]} numberOfLines={1}>
+              {priceLabel}
+            </Text>
+          </View>
+          <ActionButton
+            label={place.category === 'STAY' ? 'Chọn làm nơi lưu trú' : 'Thêm vào chuyến đi'}
+            icon={place.category === 'STAY' ? 'home' : 'plusCircle'}
+            onPress={() => setAddSheetOpen(true)}
+          />
+        </View>
+      </View>
+
+      <AddToTripSheet
+        visible={addSheetOpen}
+        place={place}
+        onClose={() => setAddSheetOpen(false)}
+        onAdded={(_, msg) => setToast(msg)}
+        onRequestNewTrip={() => setWizardOpen(true)}
+      />
+
+      <TripWizardModal
+        visible={wizardOpen}
+        onClose={() => setWizardOpen(false)}
+        onCreated={() => router.push('/(tabs)/trip')}
+      />
+
+      {/* Full-Resolution Landscape Lightbox Modal */}
+      {resolvedImage ? (
+        <Modal
+          visible={lightboxOpen}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setLightboxOpen(false)}
+        >
+          <View style={styles.lightboxBackdrop}>
+            <Pressable
+              onPress={() => setLightboxOpen(false)}
+              accessibilityRole="button"
+              accessibilityLabel="Đóng chế độ xem ảnh"
+              style={StyleSheet.absoluteFill}
+            />
+            <View style={styles.lightboxHeader} pointerEvents="box-none">
+              <Text numberOfLines={1} style={styles.lightboxTitle}>
+                {place.name}
+              </Text>
+              <Pressable
+                onPress={() => setLightboxOpen(false)}
+                accessibilityRole="button"
+                accessibilityLabel="Đóng xem ảnh toàn màn hình"
+                style={({ pressed }) => [styles.lightboxCloseBtn, pressed && { opacity: 0.85 }]}
+              >
+                <AppIcon name="close" size={20} color="#FFFFFF" weight="bold" />
+              </Pressable>
+            </View>
+            <View style={styles.lightboxStage} pointerEvents="none">
+              <Image
+                source={{ uri: resolvedImage }}
+                contentFit="contain"
+                contentPosition="center"
+                transition={180}
+                style={styles.lightboxImage}
+              />
+            </View>
+            {!!place.address && (
+              <View style={styles.lightboxFooter} pointerEvents="none">
+                <AppIcon name="pin" size={14} color={theme.paletteAzure} weight="fill" />
+                <Text numberOfLines={1} style={styles.lightboxCaption}>
+                  {place.address}
+                </Text>
               </View>
             )}
           </View>
-        </ScrollView>
-      </View>
-    </SylvanScene>
+        </Modal>
+      ) : null}
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  center: {
+  centerScreen: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: spacing.xl,
-    gap: spacing.sm,
+    padding: spacing.lg,
+    gap: 12,
   },
-  content: {
+  errTitle: {
+    fontSize: 16,
+    fontFamily: fonts.sansBold,
+    textAlign: 'center',
+  },
+  scrollContent: {
+    paddingBottom: 28,
+  },
+  heroStageDesktop: {
     width: '100%',
-    maxWidth: 740,
-    alignSelf: 'center',
+    paddingHorizontal: spacing.lg,
+    paddingTop: 14,
   },
   heroWrap: {
     width: '100%',
-    height: 292,
+    height: 270,
     position: 'relative',
+    overflow: 'hidden',
   },
-  floatingTopBar: {
-    position: 'absolute',
-    left: 14,
-    right: 14,
+  heroWrapDesktop: {
+    height: undefined,
+    aspectRatio: 16 / 9,
+    alignSelf: 'center',
+    borderRadius: 16,
+    borderWidth: 1,
+  },
+  fallbackHero: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroAmbientBlur: {
+    opacity: 0.72,
+    transform: [{ scale: 1.08 }],
+  },
+  heroControls: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-  },
-  floatingBack: {
-    minHeight: 44,
     paddingHorizontal: 14,
-    flexDirection: 'row',
+    paddingTop: 12,
+    zIndex: 2,
+  },
+  heroBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+    backgroundColor: 'rgba(7, 37, 73, 0.76)',
+    borderWidth: 1,
+    borderColor: 'rgba(158, 202, 225, 0.36)',
     alignItems: 'center',
-    gap: 6,
+    justifyContent: 'center',
   },
-  floatingBackText: {
-    fontFamily: fonts.sansBold,
-    fontSize: 13,
-  },
-  heroBadge: {
+  heroExpandPill: {
     position: 'absolute',
-    bottom: 34,
-    left: 16,
+    right: 14,
+    bottom: 14,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: radius.pill,
+    height: 34,
+    paddingHorizontal: 11,
+    borderRadius: 10,
+    backgroundColor: 'rgba(7, 37, 73, 0.78)',
+    borderWidth: 1,
+    borderColor: 'rgba(158, 202, 225, 0.36)',
+    zIndex: 2,
   },
-  heroBadgeText: {
+  heroExpandText: {
     color: '#FFFFFF',
     fontSize: 12,
+    fontFamily: fonts.sansSemiBold,
+    includeFontPadding: false,
+  },
+  lightboxBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(7, 37, 73, 0.94)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: spacing.lg,
+  },
+  lightboxHeader: {
+    position: 'absolute',
+    top: 18,
+    left: 24,
+    right: 24,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    zIndex: 3,
+  },
+  lightboxTitle: {
+    flex: 1,
+    color: '#FFFFFF',
+    fontSize: 16,
     fontFamily: fonts.sansBold,
   },
-  monoText: {
-    fontFamily: fonts.monoBold,
-    fontVariant: ['tabular-nums'],
+  lightboxCloseBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.24)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  heroBadgeDot: {
-    width: 3,
-    height: 3,
-    borderRadius: 2,
-    backgroundColor: 'rgba(255,255,255,0.55)',
+  lightboxStage: {
+    width: '94%',
+    height: '80%',
+    maxWidth: 1440,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 2,
   },
-  bodySheet: {
-    marginTop: -24,
-    paddingHorizontal: spacing.md,
-    gap: 14,
+  lightboxImage: {
+    width: '100%',
+    height: '100%',
   },
-  titleCard: {
-    padding: spacing.md,
+  lightboxFooter: {
+    position: 'absolute',
+    bottom: 20,
+    left: 24,
+    right: 24,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
     gap: 6,
+    zIndex: 3,
+  },
+  lightboxCaption: {
+    color: 'rgba(255, 255, 255, 0.84)',
+    fontSize: 13,
+    fontFamily: fonts.sans,
+  },
+  body: {
+    padding: spacing.md,
+    gap: 18,
+    maxWidth: 740,
+    width: '100%',
+    alignSelf: 'center',
+  },
+  toastBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 12,
+    borderRadius: radius.md,
+    borderWidth: 1,
+  },
+  toastText: {
+    flex: 1,
+    fontSize: 13,
+    fontFamily: fonts.sansBold,
+  },
+  badgeRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  pill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    height: 28,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+  },
+  pillText: {
+    fontSize: 12,
+    fontFamily: fonts.sansBold,
+    includeFontPadding: false,
   },
   title: {
     fontSize: 25,
-    fontFamily: fonts.serifBold,
-    lineHeight: 32,
-    letterSpacing: -0.3,
+    fontFamily: fonts.sansExtraBold,
+    letterSpacing: -0.4,
+    lineHeight: 35,
   },
-  addressRow: {
+  addrRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: 6,
+    gap: 7,
   },
-  address: {
+  addrText: {
     flex: 1,
-    fontSize: 13.5,
+    fontSize: 14,
     fontFamily: fonts.sans,
-    lineHeight: 20,
+    lineHeight: 23,
   },
   factsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 10,
   },
-  factWrap: {
-    width: '48%',
+  factBox: {
+    width: '47.5%',
     flexGrow: 1,
-  },
-  factTile: {
-    padding: 13,
-    gap: 5,
-  },
-  factLabel: {
-    fontSize: 10,
-    fontFamily: fonts.monoBold,
-    letterSpacing: 0.4,
-    marginTop: 2,
-  },
-  factVal: {
-    fontSize: 13.5,
-    fontFamily: fonts.sansBold,
-  },
-  pillsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  extPill: {
-    minHeight: 40,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    padding: 12,
     borderRadius: radius.md,
     borderWidth: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
+    gap: 3,
   },
-  extPillText: {
-    fontSize: 12,
+  factLabel: {
+    fontSize: 11.5,
+    fontFamily: fonts.sans,
+  },
+  factValue: {
+    fontSize: 14,
     fontFamily: fonts.sansBold,
   },
-  card: {
-    padding: spacing.md,
+  infoCard: {
+    padding: 16,
+    borderRadius: radius.lg,
+    borderWidth: 1,
     gap: 10,
   },
-  bulletRow: {
+  warnCard: {
+    padding: 16,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    gap: 8,
+  },
+  cardHeadRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 9,
+    alignItems: 'center',
+    gap: 7,
   },
-  bulletDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    marginTop: 8,
+  cardHeading: {
+    fontSize: 15,
+    fontFamily: fonts.sansBold,
   },
-  bullet: {
-    flex: 1,
-    fontSize: 14,
-    fontFamily: fonts.sans,
-    lineHeight: 21,
+  tagWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 7,
+  },
+  highlightTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    height: 28,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+  },
+  highlightText: {
+    fontSize: 12,
+    fontFamily: fonts.sansSemiBold,
+    includeFontPadding: false,
   },
   bodyText: {
     fontSize: 14,
     fontFamily: fonts.sans,
-    lineHeight: 21,
+    lineHeight: 23,
   },
-  feedbackBox: {
+  linksRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  extBtn: {
+    height: 40,
+    paddingHorizontal: 13,
+    borderRadius: 10,
+    borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    padding: 12,
+    justifyContent: 'center',
+    gap: 7,
   },
-  feedbackText: {
-    flex: 1,
+  extBtnText: {
     fontSize: 13,
-    fontFamily: fonts.sansBold,
-    lineHeight: 19,
+    fontFamily: fonts.sansSemiBold,
+    includeFontPadding: false,
   },
-  actions: { gap: 10 },
+  sectionTitle: {
+    fontSize: 20,
+    lineHeight: 28,
+    fontFamily: fonts.sansExtraBold,
+    letterSpacing: -0.3,
+  },
+  bottomBar: {
+    borderTopWidth: 1,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  bottomBarInner: {
+    width: '100%',
+    maxWidth: 740,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
+  bottomPriceLabel: {
+    fontSize: 11,
+    fontFamily: fonts.sans,
+  },
+  bottomPrice: {
+    fontSize: 16,
+    fontFamily: fonts.monoBold,
+  },
 });

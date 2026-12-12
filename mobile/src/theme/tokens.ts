@@ -1,12 +1,20 @@
 /**
- * Sylvan Liquid Glass × Highland Editorial Design System Tokens
- * 3-Layer Token Architecture (Primitive -> Semantic -> Component)
- * Adaptive Light ("Sương Sớm Rừng Thông") & Dark ("Đêm Rừng Thông Sương") palettes.
- * Pure TypeScript module (no React Native runtime import) so Node tests can verify WCAG contrast directly.
+ * Solo Travelling — Monochromatic 6-Shade Blue Flat Design System Tokens
+ * Exact palette: #EFF3FF · #C6DBEF · #9ECAE1 · #6BAED6 · #3182BD · #08519C
+ * Light-only flat palette with WCAG AA/AAA contrast across every interactive surface.
  */
 
-export type ThemeMode = 'system' | 'light' | 'dark';
-export type ResolvedScheme = 'light' | 'dark';
+export const BLUE_PALETTE = {
+  ice: '#EFF3FF',
+  mist: '#C6DBEF',
+  sky: '#9ECAE1',
+  azure: '#6BAED6',
+  steel: '#3182BD',
+  navy: '#08519C',
+} as const;
+
+export type ThemeMode = 'light';
+export type ResolvedScheme = 'light';
 
 export type AppIconName =
   | 'compass'
@@ -88,77 +96,87 @@ export type AppIconName =
   | 'broadcast'
   | 'mountains'
   | 'thermometer'
-  | 'wind';
+  | 'wind'
+  | 'heart'
+  | 'airplane'
+  | 'car'
+  | 'bus'
+  | 'train'
+  | 'suitcase'
+  | 'ticket'
+  | 'pencil'
+  | 'share'
+  | 'dotsThree';
 
-/** Layer 1 — Primitive Colors ("Sylvan Frost & Midnight Pine") */
 export const primitives = {
-  glacier50: '#F4FCFA',
-  glacier100: '#E6F1EF',
-  glacier150: '#E8F4F2',
-  glacier200: '#DCECE9',
-  glacier300: '#B6D5D0',
-  pine950: '#051918',
-  pine900: '#082422',
-  pine850: '#0A3430',
-  pine800: '#0A4D46',
-  pine700: '#14665D',
-  pine500: '#269E8C',
-  pine400: '#44D4B6',
-  pine200: '#B8EFE3',
-  pine100: '#DCF6F1',
-  alpine700: '#155E7A',
-  alpine400: '#6EC6ED',
-  alpine100: '#E1F2FA',
-  amber800: '#8F3610',
-  amber700: '#B84B1C',
-  amber400: '#F28C52',
-  amber100: '#FDECE3',
-  abyss950: '#071313',
-  abyss900: '#0B1C1C',
-  abyss850: '#102423',
-  abyss800: '#162F2E',
-  abyss750: '#193432',
-  abyss700: '#254846',
+  slate50: '#EFF3FF',
+  slate100: '#C6DBEF',
+  slate200: '#9ECAE1',
+  slate300: '#6BAED6',
+  slate500: '#335375',
+  slate700: '#1E4068',
+  slate900: '#072549',
+  navy950: '#072549',
+  navy900: '#08519C',
+  navy850: '#163A63',
+  navy800: '#1E4068',
+  cobalt700: '#08519C',
+  cobalt600: '#3182BD',
+  cobalt400: '#6BAED6',
+  cobalt100: '#EFF3FF',
+  coral700: '#B91C1C',
+  coral600: '#DC2626',
+  coral400: '#FF5A5F',
+  coral100: '#FEF2F2',
 } as const;
 
-/** Triple-Voice Editorial Typography Tokens (Vietnamese-safe) */
+/**
+ * Unified clean sans-serif typography scale (`Be Vietnam Pro`).
+ * Legacy keys (`serif*`, `mono*`) remain as sans-serif weight aliases so all
+ * headings, body text, KPIs, timestamps, and badges share one cohesive sans-serif family.
+ */
 export const fonts = {
-  serif: 'PlayfairDisplay_600SemiBold',
-  serifBold: 'PlayfairDisplay_700Bold',
-  serifItalic: 'PlayfairDisplay_600SemiBold_Italic',
+  serif: 'BeVietnamPro_600SemiBold',
+  serifBold: 'BeVietnamPro_700Bold',
+  serifItalic: 'BeVietnamPro_500Medium',
   sans: 'BeVietnamPro_400Regular',
   sansMedium: 'BeVietnamPro_500Medium',
   sansSemiBold: 'BeVietnamPro_600SemiBold',
   sansBold: 'BeVietnamPro_700Bold',
   sansExtraBold: 'BeVietnamPro_800ExtraBold',
-  mono: 'JetBrainsMono_500Medium',
-  monoBold: 'JetBrainsMono_700Bold',
+  mono: 'BeVietnamPro_500Medium',
+  monoBold: 'BeVietnamPro_700Bold',
 } as const;
 
-/** Motion 8/10 Physics Constants (UI-thread Reanimated) */
+/**
+ * Editorial handwritten script accent font (full Vietnamese glyph support)
+ * reserved strictly for the aesthetic destination hero title (e.g. "Đà Lạt").
+ */
+export const displayFonts = {
+  handwrittenSemiBold: 'DancingScript_600SemiBold',
+  handwritten: 'DancingScript_700Bold',
+} as const;
+
 export const motion = {
-  springDamping: 18,
-  springStiffness: 165,
-  pillDamping: 20,
-  pillStiffness: 210,
+  springDamping: 20,
+  springStiffness: 185,
+  pillDamping: 22,
+  pillStiffness: 220,
   pillMass: 0.8,
-  staggerMs: 42,
-  maxStaggerIndex: 6,
-  pressScale: 0.975,
-  parallaxDistance: 28,
+  staggerMs: 32,
+  maxStaggerIndex: 5,
+  pressScale: 0.98,
+  parallaxDistance: 20,
 } as const;
 
-/** Layer 2 & 3 — Semantic & Liquid Glass Component Tokens */
 export interface AppPalette {
   scheme: ResolvedScheme;
   isDark: boolean;
-  // Opaque / Reduced-Transparency Base Surfaces
   bg: string;
   surface: string;
   surfaceElevated: string;
   surfaceMuted: string;
   surfaceSubtle: string;
-  // Liquid Glass Material Layers
   glassSurface: string;
   glassClear: string;
   glassInset: string;
@@ -171,26 +189,29 @@ export interface AppPalette {
   backdropVeilTop: string;
   backdropVeilMid: string;
   backdropVeilBottom: string;
-  // Borders
   border: string;
   borderStrong: string;
-  // Brand Primary (Dalat Pine / Luminous Highland Mint)
+  // Primary Brand (Travel Cobalt — aliased as `pine` for compatibility)
+  primary: string;
+  primaryDark: string;
+  primarySoft: string;
+  primaryBorder: string;
+  onPrimary: string;
   pine: string;
   pineDark: string;
   pineSoft: string;
   pineBorder: string;
   onPine: string;
-  // Cool Alpine Secondary
   coolAccent: string;
   coolAccentSoft: string;
   coolAccentBorder: string;
-  // Warm Focal Accent (Cau Dat Dawn / Roasted Coffee Amber)
+  // Action Coral Accent
   accent: string;
   accentDark: string;
   accentSoft: string;
   accentBorder: string;
   onAccent: string;
-  // Atmospheric Canopy Hero Surface
+  // Hero Surface
   heroBg: string;
   heroSurface: string;
   heroBorder: string;
@@ -223,12 +244,18 @@ export interface AppPalette {
   info: string;
   infoSoft: string;
   infoBorder: string;
-  // Overlays & Utility
   scrim: string;
   floatingBg: string;
   floatingDarkBg: string;
   shadow: string;
   white: string;
+  // Exact 6-Shade Monochromatic Blue Palette Tokens
+  paletteIce: string;
+  paletteMist: string;
+  paletteSky: string;
+  paletteAzure: string;
+  paletteSteel: string;
+  paletteNavy: string;
   // Category Colors
   catStay: string;
   catStaySoft: string;
@@ -247,174 +274,100 @@ export interface AppPalette {
 export const lightPalette: AppPalette = {
   scheme: 'light',
   isDark: false,
-  bg: '#E6F1EF',
-  surface: '#F4FCFA',
-  surfaceElevated: '#FAFFFE',
-  surfaceMuted: '#DCECE9',
-  surfaceSubtle: '#E8F4F2',
-  glassSurface: 'rgba(244, 252, 250, 0.76)',
-  glassClear: 'rgba(242, 251, 249, 0.66)',
-  glassInset: 'rgba(224, 240, 237, 0.62)',
-  glassCanopy: 'rgba(10, 52, 48, 0.84)',
-  glassRimTop: 'rgba(255, 255, 255, 0.92)',
-  glassRimLeft: 'rgba(255, 255, 255, 0.72)',
-  glassRimBottom: 'rgba(10, 77, 70, 0.16)',
-  glassSheen:
-    'linear-gradient(146deg, rgba(255,255,255,0.58) 0%, rgba(255,255,255,0.08) 32%, rgba(255,255,255,0) 64%, rgba(184,239,227,0.22) 100%)',
-  glassCanopySheen:
-    'linear-gradient(142deg, rgba(184,244,232,0.22) 0%, rgba(184,244,232,0.02) 45%, rgba(5,25,24,0.34) 100%)',
-  backdropVeilTop: 'rgba(230, 243, 241, 0.56)',
-  backdropVeilMid: 'rgba(226, 241, 238, 0.72)',
-  backdropVeilBottom: 'rgba(218, 236, 233, 0.86)',
-  border: '#C2DDD8',
-  borderStrong: '#9BC1BA',
-  pine: '#0A4D46',
-  pineDark: '#06332E',
-  pineSoft: '#DCF6F1',
-  pineBorder: '#9FD9CD',
-  onPine: '#F4FCFA',
-  coolAccent: '#155E7A',
-  coolAccentSoft: '#E1F2FA',
-  coolAccentBorder: '#A9D6EA',
-  accent: '#B84B1C',
-  accentDark: '#8F3610',
-  accentSoft: '#FDECE3',
-  accentBorder: '#F2C3AA',
+  bg: BLUE_PALETTE.ice,
+  surface: '#FFFFFF',
+  surfaceElevated: '#FFFFFF',
+  surfaceMuted: BLUE_PALETTE.mist,
+  surfaceSubtle: BLUE_PALETTE.ice,
+  glassSurface: '#FFFFFF',
+  glassClear: '#FFFFFF',
+  glassInset: BLUE_PALETTE.ice,
+  glassCanopy: BLUE_PALETTE.navy,
+  glassRimTop: '#FFFFFF',
+  glassRimLeft: '#FFFFFF',
+  glassRimBottom: BLUE_PALETTE.mist,
+  glassSheen: 'none',
+  glassCanopySheen: 'none',
+  backdropVeilTop: 'rgba(239, 243, 255, 0.94)',
+  backdropVeilMid: 'rgba(239, 243, 255, 0.96)',
+  backdropVeilBottom: BLUE_PALETTE.ice,
+  border: BLUE_PALETTE.mist,
+  borderStrong: BLUE_PALETTE.sky,
+  primary: BLUE_PALETTE.navy,
+  primaryDark: '#063B73',
+  primarySoft: BLUE_PALETTE.mist,
+  primaryBorder: BLUE_PALETTE.sky,
+  onPrimary: '#FFFFFF',
+  pine: BLUE_PALETTE.navy,
+  pineDark: '#063B73',
+  pineSoft: BLUE_PALETTE.mist,
+  pineBorder: BLUE_PALETTE.sky,
+  onPine: '#FFFFFF',
+  coolAccent: BLUE_PALETTE.steel,
+  coolAccentSoft: BLUE_PALETTE.ice,
+  coolAccentBorder: BLUE_PALETTE.sky,
+  accent: '#1F639B',
+  accentDark: BLUE_PALETTE.navy,
+  accentSoft: BLUE_PALETTE.mist,
+  accentBorder: BLUE_PALETTE.azure,
   onAccent: '#FFFFFF',
-  heroBg: '#0A3430',
-  heroSurface: 'rgba(232, 252, 248, 0.13)',
-  heroBorder: 'rgba(184, 244, 232, 0.32)',
-  heroInk: '#F2FCFA',
-  heroSub: '#C4E6DF',
-  heroBadgeBg: 'rgba(242, 140, 82, 0.28)',
-  heroBadgeText: '#FFEAE0',
-  heroPrimaryBtnBg: '#F4FCFA',
-  heroPrimaryBtnText: '#08322E',
-  heroSecondaryBtnBg: 'rgba(244, 252, 250, 0.16)',
-  heroSecondaryBtnText: '#F2FCFA',
-  ink: '#082422',
-  inkSecondary: '#1B413E',
-  muted: '#345854',
-  danger: '#B92B27',
-  dangerSoft: '#FDECEB',
-  dangerBorder: '#F4BEBA',
-  dangerSolid: '#B92B27',
+  heroBg: BLUE_PALETTE.navy,
+  heroSurface: 'rgba(239, 243, 255, 0.16)',
+  heroBorder: 'rgba(198, 219, 239, 0.36)',
+  heroInk: '#FFFFFF',
+  heroSub: BLUE_PALETTE.ice,
+  heroBadgeBg: 'rgba(239, 243, 255, 0.22)',
+  heroBadgeText: '#FFFFFF',
+  heroPrimaryBtnBg: '#FFFFFF',
+  heroPrimaryBtnText: BLUE_PALETTE.navy,
+  heroSecondaryBtnBg: 'rgba(239, 243, 255, 0.18)',
+  heroSecondaryBtnText: '#FFFFFF',
+  ink: '#072549',
+  inkSecondary: '#1E4068',
+  muted: '#335375',
+  danger: '#B91C1C',
+  dangerSoft: '#FEF2F2',
+  dangerBorder: '#FECACA',
+  dangerSolid: '#B91C1C',
   onDangerSolid: '#FFFFFF',
-  warning: '#8E5206',
-  warningSoft: '#FEF4E3',
-  warningBorder: '#EFCE94',
-  success: '#116841',
-  successSoft: '#E2F6EC',
-  successBorder: '#A6DFC3',
-  successSolid: '#116841',
+  warning: '#9A4B08',
+  warningSoft: '#FFFBEB',
+  warningBorder: '#FDE68A',
+  success: '#157A3B',
+  successSoft: '#ECFDF5',
+  successBorder: '#A7F3D0',
+  successSolid: '#157A3B',
   onSuccessSolid: '#FFFFFF',
-  info: '#155E7A',
-  infoSoft: '#E1F2FA',
-  infoBorder: '#A9D6EA',
-  scrim: 'rgba(5, 22, 21, 0.52)',
-  floatingBg: 'rgba(244, 252, 250, 0.88)',
-  floatingDarkBg: 'rgba(8, 34, 32, 0.86)',
-  shadow: '#062220',
+  info: BLUE_PALETTE.navy,
+  infoSoft: BLUE_PALETTE.mist,
+  infoBorder: BLUE_PALETTE.sky,
+  scrim: 'rgba(7, 37, 73, 0.48)',
+  floatingBg: '#FFFFFF',
+  floatingDarkBg: 'rgba(7, 37, 73, 0.84)',
+  shadow: '#072549',
   white: '#FFFFFF',
-  catStay: '#5F3585',
-  catStaySoft: '#F2EAFA',
-  catCoffee: '#7E4518',
-  catCoffeeSoft: '#FAF0E4',
-  catFood: '#B03923',
-  catFoodSoft: '#FCEBE7',
-  catSight: '#0A4D46',
-  catSightSoft: '#DCF6F1',
-  catRest: '#155E7A',
-  catRestSoft: '#E1F2FA',
-  catUtility: '#8E5206',
-  catUtilitySoft: '#FEF4E3',
+  paletteIce: BLUE_PALETTE.ice,
+  paletteMist: BLUE_PALETTE.mist,
+  paletteSky: BLUE_PALETTE.sky,
+  paletteAzure: BLUE_PALETTE.azure,
+  paletteSteel: BLUE_PALETTE.steel,
+  paletteNavy: BLUE_PALETTE.navy,
+  catStay: BLUE_PALETTE.navy,
+  catStaySoft: BLUE_PALETTE.mist,
+  catCoffee: '#1E4068',
+  catCoffeeSoft: BLUE_PALETTE.ice,
+  catFood: '#08519C',
+  catFoodSoft: BLUE_PALETTE.ice,
+  catSight: BLUE_PALETTE.navy,
+  catSightSoft: BLUE_PALETTE.mist,
+  catRest: '#1F639B',
+  catRestSoft: BLUE_PALETTE.ice,
+  catUtility: '#1E4068',
+  catUtilitySoft: BLUE_PALETTE.mist,
 };
 
-export const darkPalette: AppPalette = {
-  scheme: 'dark',
-  isDark: true,
-  bg: '#071313',
-  surface: '#102423',
-  surfaceElevated: '#162F2E',
-  surfaceMuted: '#193432',
-  surfaceSubtle: '#132A29',
-  glassSurface: 'rgba(16, 36, 35, 0.72)',
-  glassClear: 'rgba(14, 34, 33, 0.66)',
-  glassInset: 'rgba(25, 52, 50, 0.58)',
-  glassCanopy: 'rgba(9, 36, 35, 0.84)',
-  glassRimTop: 'rgba(184, 244, 232, 0.30)',
-  glassRimLeft: 'rgba(184, 244, 232, 0.18)',
-  glassRimBottom: 'rgba(68, 212, 182, 0.10)',
-  glassSheen:
-    'linear-gradient(146deg, rgba(184,244,232,0.16) 0%, rgba(184,244,232,0.03) 34%, rgba(6,19,19,0) 68%, rgba(68,212,182,0.10) 100%)',
-  glassCanopySheen:
-    'linear-gradient(142deg, rgba(68,212,182,0.18) 0%, rgba(110,198,237,0.05) 48%, rgba(4,14,14,0.38) 100%)',
-  backdropVeilTop: 'rgba(6, 18, 18, 0.66)',
-  backdropVeilMid: 'rgba(7, 19, 19, 0.78)',
-  backdropVeilBottom: 'rgba(5, 15, 15, 0.90)',
-  border: '#244543',
-  borderStrong: '#34615E',
-  pine: '#44D4B6',
-  pineDark: '#26B597',
-  pineSoft: '#113531',
-  pineBorder: '#246359',
-  onPine: '#041E1A',
-  coolAccent: '#6EC6ED',
-  coolAccentSoft: '#112B3B',
-  coolAccentBorder: '#245473',
-  accent: '#F28C52',
-  accentDark: '#FFAF82',
-  accentSoft: '#351F14',
-  accentBorder: '#693B25',
-  onAccent: '#1E0B04',
-  heroBg: '#0B2D2B',
-  heroSurface: 'rgba(216, 250, 243, 0.10)',
-  heroBorder: 'rgba(120, 224, 203, 0.28)',
-  heroInk: '#F2FCFA',
-  heroSub: '#BAE0D9',
-  heroBadgeBg: 'rgba(242, 140, 82, 0.24)',
-  heroBadgeText: '#FFDDC9',
-  heroPrimaryBtnBg: '#44D4B6',
-  heroPrimaryBtnText: '#041E1A',
-  heroSecondaryBtnBg: 'rgba(216, 250, 243, 0.13)',
-  heroSecondaryBtnText: '#F2FCFA',
-  ink: '#EDF8F6',
-  inkSecondary: '#BAD6D1',
-  muted: '#89B2AC',
-  danger: '#FF827A',
-  dangerSoft: '#361918',
-  dangerBorder: '#692E2B',
-  dangerSolid: '#C9382E',
-  onDangerSolid: '#FFFFFF',
-  warning: '#F5BE58',
-  warningSoft: '#352711',
-  warningBorder: '#664B21',
-  success: '#49D697',
-  successSoft: '#113325',
-  successBorder: '#216147',
-  successSolid: '#147A4B',
-  onSuccessSolid: '#FFFFFF',
-  info: '#6EC6ED',
-  infoSoft: '#112B3B',
-  infoBorder: '#245473',
-  scrim: 'rgba(3, 10, 10, 0.72)',
-  floatingBg: 'rgba(16, 36, 35, 0.88)',
-  floatingDarkBg: 'rgba(6, 17, 17, 0.88)',
-  shadow: '#000000',
-  white: '#FFFFFF',
-  catStay: '#C898EE',
-  catStaySoft: '#2A1E38',
-  catCoffee: '#ECB279',
-  catCoffeeSoft: '#332417',
-  catFood: '#FF947F',
-  catFoodSoft: '#371C17',
-  catSight: '#44D4B6',
-  catSightSoft: '#113531',
-  catRest: '#6EC6ED',
-  catRestSoft: '#112B3B',
-  catUtility: '#F5BE58',
-  catUtilitySoft: '#352711',
-};
+// Dark mode is intentionally disabled; alias darkPalette to lightPalette for compatibility.
+export const darkPalette: AppPalette = lightPalette;
 
 export const spacing = {
   xxs: 4,
@@ -428,10 +381,10 @@ export const spacing = {
 
 export const radius = {
   sm: 10,
-  md: 14,
-  lg: 18,
-  xl: 24,
-  xxl: 28,
+  md: 12,
+  lg: 16,
+  xl: 20,
+  xxl: 24,
   pill: 999,
 } as const;
 
@@ -449,15 +402,15 @@ export const touchTarget = {
 } as const;
 
 export function resolveThemeScheme(
-  mode: ThemeMode,
-  systemScheme?: string | null
+  _mode?: string | null,
+  _systemScheme?: string | null
 ): ResolvedScheme {
-  if (mode === 'light' || mode === 'dark') return mode;
-  return systemScheme === 'dark' ? 'dark' : 'light';
+  // Dark mode is permanently disabled; always operate in the clean white & light-blue theme.
+  return 'light';
 }
 
-export function getPalette(scheme: ResolvedScheme): AppPalette {
-  return scheme === 'dark' ? darkPalette : lightPalette;
+export function getPalette(_scheme?: string | null): AppPalette {
+  return lightPalette;
 }
 
 export type CategoryMetaItem = {
@@ -473,15 +426,23 @@ export function getCategoryMeta(theme: AppPalette): Record<string, CategoryMetaI
   return {
     STAY: {
       label: 'Lưu trú',
-      short: 'Homestay',
+      short: 'Lưu trú',
       icon: 'home',
-      emoji: '🏡',
+      emoji: '🏨',
       color: theme.catStay,
       bg: theme.catStaySoft,
     },
+    CAFE: {
+      label: 'Cà phê',
+      short: 'Cà phê',
+      icon: 'coffee',
+      emoji: '☕',
+      color: theme.catCoffee,
+      bg: theme.catCoffeeSoft,
+    },
     COFFEE: {
       label: 'Cà phê',
-      short: 'Cafe',
+      short: 'Cà phê',
       icon: 'coffee',
       emoji: '☕',
       color: theme.catCoffee,
@@ -491,31 +452,103 @@ export function getCategoryMeta(theme: AppPalette): Record<string, CategoryMetaI
       label: 'Ẩm thực',
       short: 'Ăn uống',
       icon: 'food',
-      emoji: '🍲',
+      emoji: '🍽️',
       color: theme.catFood,
       bg: theme.catFoodSoft,
     },
     SIGHTSEEING: {
       label: 'Tham quan',
-      short: 'Khám phá',
-      icon: 'pine',
-      emoji: '🌲',
+      short: 'Tham quan',
+      icon: 'compass',
+      emoji: '📍',
       color: theme.catSight,
       bg: theme.catSightSoft,
     },
-    EN_ROUTE_REST: {
-      label: 'Trạm QL20',
-      short: 'Dừng chân',
-      icon: 'signpost',
-      emoji: '🛣️',
+    ACTIVITY: {
+      label: 'Trải nghiệm',
+      short: 'Hoạt động',
+      icon: 'ticket',
+      emoji: '🎟️',
+      color: theme.catSight,
+      bg: theme.catSightSoft,
+    },
+    TRANSPORT: {
+      label: 'Di chuyển',
+      short: 'Di chuyển',
+      icon: 'navigate',
+      emoji: '🚗',
       color: theme.catRest,
       bg: theme.catRestSoft,
     },
-    UTILITY: {
-      label: 'Xăng & Sửa xe',
-      short: 'Cứu hộ',
-      icon: 'wrench',
+    NOTE: {
+      label: 'Ghi chú',
+      short: 'Ghi chú',
+      icon: 'clipboard',
+      emoji: '📝',
+      color: theme.catUtility,
+      bg: theme.catUtilitySoft,
+    },
+    REST_STOP: {
+      label: 'Trạm dừng chân',
+      short: 'Trạm dừng',
+      icon: 'signpost',
+      emoji: '🛣️',
+      color: BLUE_PALETTE.navy,
+      bg: BLUE_PALETTE.ice,
+    },
+    EN_ROUTE_REST: {
+      label: 'Trạm dừng chân',
+      short: 'Trạm dừng',
+      icon: 'signpost',
+      emoji: '🛣️',
+      color: BLUE_PALETTE.navy,
+      bg: BLUE_PALETTE.ice,
+    },
+    EV_CHARGING: {
+      label: 'Trạm sạc EV',
+      short: 'Trạm sạc EV',
+      icon: 'bolt',
+      emoji: '⚡',
+      color: '#157A3B',
+      bg: '#ECFDF5',
+    },
+    FUEL: {
+      label: 'Cây xăng',
+      short: 'Cây xăng',
+      icon: 'fuel',
       emoji: '⛽',
+      color: '#9A4B08',
+      bg: '#FFFBEB',
+    },
+    REPAIR: {
+      label: 'Sửa xe / Vá vỏ',
+      short: 'Sửa xe',
+      icon: 'wrench',
+      emoji: '🔧',
+      color: '#1E4068',
+      bg: BLUE_PALETTE.mist,
+    },
+    RENTAL: {
+      label: 'Dịch vụ thuê xe',
+      short: 'Thuê xe',
+      icon: 'car',
+      emoji: '🚗',
+      color: BLUE_PALETTE.navy,
+      bg: BLUE_PALETTE.ice,
+    },
+    MEDICAL: {
+      label: 'Y tế / Bệnh viện',
+      short: 'Y tế',
+      icon: 'shield',
+      emoji: '🏥',
+      color: '#B91C1C',
+      bg: '#FEF2F2',
+    },
+    UTILITY: {
+      label: 'Tiện ích',
+      short: 'Tiện ích',
+      icon: 'shield',
+      emoji: '🏥',
       color: theme.catUtility,
       bg: theme.catUtilitySoft,
     },
@@ -526,9 +559,9 @@ export function getDifficultyMeta(
   theme: AppPalette
 ): Record<string, { label: string; icon: AppIconName; color: string; bg: string }> {
   return {
-    EASY: { label: 'Đường dễ chạy', icon: 'checkCircle', color: theme.success, bg: theme.successSoft },
-    MODERATE: { label: 'Có dốc nhẹ', icon: 'trendUp', color: theme.warning, bg: theme.warningSoft },
-    STEEP_PASS: { label: 'Đèo / Dốc gắt', icon: 'warning', color: theme.danger, bg: theme.dangerSoft },
+    EASY: { label: 'Dễ tiếp cận', icon: 'checkCircle', color: theme.success, bg: theme.successSoft },
+    MODERATE: { label: 'Ngoại ô / Đồi nhẹ', icon: 'trendUp', color: theme.warning, bg: theme.warningSoft },
+    STEEP_PASS: { label: 'Đường đèo / Dốc', icon: 'warning', color: theme.danger, bg: theme.dangerSoft },
   };
 }
 
@@ -536,37 +569,23 @@ export function getPhaseMeta(
   theme: AppPalette
 ): Record<string, { label: string; desc: string; icon: AppIconName; color: string; bg: string }> {
   return {
-    PREP: {
-      label: 'Chuẩn bị trước chuyến đi',
-      desc: 'Kiểm tra xe máy, đồ lạnh và chốt điểm lưu trú trước giờ xuất phát.',
+    PLANNING: {
+      label: 'Đang lên kế hoạch',
+      desc: 'Hoàn thiện lịch trình, lưu trú và danh sách chuẩn bị.',
       icon: 'clipboard',
       color: theme.info,
       bg: theme.infoSoft,
     },
-    EN_ROUTE_TO_DALAT: {
-      label: 'Đang chạy lên Đà Lạt',
-      desc: 'Theo dõi chặng QL20 · Đèo Bảo Lộc · Đèo Prenn. Luôn giữ nhịp nghỉ an toàn!',
-      icon: 'navigate',
-      color: theme.accentDark,
-      bg: theme.accentSoft,
-    },
-    IN_DALAT: {
-      label: 'Đang khám phá Đà Lạt',
-      desc: 'Tận hưởng không khí cao nguyên. Bấm 1-Tap ADAPT ngay nếu gặp mưa hoặc mệt.',
+    ACTIVE: {
+      label: 'Sẵn sàng khởi hành',
+      desc: 'Theo dõi lịch trình, bản đồ tuyến đường và chi tiêu thực tế.',
       icon: 'compass',
-      color: theme.pine,
-      bg: theme.pineSoft,
-    },
-    EN_ROUTE_HOME: {
-      label: 'Đang trên hành trình về TP.HCM',
-      desc: 'Kiểm tra phanh trước khi đổ đèo và tránh chạy quá muộn ban đêm.',
-      icon: 'returnBack',
-      color: theme.warning,
-      bg: theme.warningSoft,
+      color: theme.primary,
+      bg: theme.primarySoft,
     },
     COMPLETED: {
-      label: 'Hoàn thành chuyến đi!',
-      desc: 'Chúc mừng bạn về đến nhà an toàn! Xem lại tổng kết hành trình của bạn.',
+      label: 'Đã hoàn thành',
+      desc: 'Xem lại các điểm đã đến và tổng kết chi phí chuyến đi.',
       icon: 'medal',
       color: theme.success,
       bg: theme.successSoft,
@@ -575,13 +594,13 @@ export function getPhaseMeta(
 }
 
 export function mapWeatherIconName(rawIcon?: string, rainProbPct = 0): AppIconName {
-  const s = (rawIcon || '').trim();
-  if (s.includes('⛈') || s.includes('⚡')) return 'storm';
-  if (s.includes('🌧') || s.includes('🌦') || rainProbPct >= 55) return 'rain';
-  if (s.includes('🌫')) return 'fog';
-  if (s.includes('⛅') || s.includes('🌤')) return 'cloudSun';
-  if (s.includes('☁')) return 'cloud';
-  if (s.includes('☀')) return 'sun';
-  if (rainProbPct >= 30) return 'cloudSun';
+  const s = (rawIcon || '').trim().toUpperCase();
+  if (s === 'STORM' || s.includes('⛈') || s.includes('⚡')) return 'storm';
+  if (s === 'RAIN' || s === 'LIGHT_RAIN' || s.includes('🌧') || s.includes('🌦') || rainProbPct >= 55) return 'rain';
+  if (s === 'FOG' || s.includes('🌫')) return 'fog';
+  if (s === 'PARTLY_CLOUDY' || s.includes('⛅') || s.includes('🌤')) return 'cloudSun';
+  if (s === 'CLOUD' || s.includes('☁')) return 'cloud';
+  if (s === 'SUN' || s.includes('☀')) return 'sun';
+  if (rainProbPct >= 35) return 'cloudSun';
   return 'sun';
 }

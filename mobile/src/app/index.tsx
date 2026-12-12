@@ -2,17 +2,16 @@ import { router } from 'expo-router';
 import { useEffect } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
-import { LiquidGlassCard, SylvanScene } from '@/components/glass/LiquidGlass';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { clearToken, me, token } from '@/features/plan/api';
 import { usePlan } from '@/features/plan/state';
-import { useAssistant } from '@/features/v2/context';
+import { useTravel } from '@/features/travel/context';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { fonts, radius, spacing } from '@/theme/highland';
 
 export default function SplashRedirect() {
   const { clearSession, setAccount } = usePlan();
-  const { refreshAll } = useAssistant();
+  const { refreshAll } = useTravel();
   const { theme } = useAppTheme();
 
   useEffect(() => {
@@ -26,16 +25,12 @@ export default function SplashRedirect() {
           router.replace('/login');
           return;
         }
-        await me();
+        const user = await me();
         if (!active) return;
-        setAccount('Đã đăng nhập');
-        const { profile } = await refreshAll();
+        setAccount(user?.username || 'Du khách');
+        await refreshAll();
         if (!active) return;
-        if (profile && !profile.onboarding_completed) {
-          router.replace('/(tabs)/assistant');
-        } else {
-          router.replace('/(tabs)');
-        }
+        router.replace('/(tabs)');
       } catch (error) {
         if (!active) return;
         if ((error as { status?: number }).status === 401) {
@@ -55,25 +50,18 @@ export default function SplashRedirect() {
   }, [clearSession, setAccount, refreshAll]);
 
   return (
-    <SylvanScene>
-      <View style={styles.screen}>
-        <LiquidGlassCard variant="surface" borderRadius={radius.xxl} contentStyle={styles.box}>
-          <View
-            style={[
-              styles.emblem,
-              { backgroundColor: theme.pineSoft, borderColor: theme.pineBorder },
-            ]}
-          >
-            <AppIcon name="pine" size={34} color={theme.pine} weight="duotone" />
-          </View>
-          <Text style={[styles.title, { color: theme.ink }]}>Solo Travelling</Text>
-          <Text style={[styles.sub, { color: theme.muted }]}>
-            Đang khởi động AI Co-Pilot TP.HCM ⇄ Đà Lạt…
-          </Text>
-          <ActivityIndicator color={theme.pine} size="small" style={{ marginTop: spacing.xs }} />
-        </LiquidGlassCard>
+    <View style={[styles.screen, { backgroundColor: theme.bg }]}>
+      <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+        <View style={[styles.emblem, { backgroundColor: theme.primary }]}>
+          <AppIcon name="compass" size={32} color="#FFFFFF" weight="fill" />
+        </View>
+        <Text style={[styles.title, { color: theme.ink }]}>Solo Travelling</Text>
+        <Text style={[styles.sub, { color: theme.muted }]}>
+          Đang đồng bộ điểm đến và hành trình của bạn...
+        </Text>
+        <ActivityIndicator color={theme.primary} size="small" style={{ marginTop: 6 }} />
       </View>
-    </SylvanScene>
+    </View>
   );
 }
 
@@ -84,24 +72,25 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     padding: spacing.xl,
   },
-  box: {
+  card: {
     alignItems: 'center',
     padding: spacing.xl,
-    gap: spacing.sm,
-    minWidth: 280,
+    borderRadius: radius.xl,
+    borderWidth: 1,
+    gap: 10,
+    minWidth: 270,
   },
   emblem: {
-    width: 72,
-    height: 72,
-    borderRadius: 24,
-    borderWidth: 1,
+    width: 64,
+    height: 64,
+    borderRadius: radius.lg,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: spacing.xxs,
+    marginBottom: 4,
   },
   title: {
-    fontSize: 27,
-    fontFamily: fonts.serifBold,
+    fontSize: 24,
+    fontFamily: fonts.sansExtraBold,
     letterSpacing: -0.4,
   },
   sub: {

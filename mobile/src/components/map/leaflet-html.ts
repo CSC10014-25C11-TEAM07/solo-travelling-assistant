@@ -1,9 +1,11 @@
 /**
- * Generates self-contained interactive Leaflet HTML for React Native WebView & Expo Web.
- * Clean tile layers ONLY (no API key / no billing / no CartoDB watermarks):
- *   1. Đường phố (OSM) — OpenStreetMap Standard (default)
- *   2. Vệ tinh — Esri World Imagery
- * Popups, controls, and route lines still adapt seamlessly to Sylvan Light & Dark modes.
+ * Self-contained interactive Leaflet Map HTML for React Native WebView & Expo Web.
+ * Commercial Google Maps-style UX:
+ * - Clean OpenStreetMap & Esri Satellite tile layers (no API key required)
+ * - Dynamic destination centering (works worldwide)
+ * - Numbered stop pins (1, 2, 3...) for trip itineraries and category pins for Explore
+ * - Crisp Travel Cobalt route polyline + Coral alternate/preview polyline
+ * - Tapping any marker notifies the React Native host to display a native Bottom Preview Card
  */
 
 export type MapRenderMarker = {
@@ -12,33 +14,40 @@ export type MapRenderMarker = {
   lat: number;
   lng: number;
   category: string;
+  order?: number;
   status?: string;
   subtitle?: string;
 };
 
 export type LeafletMapInput = {
   markers: MapRenderMarker[];
+  center?: { lat: number; lng: number } | null;
   routeCoords?: [number, number][];
   alternateCoords?: [number, number][] | null;
   riderPosition?: { lat: number; lng: number } | null;
   highlightPosition?: { lat: number; lng: number; name: string } | null;
   focusRider?: boolean;
   darkMode?: boolean;
+  selectedId?: string | null;
+  pickingPoint?: boolean;
+  showMarkerPopups?: boolean;
 };
 
 export function buildLeafletHtml(input: LeafletMapInput): string {
   const isDark = Boolean(input.darkMode);
   const safeData = JSON.stringify(input).replace(/</g, '\\u003c');
-  const mapBg = isDark ? '#071313' : '#E6F1EF';
-  const popupBg = isDark ? 'rgba(16, 36, 35, 0.94)' : 'rgba(244, 252, 250, 0.96)';
-  const popupBorder = isDark ? '#244543' : '#C2DDD8';
-  const popupTitle = isDark ? '#EDF8F6' : '#082422';
-  const popupSub = isDark ? '#89B2AC' : '#345854';
-  const ctrlBg = isDark ? 'rgba(16, 36, 35, 0.90)' : 'rgba(244, 252, 250, 0.92)';
-  const ctrlText = isDark ? '#EDF8F6' : '#082422';
-  const routeColor = isDark ? '#44D4B6' : '#0A4D46';
-  const altColor = isDark ? '#F28C52' : '#B84B1C';
-  const pinRing = isDark ? '#102423' : '#F4FCFA';
+  const mapBg = isDark ? '#0B1220' : '#EFF3FF';
+  const popupBg = isDark ? '#131D31' : '#FFFFFF';
+  const popupBorder = isDark ? '#253552' : '#9ECAE1';
+  const popupTitle = isDark ? '#F1F5F9' : '#072549';
+  const popupSub = isDark ? '#94A3B8' : '#335375';
+  const ctrlBg = isDark ? '#131D31' : '#FFFFFF';
+  const ctrlText = isDark ? '#F1F5F9' : '#072549';
+  const routeColor = isDark ? '#6BAED6' : '#08519C';
+  const altColor = '#3182BD';
+  const pinRing = isDark ? '#131D31' : '#FFFFFF';
+  const defaultLat = input.center?.lat ?? 11.9424;
+  const defaultLng = input.center?.lng ?? 108.4375;
 
   return `<!DOCTYPE html>
 <html lang="vi">
@@ -60,68 +69,60 @@ export function buildLeafletHtml(input: LeafletMapInput): string {
       display: flex; flex-direction: column; gap: 6px;
     }
     .map-fab {
-      display: inline-flex; align-items: center; gap: 5px;
-      padding: 8px 11px; border-radius: 999px;
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 8px 12px; border-radius: 8px;
       background: ${ctrlBg}; color: ${ctrlText};
-      border: 1px solid ${popupBorder};
+      border: 1.5px solid ${popupBorder};
       font-size: 11.5px; font-weight: 700; cursor: pointer;
-      backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
-      box-shadow: 0 4px 14px rgba(5,25,24,0.22);
     }
-    .map-fab:active { transform: scale(0.96); }
+    .map-fab:active { opacity: 0.84; }
     .map-fab svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-    .map-fab-rider { color: ${altColor}; border-color: ${altColor}; }
     .pin {
       width: 32px; height: 32px; border-radius: 50%;
       display: flex; align-items: center; justify-content: center;
-      color: #fff; font-weight: 700;
-      border: 2.5px solid ${pinRing}; box-shadow: 0 4px 12px rgba(5,25,24,0.34);
+      color: #fff; font-weight: 800; font-size: 13px;
+      border: 2px solid ${pinRing};
+      transition: transform 0.15s ease;
     }
-    .pin svg { width: 15px; height: 15px; stroke: #fff; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-    .rider-wrap { position: relative; width: 40px; height: 40px; }
-    .rider-pulse {
+    .pin.selected {
+      transform: scale(1.22);
+      box-shadow: 0 0 0 4px rgba(49, 130, 189, 0.34);
+    }
+    .pin svg { width: 15px; height: 15px; stroke: #fff; fill: #fff; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+    .user-wrap { position: relative; width: 36px; height: 36px; }
+    .user-pulse {
       position: absolute; inset: 0; border-radius: 50%;
-      background: rgba(242, 140, 82, 0.42);
+      background: rgba(107, 174, 214, 0.42);
       animation: pulse 1.8s infinite;
     }
-    .rider-core {
-      position: absolute; inset: 5px; border-radius: 50%;
-      background: ${altColor}; border: 3px solid ${pinRing};
-      display: flex; align-items: center; justify-content: center;
-      box-shadow: 0 4px 14px rgba(184,75,28,0.55);
+    .user-core {
+      position: absolute; inset: 9px; border-radius: 50%;
+      background: #08519C; border: 3px solid #FFFFFF;
     }
-    .rider-core svg { width: 14px; height: 14px; stroke: #fff; fill: #fff; }
     @keyframes pulse {
-      0% { transform: scale(0.85); opacity: 0.9; }
+      0% { transform: scale(0.8); opacity: 0.9; }
       70% { transform: scale(1.65); opacity: 0; }
       100% { transform: scale(1.65); opacity: 0; }
     }
     .leaflet-popup-content-wrapper {
-      border-radius: 16px;
+      border-radius: 10px;
       background: ${popupBg};
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-      border: 1px solid ${popupBorder};
-      box-shadow: 0 10px 26px rgba(5,25,24,0.28);
+      border: 1.5px solid ${popupBorder};
+      box-shadow: none;
     }
     .leaflet-popup-tip { background: ${popupBg}; }
-    .leaflet-popup-close-button { color: ${popupSub} !important; }
-    .popup-title { font-weight: 700; color: ${popupTitle}; font-size: 13px; margin-bottom: 3px; }
-    .popup-sub { color: ${popupSub}; font-size: 11px; line-height: 1.45; }
+    .popup-title { font-weight: 700; color: ${popupTitle}; font-size: 13px; margin-bottom: 2px; }
+    .popup-sub { color: ${popupSub}; font-size: 11px; line-height: 1.4; }
     .leaflet-control-zoom a, .leaflet-control-layers {
       background: ${ctrlBg} !important;
       color: ${ctrlText} !important;
       border-color: ${popupBorder} !important;
-      backdrop-filter: blur(10px);
-      -webkit-backdrop-filter: blur(10px);
     }
-    .leaflet-control-layers { border-radius: 12px !important; }
-    .leaflet-control-layers-expanded { color: ${ctrlText} !important; padding: 6px 10px !important; }
+    .leaflet-control-layers { border-radius: 10px !important; }
     .leaflet-control-attribution {
-      background: ${isDark ? 'rgba(7,19,19,0.78)' : 'rgba(244,252,250,0.84)'} !important;
+      background: ${ctrlBg} !important;
       color: ${popupSub} !important;
     }
-    .leaflet-control-attribution a { color: ${routeColor} !important; }
   </style>
 </head>
 <body>
@@ -129,29 +130,38 @@ export function buildLeafletHtml(input: LeafletMapInput): string {
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
     const DATA = ${safeData};
-    const IS_DARK = ${isDark ? 'true' : 'false'};
     const ICONS = {
       STAY: '<svg viewBox="0 0 24 24"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/></svg>',
+      CAFE: '<svg viewBox="0 0 24 24"><path d="M17 8h1a4 4 0 0 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"/></svg>',
       COFFEE: '<svg viewBox="0 0 24 24"><path d="M17 8h1a4 4 0 0 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"/></svg>',
       FOOD: '<svg viewBox="0 0 24 24"><path d="M3 12h18"/><path d="M5 12a7 7 0 0 0 14 0"/><path d="M8 20h8"/></svg>',
-      SIGHTSEEING: '<svg viewBox="0 0 24 24"><path d="M12 2L6 12h4l-3 8h10l-3-8h4Z"/></svg>',
-      EN_ROUTE_REST: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>',
-      UTILITY: '<svg viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.1-3.1a5 5 0 0 1-6.9 6.9l-6.6 6.6a2 2 0 1 1-2.8-2.8l6.6-6.6a5 5 0 0 1 6.9-6.9Z"/></svg>',
-      ORIGIN: '<svg viewBox="0 0 24 24"><path d="M4 21V4l14 5-14 5"/></svg>',
-      DESTINATION: '<svg viewBox="0 0 24 24"><path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10Z"/><circle cx="12" cy="11" r="2"/></svg>',
-      DONE: '<svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>',
-      BOLT: '<svg viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>',
-      RIDER: '<svg viewBox="0 0 24 24"><polygon points="12 3 19 20 12 16 5 20 12 3"/></svg>',
+      SIGHTSEEING: '<svg viewBox="0 0 24 24"><path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10Z"/><circle cx="12" cy="11" r="2.2"/></svg>',
+      ACTIVITY: '<svg viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
+      REST_STOP: '<svg viewBox="0 0 24 24"><path d="M4 17l6-10 4 6 2-3 4 7H4z"/></svg>',
+      EN_ROUTE_REST: '<svg viewBox="0 0 24 24"><path d="M4 17l6-10 4 6 2-3 4 7H4z"/></svg>',
+      EV_CHARGING: '<svg viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>',
+      FUEL: '<svg viewBox="0 0 24 24"><path d="M4 20V5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v15"/><path d="M15 10h2a2 2 0 0 1 2 2v5a1.5 1.5 0 0 0 3 0V9l-3-3"/><path d="M7 7h5v4H7z"/></svg>',
+      REPAIR: '<svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.3 2.3-2.5-2.5 1.8-2.8z"/></svg>',
+      MEDICAL: '<svg viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></svg>',
+      UTILITY: '<svg viewBox="0 0 24 24"><path d="M12 2v20M2 12h20"/></svg>',
+      VISITED: '<svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>',
     };
-    const CAT_STYLE = {
-      STAY: { color: '#5F3585', icon: ICONS.STAY },
-      COFFEE: { color: '#7E4518', icon: ICONS.COFFEE },
-      FOOD: { color: '#B03923', icon: ICONS.FOOD },
-      SIGHTSEEING: { color: '#0A4D46', icon: ICONS.SIGHTSEEING },
-      EN_ROUTE_REST: { color: '#155E7A', icon: ICONS.EN_ROUTE_REST },
-      UTILITY: { color: '#8E5206', icon: ICONS.UTILITY },
-      ORIGIN: { color: '#0A4D46', icon: ICONS.ORIGIN },
-      DESTINATION: { color: '#0A4D46', icon: ICONS.DESTINATION },
+    const CAT_COLOR = {
+      STAY: '#08519C',
+      CAFE: '#1F639B',
+      COFFEE: '#1F639B',
+      FOOD: '#08519C',
+      SIGHTSEEING: '#3182BD',
+      ACTIVITY: '#3182BD',
+      TRANSPORT: '#335375',
+      REST_STOP: '#3182BD',
+      EN_ROUTE_REST: '#3182BD',
+      EV_CHARGING: '#157A3B',
+      FUEL: '#9A4B08',
+      REPAIR: '#1E4068',
+      MEDICAL: '#B91C1C',
+      RENTAL: '#08519C',
+      UTILITY: '#1E4068',
     };
 
     const map = L.map('map', {
@@ -161,14 +171,19 @@ export function buildLeafletHtml(input: LeafletMapInput): string {
       touchZoom: true,
       scrollWheelZoom: true,
       doubleClickZoom: true,
-      bounceAtZoomLimits: false,
       tap: false
-    }).setView([11.9408, 108.4451], 13);
+    }).setView([${defaultLat}, ${defaultLng}], 13);
 
-    function notifyInteract(active) {
-      const msg = JSON.stringify({ type: 'MAP_INTERACT', active: !!active });
+    function sendMapMessage(data) {
+      const msg = JSON.stringify(data);
       if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(msg);
       else if (window.parent) window.parent.postMessage(msg, '*');
+    }
+    function notifyInteract(active) {
+      sendMapMessage({ type: 'MAP_INTERACT', active: !!active });
+    }
+    if (DATA.pickingPoint) {
+      map.on('click', e => sendMapMessage({ type: 'SELECT_POINT', lat: e.latlng.lat, lng: e.latlng.lng }));
     }
     const mapEl = document.getElementById('map');
     if (mapEl) {
@@ -178,56 +193,60 @@ export function buildLeafletHtml(input: LeafletMapInput): string {
     }
     map.on('dragstart zoomstart', () => notifyInteract(true));
     map.on('dragend zoomend', () => notifyInteract(false));
+
     const osmLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
       attribution: '© OpenStreetMap'
     });
-    const arcgisSatellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+    const satLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
       maxZoom: 18,
-      attribution: '© Esri Satellite'
+      attribution: '© Esri'
     });
-
     osmLayer.addTo(map);
-    L.control.layers(
-      {
-        'Đường phố (OSM)': osmLayer,
-        'Vệ tinh': arcgisSatellite
-      },
-      null,
-      { position: 'bottomleft' }
-    ).addTo(map);
+    L.control.layers({ 'Đường phố (OSM)': osmLayer, 'Vệ tinh': satLayer }, null, { position: 'bottomleft' }).addTo(map);
 
     const bounds = [];
 
     if (DATA.routeCoords && DATA.routeCoords.length >= 2) {
-      L.polyline(DATA.routeCoords, { color: '${routeColor}', weight: 5, opacity: 0.92, lineJoin: 'round' }).addTo(map);
+      L.polyline(DATA.routeCoords, { color: '${routeColor}', weight: 4.5, opacity: 0.92, lineJoin: 'round' }).addTo(map);
       DATA.routeCoords.forEach(pt => bounds.push(pt));
     }
 
     if (DATA.alternateCoords && DATA.alternateCoords.length >= 2) {
-      L.polyline(DATA.alternateCoords, { color: '${altColor}', weight: 5, opacity: 0.95, dashArray: '10, 8' }).addTo(map);
+      L.polyline(DATA.alternateCoords, { color: '${altColor}', weight: 4.5, opacity: 0.95, dashArray: '9, 7' }).addTo(map);
       DATA.alternateCoords.forEach(pt => bounds.push(pt));
     }
 
     (DATA.markers || []).forEach(m => {
-      const style = CAT_STYLE[m.category] || { color: '#0A4D46', icon: ICONS.DESTINATION };
-      const bg = m.status === 'DONE' ? '#116841' : style.color;
-      const glyph = m.status === 'DONE' ? ICONS.DONE : style.icon;
+      const isVisited = m.status === 'VISITED' || m.status === 'DONE';
+      const isSelected = DATA.selectedId && DATA.selectedId === m.id;
+      const bg = isVisited ? '#157A3B' : (CAT_COLOR[m.category] || '#08519C');
+      const inner = (typeof m.order === 'number' && m.order > 0)
+        ? String(m.order)
+        : (isVisited ? ICONS.VISITED : (ICONS[m.category] || ICONS.SIGHTSEEING));
       const icon = L.divIcon({
         className: '',
-        html: '<div class="pin" style="background:' + bg + '">' + glyph + '</div>',
+        html: '<div class="pin' + (isSelected ? ' selected' : '') + '" style="background:' + bg + '">' + inner + '</div>',
         iconSize: [32, 32],
         iconAnchor: [16, 16],
       });
-      const marker = L.marker([m.lat, m.lng], { icon }).addTo(map);
-      marker.bindPopup(
-        '<div class="popup-title">' + m.name + '</div>' +
-        (m.subtitle ? '<div class="popup-sub">' + m.subtitle + '</div>' : '')
-      );
+      const marker = L.marker([m.lat, m.lng], { icon, zIndexOffset: isSelected ? 800 : (m.order ? 400 - m.order : 100) }).addTo(map);
+      if (DATA.showMarkerPopups !== false) {
+        const popup = document.createElement('div');
+        const title = document.createElement('div');
+        title.className = 'popup-title';
+        title.textContent = m.name;
+        popup.appendChild(title);
+        if (m.subtitle) {
+          const subtitle = document.createElement('div');
+          subtitle.className = 'popup-sub';
+          subtitle.textContent = m.subtitle;
+          popup.appendChild(subtitle);
+        }
+        marker.bindPopup(popup);
+      }
       marker.on('click', () => {
-        const msg = JSON.stringify({ type: 'SELECT_MARKER', id: m.id, name: m.name });
-        if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(msg);
-        else if (window.parent) window.parent.postMessage(msg, '*');
+        sendMapMessage({ type: 'SELECT_MARKER', id: m.id, name: m.name });
       });
       bounds.push([m.lat, m.lng]);
     });
@@ -236,63 +255,63 @@ export function buildLeafletHtml(input: LeafletMapInput): string {
       const hp = DATA.highlightPosition;
       const hIcon = L.divIcon({
         className: '',
-        html: '<div class="pin" style="background:${altColor};transform:scale(1.18)">' + ICONS.BOLT + '</div>',
+        html: '<div class="pin selected" style="background:${altColor}">★</div>',
         iconSize: [34, 34],
         iconAnchor: [17, 17],
       });
-      L.marker([hp.lat, hp.lng], { icon: hIcon }).addTo(map)
-        .bindPopup('<div class="popup-title">Đề xuất ADAPT: ' + hp.name + '</div>').openPopup();
+      const hPopup = document.createElement('div');
+      const hTitle = document.createElement('div');
+      hTitle.className = 'popup-title';
+      hTitle.textContent = hp.name || 'Vị trí đã chọn';
+      hPopup.appendChild(hTitle);
+      L.marker([hp.lat, hp.lng], { icon: hIcon, zIndexOffset: 900 }).addTo(map)
+        .bindPopup(hPopup).openPopup();
       bounds.push([hp.lat, hp.lng]);
     }
 
-    let riderMarker = null;
     if (DATA.riderPosition) {
       const rp = DATA.riderPosition;
-      const rIcon = L.divIcon({
+      const uIcon = L.divIcon({
         className: '',
-        html: '<div class="rider-wrap"><div class="rider-pulse"></div><div class="rider-core">' + ICONS.RIDER + '</div></div>',
-        iconSize: [40, 40],
-        iconAnchor: [20, 20],
+        html: '<div class="user-wrap"><div class="user-pulse"></div><div class="user-core"></div></div>',
+        iconSize: [36, 36],
+        iconAnchor: [18, 18],
       });
-      riderMarker = L.marker([rp.lat, rp.lng], { icon: rIcon, zIndexOffset: 1000 }).addTo(map)
-        .bindPopup('<div class="popup-title">Vị trí hiện tại của bạn</div>');
+      L.marker([rp.lat, rp.lng], { icon: uIcon, zIndexOffset: 1000 }).addTo(map)
+        .bindPopup('<div class="popup-title">Vị trí của bạn</div>');
       bounds.push([rp.lat, rp.lng]);
     }
 
     const fabStack = document.createElement('div');
     fabStack.className = 'map-fab-stack';
     if (DATA.riderPosition) {
-      const btnRider = document.createElement('button');
-      btnRider.type = 'button';
-      btnRider.className = 'map-fab map-fab-rider';
-      btnRider.innerHTML = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg><span>Vị trí tôi</span>';
-      btnRider.addEventListener('click', (e) => {
+      const btnMe = document.createElement('button');
+      btnMe.type = 'button';
+      btnMe.className = 'map-fab';
+      btnMe.innerHTML = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg><span>Vị trí tôi</span>';
+      btnMe.addEventListener('click', (e) => {
         e.stopPropagation();
-        map.flyTo([DATA.riderPosition.lat, DATA.riderPosition.lng], 15, { duration: 0.55 });
-        if (riderMarker) riderMarker.openPopup();
+        map.flyTo([DATA.riderPosition.lat, DATA.riderPosition.lng], 15, { duration: 0.45 });
       });
-      fabStack.appendChild(btnRider);
+      fabStack.appendChild(btnMe);
     }
     if (bounds.length >= 2) {
       const btnFit = document.createElement('button');
       btnFit.type = 'button';
       btnFit.className = 'map-fab';
-      btnFit.innerHTML = '<svg viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg><span>Toàn tuyến</span>';
+      btnFit.innerHTML = '<svg viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg><span>Thu gọn</span>';
       btnFit.addEventListener('click', (e) => {
         e.stopPropagation();
-        map.fitBounds(bounds, { padding: [36, 36], maxZoom: 14 });
+        map.fitBounds(bounds, { padding: [36, 36], maxZoom: 15 });
       });
       fabStack.appendChild(btnFit);
     }
-    if (fabStack.childElementCount > 0) {
-      document.body.appendChild(fabStack);
-    }
+    if (fabStack.childElementCount > 0) document.body.appendChild(fabStack);
 
     if (DATA.focusRider && DATA.riderPosition) {
       map.setView([DATA.riderPosition.lat, DATA.riderPosition.lng], 14);
-      if (riderMarker) riderMarker.openPopup();
     } else if (bounds.length >= 2) {
-      map.fitBounds(bounds, { padding: [36, 36], maxZoom: 14 });
+      map.fitBounds(bounds, { padding: [36, 36], maxZoom: 15 });
     } else if (bounds.length === 1) {
       map.setView(bounds[0], 14);
     }

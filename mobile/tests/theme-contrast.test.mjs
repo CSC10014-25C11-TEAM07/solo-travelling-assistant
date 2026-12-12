@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  BLUE_PALETTE,
   darkPalette,
+  displayFonts,
+  fonts,
   getCategoryMeta,
   getDifficultyMeta,
   getPalette,
@@ -88,13 +91,13 @@ for (const palette of [lightPalette, darkPalette]) {
   });
 }
 
-test('resolveThemeScheme honors explicit light/dark overrides and system fallback', () => {
+test('resolveThemeScheme and getPalette enforce light-only white & light-blue mode (dark mode disabled)', () => {
   assert.equal(resolveThemeScheme('light', 'dark'), 'light');
-  assert.equal(resolveThemeScheme('dark', 'light'), 'dark');
-  assert.equal(resolveThemeScheme('system', 'dark'), 'dark');
+  assert.equal(resolveThemeScheme('dark', 'light'), 'light');
+  assert.equal(resolveThemeScheme('system', 'dark'), 'light');
   assert.equal(resolveThemeScheme('system', 'light'), 'light');
   assert.equal(resolveThemeScheme('system', null), 'light');
-  assert.equal(getPalette('dark').isDark, true);
+  assert.equal(getPalette('dark').isDark, false);
   assert.equal(getPalette('light').isDark, false);
 });
 
@@ -105,7 +108,7 @@ test('mapWeatherIconName maps weather conditions cleanly to Phosphor AppIconName
   assert.equal(mapWeatherIconName('☀️', 5), 'sun');
 });
 
-test('buildLeafletHtml includes ONLY OSM & Esri Satellite (no CartoDB), touch-safe controls, and Sylvan theme colors', () => {
+test('buildLeafletHtml includes ONLY OSM & Esri Satellite (no CartoDB), touch-safe controls, and commercial theme colors', () => {
   const darkHtml = buildLeafletHtml({
     markers: [],
     riderPosition: { lat: 11.9408, lng: 108.4451 },
@@ -121,15 +124,44 @@ test('buildLeafletHtml includes ONLY OSM & Esri Satellite (no CartoDB), touch-sa
     assert.match(html, /touch-action:\s*none/);
     assert.match(html, /MAP_INTERACT/);
     assert.match(html, /Vị trí tôi/);
-    assert.match(html, /Toàn tuyến/);
     assert.doesNotMatch(html, /cartocdn/i);
     assert.doesNotMatch(html, /dark_all/);
     assert.doesNotMatch(html, /rastertiles\/voyager/);
   }
 
-  assert.match(darkHtml, /const IS_DARK = true/);
-  assert.match(darkHtml, /#071313/);
+  assert.match(darkHtml, /#0B1220/);
+  assert.match(lightHtml, /#EFF3FF/);
+});
 
-  assert.match(lightHtml, /const IS_DARK = false/);
-  assert.match(lightHtml, /#E6F1EF/);
+test('lightPalette exposes the exact 6-shade monochromatic blue palette', () => {
+  assert.deepEqual(BLUE_PALETTE, {
+    ice: '#EFF3FF',
+    mist: '#C6DBEF',
+    sky: '#9ECAE1',
+    azure: '#6BAED6',
+    steel: '#3182BD',
+    navy: '#08519C',
+  });
+  assert.equal(lightPalette.bg, '#EFF3FF');
+  assert.equal(lightPalette.border, '#C6DBEF');
+  assert.equal(lightPalette.borderStrong, '#9ECAE1');
+  assert.equal(lightPalette.paletteAzure, '#6BAED6');
+  assert.equal(lightPalette.paletteSteel, '#3182BD');
+  assert.equal(lightPalette.primary, '#08519C');
+});
+
+test('global font tokens exclusively use clean BeVietnamPro sans-serif weights', () => {
+  for (const [token, family] of Object.entries(fonts)) {
+    assert.match(
+      family,
+      /^BeVietnamPro_/,
+      `font token "${token}" must use BeVietnamPro sans-serif, got "${family}"`
+    );
+    assert.doesNotMatch(family, /JetBrains|Playfair|Mono|Serif/i);
+  }
+});
+
+test('editorial displayFonts expose Vietnamese-supported Dancing Script handwritten accents', () => {
+  assert.equal(displayFonts.handwritten, 'DancingScript_700Bold');
+  assert.equal(displayFonts.handwrittenSemiBold, 'DancingScript_600SemiBold');
 });

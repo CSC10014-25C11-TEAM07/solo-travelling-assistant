@@ -48,6 +48,22 @@ CREATE TABLE IF NOT EXISTS custom_places (
     source_platform TEXT DEFAULT 'USER_IMPORT',
     raw_review_excerpt TEXT DEFAULT '',
     image_url TEXT DEFAULT '',
+    zone_id TEXT NOT NULL DEFAULT 'city_center',
+    route_tag TEXT NOT NULL DEFAULT 'central_loop',
+    elevation_level INTEGER NOT NULL DEFAULT 2 CHECK (elevation_level BETWEEN 1 AND 5),
+    time_of_day_tags_json TEXT NOT NULL DEFAULT '["morning","afternoon"]',
+    sunset_sunrise_dependent INTEGER NOT NULL DEFAULT 0 CHECK (sunset_sunrise_dependent IN (0, 1)),
+    celestial_window TEXT,
+    energy_level TEXT NOT NULL DEFAULT 'low' CHECK (energy_level IN ('low', 'medium', 'high')),
+    typical_duration_min INTEGER NOT NULL DEFAULT 45,
+    typical_duration_max INTEGER NOT NULL DEFAULT 90,
+    venue_type TEXT NOT NULL DEFAULT 'mixed' CHECK (venue_type IN ('indoor', 'outdoor', 'mixed')),
+    rain_friendly INTEGER NOT NULL DEFAULT 0 CHECK (rain_friendly IN (0, 1)),
+    rain_tolerance_score REAL NOT NULL DEFAULT 0.50,
+    solo_vibe TEXT NOT NULL DEFAULT 'neutral' CHECK (solo_vibe IN ('introvert_friendly', 'social', 'neutral', 'romantic', 'group_oriented')),
+    solo_suitability_score REAL NOT NULL DEFAULT 0.75,
+    safety_level_night INTEGER NOT NULL DEFAULT 4 CHECK (safety_level_night BETWEEN 1 AND 5),
+    safety_score_night REAL NOT NULL DEFAULT 0.80,
     created_at TEXT NOT NULL
 );
 

@@ -54,24 +54,24 @@ jobs:
       EXPO_NO_TELEMETRY: '1'
       EXPO_PUBLIC_SOURCED_DEMO: 'true'
       EXPO_PUBLIC_ADAPT_MOCK_ENABLED: 'false'
-      EXPO_PUBLIC_API_URL: https://dangdao2007.pythonanywhere.com
+      EXPO_PUBLIC_API_URL: https://solo-travelling-assistant.up.railway.app
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Verify release credentials are configured
-        env:
-          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-          PYTHONANYWHERE_API_TOKEN: ${{ secrets.PYTHONANYWHERE_API_TOKEN }}
+      - name: Wait for Railway to serve this commit
         run: |
-          : "${EXPO_TOKEN:?Configure Expo access in android-main first}"
-          : "${PYTHONANYWHERE_API_TOKEN:?Configure PythonAnywhere access in android-main first}"
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-          cache: pip
-      - run: pip install -r requirements.txt
+          set -euo pipefail
+          for attempt in {1..36}; do
+            if curl --fail --silent --show-error --max-time 10 --dump-header - --output /dev/null \
+              "$EXPO_PUBLIC_API_URL/health" | tr -d '\r' | grep -Fxi "x-sta-release: $GITHUB_SHA"; then
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::Railway did not report commit $GITHUB_SHA."
+          exit 1
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -84,29 +84,32 @@ jobs:
           eas-version: 27.11.0
           token: ${{ secrets.EXPO_TOKEN }}
           packager: npm
-      - name: Resolve a compatible APK
+      - name: Set the backend URL for Expo production
+        working-directory: mobile
+        run: >
+          eas env:set --environment production --name EXPO_PUBLIC_API_URL
+          --value "$EXPO_PUBLIC_API_URL" --visibility plaintext --non-interactive
+      - name: Resolve the official APK
         id: apk
         working-directory: mobile
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           hash="$(eas fingerprint:generate --platform android --build-profile main --json | sed -n '/^{/,$p' | jq -er '.hash')"
-          build="$(eas build:list --platform android --build-profile main --channel main --fingerprint-hash "$hash" --status finished --limit 1 --json | jq -r '.[0].artifacts.buildUrl // empty')"
-          if [[ -z "$build" ]]; then
-            build="$(eas build --platform android --profile main --non-interactive --wait --json | sed -n '/^\[$/,$p' | jq -er '.[0].artifacts.buildUrl')"
+          expected="$(printf '%s\n%s' "$hash" "$EXPO_PUBLIC_API_URL")"
+          published="$(gh release download android-main --repo "$GITHUB_REPOSITORY" --pattern android-main-runtime.txt --output - 2>/dev/null || true)"
+          asset_list="$(gh release view android-main --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' 2>/dev/null || true)"
+          if [[ "$published" == "$expected" ]] && grep -Fxq 'solo-travelling-assistant.apk' <<< "$asset_list"; then
+            exit 0
           fi
+          build="$(eas build --platform android --profile main --non-interactive --wait --json | sed -n '/^\[$/,$p' | jq -er '.[0].artifacts.buildUrl')"
           printf 'runtime=%s\nurl=%s\n' "$hash" "$build" >> "$GITHUB_OUTPUT"
-      - name: Deploy backend and bundled data
-        env:
-          PYTHONANYWHERE_USER: dangdao2007
-          PYTHONANYWHERE_API_TOKEN: ${{ secrets.PYTHONANYWHERE_API_TOKEN }}
-        run: |
-          set -euo pipefail
-          revision="$(git log -1 --format=%H "$GITHUB_SHA" -- backend requirements.txt)"
-          python backend/scripts/deploy_pythonanywhere.py "$revision"
       - name: Publish the application update
         working-directory: mobile
         run: eas update --channel main --platform android --environment production --message "main ${GITHUB_SHA}" --non-interactive
       - name: Publish the APK at the permanent link
+        if: steps.apk.outputs.url != ''
         env:
           GH_TOKEN: ${{ github.token }}
           APK_URL: ${{ steps.apk.outputs.url }}
@@ -118,17 +121,11 @@ jobs:
           tag=android-main
           apk=solo-travelling-assistant.apk
           runtime=android-main-runtime.txt
-          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' > assets; then
-            if grep -Fxq "$apk" assets && gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$runtime" && [[ "$(cat "$runtime")" == "$APK_RUNTIME" ]]; then
-              exit 0
-            fi
-            curl --fail --show-error --silent --location --max-time 120 --output "$apk" "$APK_URL"
-            unzip -tq "$apk"
-            printf '%s\n' "$APK_RUNTIME" > "$runtime"
+          curl --fail --show-error --silent --location --max-time 120 --output "$apk" "$APK_URL"
+          unzip -tq "$apk"
+          printf '%s\n%s\n' "$APK_RUNTIME" "$EXPO_PUBLIC_API_URL" > "$runtime"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null; then
             gh release upload "$tag" "$apk" "$runtime" --repo "$GITHUB_REPOSITORY" --clobber
           else
-            curl --fail --show-error --silent --location --max-time 120 --output "$apk" "$APK_URL"
-            unzip -tq "$apk"
-            printf '%s\n' "$APK_RUNTIME" > "$runtime"
             gh release create "$tag" "$apk" "$runtime" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title 'Solo Travelling Assistant · Android' --notes 'Bản cài chính thức của ứng dụng Android.'
           fi

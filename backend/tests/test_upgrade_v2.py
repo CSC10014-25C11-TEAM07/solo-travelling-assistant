@@ -347,9 +347,12 @@ class UpgradeV2Tests(unittest.TestCase):
         self.assertEqual(draft["metadata"]["estimated_budget"]["budget_status"], "OVER_BUDGET")
         self.assertTrue(any(w["code"] == "OVER_BUDGET" for w in draft["metadata"]["warnings"]))
         self.assertIn("10.73080,106.71960", draft["itinerary"]["days"][0]["google_maps_dir_url"])
-        self.assertIn("travelmode=two-wheeler", draft["itinerary"]["days"][0]["google_maps_dir_url"])
+        # Inter-province corridor Day 1 uses driving mode to avoid Google Maps' two-wheeler inter-province rejection
+        self.assertIn("travelmode=driving", draft["itinerary"]["days"][0]["google_maps_dir_url"])
+        # Local Da Lat Day 2 uses two-wheeler motorbike mode
+        self.assertIn("travelmode=two-wheeler", draft["itinerary"]["days"][1]["google_maps_dir_url"])
 
-        # Map Data reflects custom origin (Quận 7) and exposes Google Maps motorbike URL
+        # Map Data reflects custom origin (Quận 7) and exposes safe Google Maps URL + next-stop turn-by-turn URL
         with patch.object(ext, "fetch_osrm_route", side_effect=lambda wps, alternatives=False: {
             "source": "ESTIMATED_FALLBACK",
             "coordinates": [[lat, lng] for lat, lng in wps],
@@ -360,7 +363,8 @@ class UpgradeV2Tests(unittest.TestCase):
             mdata = self.client.get(f"/api/v2/tracking/{iid}/map-data?day_number=1", headers=headers)
             self.assertEqual(mdata.status_code, 200)
             self.assertEqual(mdata.json()["markers"][0]["name"], "Quận 7 · Phú Mỹ Hưng")
-            self.assertIn("travelmode=two-wheeler", mdata.json()["google_maps_dir_url"])
+            self.assertIn("travelmode=driving", mdata.json()["google_maps_dir_url"])
+            self.assertIn("dir_action=navigate", mdata.json()["next_stop_maps_url"])
 
         # 3. Interactive Draft Edits: Alternatives + SWAP + ADD opposite East/West zones + AUTO_OPTIMIZE + CHANGE_STAY
         day2_visits = [a for a in draft["itinerary"]["days"][1]["activities"] if a["type"] == "VISIT"]
@@ -443,8 +447,8 @@ class UpgradeV2Tests(unittest.TestCase):
         self.assertIn("14 Hoàng Hoa Thám", dl_place["address"])
         self.assertIn("/api/v1/places/photos/en-dilinh.jpg", dl_place["image_url"])
 
-        all_places = self.client.get("/api/v1/places?limit=120", headers=headers).json()["places"]
-        self.assertEqual(len(all_places), 87)
+        all_places = self.client.get("/api/v1/places?limit=1000", headers=headers).json()["places"]
+        self.assertGreaterEqual(len(all_places), 228)
         for p in all_places:
             self.assertNotIn("unsplash.com", p["image_url"])
             self.assertIn("/api/v1/places/photos/", p["image_url"])

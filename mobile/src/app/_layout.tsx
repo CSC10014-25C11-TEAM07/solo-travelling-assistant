@@ -1,3 +1,5 @@
+import '@/global.css';
+
 import {
   BeVietnamPro_400Regular,
   BeVietnamPro_500Medium,
@@ -6,33 +8,47 @@ import {
   BeVietnamPro_800ExtraBold,
 } from '@expo-google-fonts/be-vietnam-pro';
 import {
-  JetBrainsMono_500Medium,
-  JetBrainsMono_700Bold,
-} from '@expo-google-fonts/jetbrains-mono';
-import {
-  PlayfairDisplay_600SemiBold,
-  PlayfairDisplay_600SemiBold_Italic,
-  PlayfairDisplay_700Bold,
-} from '@expo-google-fonts/playfair-display';
+  DancingScript_600SemiBold,
+  DancingScript_700Bold,
+} from '@expo-google-fonts/dancing-script';
 import { useFonts } from 'expo-font';
 import { Stack, router, useSegments } from 'expo-router';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { token } from '@/features/plan/api';
 import { PlanProvider } from '@/features/plan/state';
-import { AssistantProvider } from '@/features/v2/context';
+import { TravelProvider, useTravel } from '@/features/travel/context';
 import { ThemeProvider, useAppTheme } from '@/theme/ThemeProvider';
 
 function SessionGuard() {
   const segments = useSegments();
+  const { refreshAll, profile } = useTravel();
+  const hydratedRef = useRef(false);
+
   useEffect(() => {
     let active = true;
     const page = String(segments[0] || '');
-    if (!page || page === 'login' || page === 'register') return;
+    if (page === 'login' || page === 'register') {
+      hydratedRef.current = false;
+      return;
+    }
     token()
       .then(t => {
-        if (active && !t) router.replace('/login');
+        if (!active) return;
+        if (!t) {
+          router.replace('/login');
+        } else if (!hydratedRef.current) {
+          hydratedRef.current = true;
+          void refreshAll().then(prof => {
+            if (!active) return;
+            if (prof && prof.onboarding_completed === false && page !== 'onboarding') {
+              router.replace('/onboarding');
+            }
+          });
+        } else if (profile && profile.onboarding_completed === false && page !== 'onboarding') {
+          router.replace('/onboarding');
+        }
       })
       .catch(() => {
         if (active) router.replace('/login');
@@ -40,7 +56,8 @@ function SessionGuard() {
     return () => {
       active = false;
     };
-  }, [segments]);
+  }, [segments, refreshAll, profile]);
+
   return null;
 }
 
@@ -54,33 +71,32 @@ function ThemedRootStack() {
           headerShown: false,
           contentStyle: { backgroundColor: theme.bg },
         }}
-      />
+      >
+        <Stack.Screen name="onboarding" options={{ animation: 'fade' }} />
+        <Stack.Screen name="search" options={{ animation: 'fade_from_bottom' }} />
+      </Stack>
     </>
   );
 }
 
 export default function Layout() {
-  // Load Triple-Voice Editorial fonts asynchronously without blocking app startup
   useFonts({
-    PlayfairDisplay_600SemiBold,
-    PlayfairDisplay_700Bold,
-    PlayfairDisplay_600SemiBold_Italic,
     BeVietnamPro_400Regular,
     BeVietnamPro_500Medium,
     BeVietnamPro_600SemiBold,
     BeVietnamPro_700Bold,
     BeVietnamPro_800ExtraBold,
-    JetBrainsMono_500Medium,
-    JetBrainsMono_700Bold,
+    DancingScript_600SemiBold,
+    DancingScript_700Bold,
   });
 
   return (
     <SafeAreaProvider>
       <ThemeProvider>
         <PlanProvider>
-          <AssistantProvider>
+          <TravelProvider>
             <ThemedRootStack />
-          </AssistantProvider>
+          </TravelProvider>
         </PlanProvider>
       </ThemeProvider>
     </SafeAreaProvider>

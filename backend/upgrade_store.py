@@ -6,15 +6,19 @@ from __future__ import annotations
 
 import json
 import math
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+import auth
 import itinerary_store as store
+import location_metadata as loc_meta
 
 ROOT = Path(__file__).resolve().parent
 RICH_CATALOG_PATH = ROOT / "data" / "dalat_rich_catalog.json"
+KNOWLEDGE_BASE_PATH = ROOT / "data" / "dalat_knowledge_base.json"
 
 DEFAULT_RIDER_PROFILE: dict[str, Any] = {
     "display_name": "",
@@ -41,13 +45,204 @@ def initialize_upgrade_db() -> None:
         cols = {row["name"] for row in db.execute("PRAGMA table_info(itinerary_metadata)").fetchall()}
         if "extra_config_json" not in cols:
             db.execute("ALTER TABLE itinerary_metadata ADD COLUMN extra_config_json TEXT NOT NULL DEFAULT '{}'")
+        jcols = {row["name"] for row in db.execute("PRAGMA table_info(trip_journal_entries)").fetchall()}
+        if "expense_category" not in jcols:
+            db.execute("ALTER TABLE trip_journal_entries ADD COLUMN expense_category TEXT NOT NULL DEFAULT 'OTHER'")
+        cp_cols = {row["name"] for row in db.execute("PRAGMA table_info(custom_places)").fetchall()}
+        for col, decl in (
+            ("zone_id", "TEXT NOT NULL DEFAULT 'city_center'"),
+            ("route_tag", "TEXT NOT NULL DEFAULT 'central_loop'"),
+            ("elevation_level", "INTEGER NOT NULL DEFAULT 2"),
+            ("time_of_day_tags_json", "TEXT NOT NULL DEFAULT '[\"morning\",\"afternoon\"]'"),
+            ("sunset_sunrise_dependent", "INTEGER NOT NULL DEFAULT 0"),
+            ("celestial_window", "TEXT"),
+            ("energy_level", "TEXT NOT NULL DEFAULT 'low'"),
+            ("typical_duration_min", "INTEGER NOT NULL DEFAULT 45"),
+            ("typical_duration_max", "INTEGER NOT NULL DEFAULT 90"),
+            ("venue_type", "TEXT NOT NULL DEFAULT 'mixed'"),
+            ("rain_friendly", "INTEGER NOT NULL DEFAULT 0"),
+            ("rain_tolerance_score", "REAL NOT NULL DEFAULT 0.50"),
+            ("solo_vibe", "TEXT NOT NULL DEFAULT 'neutral'"),
+            ("solo_suitability_score", "REAL NOT NULL DEFAULT 0.75"),
+            ("safety_level_night", "INTEGER NOT NULL DEFAULT 4"),
+            ("safety_score_night", "REAL NOT NULL DEFAULT 0.80"),
+        ):
+            if col not in cp_cols:
+                db.execute(f"ALTER TABLE custom_places ADD COLUMN {col} {decl}")
+        db.execute(
+            """
+            CREATE TABLE IF NOT EXISTS catalog_places_overrides (
+                place_id TEXT PRIMARY KEY,
+                payload_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+
+
+def get_uploaded_photos_dir() -> Path:
+    """Persistent photo storage outside ~/solo-deploy so admin-imported photos survive releases."""
+    env_dir = (os.environ.get("STA_UPLOADED_PHOTOS_DIR") or "").strip()
+    if env_dir:
+        return Path(env_dir).expanduser().resolve()
+    return (Path(auth.DB_PATH).resolve().parent / "place_photos").resolve()
 
 
 @lru_cache(maxsize=1)
-def load_rich_catalog() -> list[dict[str, Any]]:
+def load_knowledge_base() -> list[dict[str, Any]]:
+    if not KNOWLEDGE_BASE_PATH.is_file():
+        return []
+    return json.loads(KNOWLEDGE_BASE_PATH.read_text(encoding="utf-8-sig"))
+
+
+def infer_active_rider_position(
+    itinerary: dict[str, Any] | None,
+    tracking: dict[str, Any] | None,
+    catalog: dict[str, dict[str, Any]],
+    *,
+    metadata: dict[str, Any] | None = None,
+    day_number: int | None = None,
+    explicit_lat: float | None = None,
+    explicit_lng: float | None = None,
+) -> tuple[float, float, str]:
+    """Resolve the rider's most accurate active coordinates without falling back to stale HCMC GPS.
+
+    Returns (lat, lng, source_label).
+    """
+    dalat_center = (11.9422, 108.4369)
+    stay_pid = (metadata or {}).get("stay_place_id")
+    stay_place = catalog.get(stay_pid) if stay_pid else None
+    custom_stay = (metadata or {}).get("custom_stay")
+    if stay_place:
+        stay_coords = (float(stay_place["lat"]), float(stay_place["lng"]))
+    elif custom_stay and custom_stay.get("lat") is not None and custom_stay.get("lng") is not None:
+        stay_coords = (float(custom_stay["lat"]), float(custom_stay["lng"]))
+    else:
+        stay_coords = dalat_center
+
+    origin = (metadata or {}).get("origin") or {}
+    origin_coords = (
+        float(origin.get("lat") or 10.7800),
+        float(origin.get("lng") or 106.7000),
+    )
+
+    if tracking and tracking.get("simulation_enabled"):
+        return (float(tracking["current_lat"]), float(tracking["current_lng"]), "SIMULATION")
+
+    days = (itinerary or {}).get("days") or []
+    total_days = len(days)
+    target_day_num = day_number or (tracking.get("active_day_number") if tracking else 1) or 1
+    target_day = next((d for d in days if d["day_number"] == target_day_num), days[0] if days else None)
+
+    # Find latest DONE activity with known coordinates on target_day (or across itinerary)
+    last_done_coords: tuple[float, float] | None = None
+    last_done_name = ""
+    if target_day:
+        for act in target_day.get("activities", []):
+            if act.get("status") == "DONE" and act.get("place_id") and act["place_id"] in catalog:
+                pl = catalog[act["place_id"]]
+                last_done_coords = (float(pl["lat"]), float(pl["lng"]))
+                last_done_name = pl["name"]
+    if last_done_coords is None and days:
+        for d in days:
+            if d["day_number"] > target_day_num:
+                break
+            for act in d.get("activities", []):
+                if act.get("status") == "DONE" and act.get("place_id") and act["place_id"] in catalog:
+                    pl = catalog[act["place_id"]]
+                    last_done_coords = (float(pl["lat"]), float(pl["lng"]))
+                    last_done_name = pl["name"]
+
+    is_dalat_day = total_days >= 3 and 1 < target_day_num < total_days
+    is_day1_up = target_day_num == 1
+    is_return_down = total_days >= 2 and target_day_num == total_days
+
+    # Candidate GPS from caller or persisted tracking state
+    cand_lat = explicit_lat if explicit_lat is not None else (float(tracking["current_lat"]) if tracking and tracking.get("updated_at") else None)
+    cand_lng = explicit_lng if explicit_lng is not None else (float(tracking["current_lng"]) if tracking and tracking.get("updated_at") else None)
+
+    if is_dalat_day:
+        # On a Da Lat exploration day, if GPS is remotely stuck > 35km away (e.g. tester in HCMC), anchor to last DONE stop or Stay!
+        if cand_lat is not None and cand_lng is not None and haversine_km(cand_lat, cand_lng, dalat_center[0], dalat_center[1]) <= 35.0:
+            return (cand_lat, cand_lng, "LIVE_GPS_DALAT")
+        if last_done_coords is not None and haversine_km(last_done_coords[0], last_done_coords[1], dalat_center[0], dalat_center[1]) <= 35.0:
+            return (last_done_coords[0], last_done_coords[1], f"LAST_CHECKIN:{last_done_name}")
+        return (stay_coords[0], stay_coords[1], "STAY_ANCHOR")
+
+    if is_day1_up:
+        # Heading UP toward Da Lat: if last DONE stop is meaningfully closer to Da Lat than stale GPS, trust last DONE stop!
+        if last_done_coords is not None:
+            done_dist_dl = haversine_km(last_done_coords[0], last_done_coords[1], dalat_center[0], dalat_center[1])
+            if cand_lat is not None and cand_lng is not None:
+                cand_dist_dl = haversine_km(cand_lat, cand_lng, dalat_center[0], dalat_center[1])
+                if cand_dist_dl <= done_dist_dl + 15.0:
+                    return (cand_lat, cand_lng, "LIVE_GPS_CORRIDOR")
+            return (last_done_coords[0], last_done_coords[1], f"LAST_CHECKIN:{last_done_name}")
+        if cand_lat is not None and cand_lng is not None:
+            return (cand_lat, cand_lng, "LIVE_GPS_CORRIDOR")
+        return (origin_coords[0], origin_coords[1], "ORIGIN_ANCHOR")
+
+    if is_return_down:
+        # Heading DOWN toward HCMC: if last DONE stop is closer to HCMC than stale GPS, trust last DONE stop!
+        if last_done_coords is not None:
+            done_dist_hcmc = haversine_km(last_done_coords[0], last_done_coords[1], origin_coords[0], origin_coords[1])
+            if cand_lat is not None and cand_lng is not None:
+                cand_dist_hcmc = haversine_km(cand_lat, cand_lng, origin_coords[0], origin_coords[1])
+                if cand_dist_hcmc <= done_dist_hcmc + 15.0:
+                    return (cand_lat, cand_lng, "LIVE_GPS_RETURN")
+            return (last_done_coords[0], last_done_coords[1], f"LAST_CHECKIN:{last_done_name}")
+        if cand_lat is not None and cand_lng is not None:
+            return (cand_lat, cand_lng, "LIVE_GPS_RETURN")
+        return (stay_coords[0], stay_coords[1], "STAY_ANCHOR")
+
+    if cand_lat is not None and cand_lng is not None:
+        return (cand_lat, cand_lng, "LIVE_GPS")
+    return (dalat_center[0], dalat_center[1], "DALAT_DEFAULT")
+
+
+@lru_cache(maxsize=1)
+def _load_base_rich_catalog() -> list[dict[str, Any]]:
     if not RICH_CATALOG_PATH.is_file():
         return []
     return json.loads(RICH_CATALOG_PATH.read_text(encoding="utf-8-sig"))
+
+
+def list_catalog_overrides() -> list[dict[str, Any]]:
+    try:
+        with store.connect() as db:
+            rows = db.execute(
+                "SELECT payload_json FROM catalog_places_overrides ORDER BY updated_at ASC, place_id ASC"
+            ).fetchall()
+        return [json.loads(r["payload_json"]) for r in rows]
+    except Exception:
+        return []
+
+
+def upsert_catalog_overrides(places: list[dict[str, Any]]) -> None:
+    if not places:
+        return
+    now = store.utc_now()
+    with store.connect() as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        for pl in places:
+            db.execute(
+                """
+                INSERT INTO catalog_places_overrides (place_id, payload_json, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(place_id) DO UPDATE SET
+                    payload_json = excluded.payload_json,
+                    updated_at = excluded.updated_at
+                """,
+                (pl["place_id"], json.dumps(pl, ensure_ascii=False), now),
+            )
+
+
+def load_rich_catalog() -> list[dict[str, Any]]:
+    """Return base JSON catalog merged live with dynamic SQLite overrides (zero server reload needed)."""
+    merged: dict[str, dict[str, Any]] = {item["place_id"]: item for item in _load_base_rich_catalog()}
+    for override in list_catalog_overrides():
+        merged[override["place_id"]] = override
+    return list(merged.values())
 
 
 def rich_catalog_by_id(user_id: str | None = None) -> dict[str, dict[str, Any]]:
@@ -87,7 +282,9 @@ def list_custom_places(user_id: str) -> list[dict[str, Any]]:
     result = []
     for r in rows:
         dist_center = round(haversine_km(r["lat"], r["lng"], 11.9424, 108.4375), 1)
-        result.append({
+        keys = set(r.keys())
+        oh = json.loads(r["opening_hours_json"])
+        base = {
             "place_id": r["place_id"],
             "name": r["name"],
             "category": r["category"],
@@ -106,7 +303,8 @@ def list_custom_places(user_id: str) -> list[dict[str, Any]]:
             "interests": json.loads(r["interests_json"]),
             "best_time_of_day": ["MORNING", "AFTERNOON"],
             "visit_duration_minutes": r["visit_duration_minutes"],
-            "opening_hours": json.loads(r["opening_hours_json"]),
+            "opening_hours": oh,
+            "operating_hours": oh,
             "social_highlights": json.loads(r["social_highlights_json"]),
             "solo_tips": r["solo_tips"],
             "warnings": json.loads(r["warnings_json"]),
@@ -118,13 +316,45 @@ def list_custom_places(user_id: str) -> list[dict[str, Any]]:
             "verified_source": r["source_platform"] or "USER_CUSTOM",
             "source_platform": r["source_platform"],
             "is_custom": True,
-        })
+        }
+        if "zone_id" in keys:
+            base.update({
+                "zone_id": r["zone_id"],
+                "route_tag": r["route_tag"],
+                "elevation_level": int(r["elevation_level"]),
+                "elevation_tier": loc_meta.ELEVATION_TIERS.get(int(r["elevation_level"]), "gentle"),
+                "time_of_day_tags": json.loads(r["time_of_day_tags_json"]),
+                "sunset_sunrise_dependent": bool(r["sunset_sunrise_dependent"]),
+                "celestial_window": r["celestial_window"],
+                "energy_level": r["energy_level"],
+                "typical_duration_min": int(r["typical_duration_min"]),
+                "typical_duration_max": int(r["typical_duration_max"]),
+                "venue_type": r["venue_type"],
+                "rain_friendly": bool(r["rain_friendly"]),
+                "rain_tolerance_score": float(r["rain_tolerance_score"]),
+                "solo_vibe": r["solo_vibe"],
+                "solo_suitability_score": float(r["solo_suitability_score"]),
+                "safety_level_night": int(r["safety_level_night"]),
+                "safety_score_night": float(r["safety_score_night"]),
+            })
+        result.append(base)
     return result
 
 
 def save_custom_place(user_id: str, data: dict[str, Any]) -> dict[str, Any]:
     place_id = data.get("place_id") or f"USR-{uuid4().hex[:8].upper()}"
     now = store.utc_now()
+    meta = loc_meta.derive_location_metadata(
+        {
+            **data,
+            "place_id": place_id,
+            "lat": float(data.get("lat", 11.9404)),
+            "lng": float(data.get("lng", 108.4583)),
+            "opening_hours": data.get("opening_hours", {"open": "07:00", "close": "21:30"}),
+        },
+        destination_id="dalat",
+        refine_existing=False,
+    )
     with store.connect() as db, db:
         db.execute(
             """
@@ -133,8 +363,13 @@ def save_custom_place(user_id: str, data: dict[str, Any]) -> dict[str, Any]:
                 environment, road_difficulty, solo_friendly, price_min_vnd, price_max_vnd,
                 interests_json, visit_duration_minutes, opening_hours_json,
                 social_highlights_json, solo_tips, warnings_json,
-                source_platform, raw_review_excerpt, image_url, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                source_platform, raw_review_excerpt, image_url,
+                zone_id, route_tag, elevation_level, time_of_day_tags_json,
+                sunset_sunrise_dependent, celestial_window, energy_level,
+                typical_duration_min, typical_duration_max, venue_type,
+                rain_friendly, rain_tolerance_score, solo_vibe,
+                solo_suitability_score, safety_level_night, safety_score_night, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 place_id,
@@ -145,20 +380,36 @@ def save_custom_place(user_id: str, data: dict[str, Any]) -> dict[str, Any]:
                 data.get("address", "Đà Lạt, Lâm Đồng"),
                 float(data.get("lat", 11.9404)),
                 float(data.get("lng", 108.4583)),
-                data.get("environment", "MIXED"),
+                data.get("environment", meta["venue_type"].upper()),
                 data.get("road_difficulty", "EASY"),
                 1 if data.get("solo_friendly", True) else 0,
                 int(data.get("price_min_vnd", 45000)),
                 int(data.get("price_max_vnd", 90000)),
                 json.dumps(data.get("interests", ["coffee"]), ensure_ascii=False),
                 int(data.get("visit_duration_minutes", 60)) if data.get("category") != "STAY" else None,
-                json.dumps(data.get("opening_hours", {"open": "07:00", "close": "21:30"}), ensure_ascii=False),
+                json.dumps(meta["operating_hours"], ensure_ascii=False),
                 json.dumps(data.get("social_highlights", []), ensure_ascii=False),
                 data.get("solo_tips", ""),
                 json.dumps(data.get("warnings", []), ensure_ascii=False),
                 data.get("source_platform", "SOCIAL_REVIEW"),
                 data.get("raw_review_excerpt", ""),
                 data.get("image_url", ""),
+                meta["zone_id"],
+                meta["route_tag"],
+                meta["elevation_level"],
+                json.dumps(meta["time_of_day_tags"], ensure_ascii=False),
+                1 if meta["sunset_sunrise_dependent"] else 0,
+                meta["celestial_window"],
+                meta["energy_level"],
+                meta["typical_duration_min"],
+                meta["typical_duration_max"],
+                meta["venue_type"],
+                1 if meta["rain_friendly"] else 0,
+                meta["rain_tolerance_score"],
+                meta["solo_vibe"],
+                meta["solo_suitability_score"],
+                meta["safety_level_night"],
+                meta["safety_score_night"],
                 now,
             ),
         )
@@ -658,17 +909,21 @@ def add_journal_entry(
     place_name: str = "",
     mood: str = "GREAT",
     actual_cost_vnd: int = 0,
+    expense_category: str = "OTHER",
 ) -> dict[str, Any]:
     entry_id = str(uuid4())
     now = store.utc_now()
+    cat = (expense_category or "OTHER").upper()
+    if cat not in ("FUEL", "STAY", "FOOD", "COFFEE_TICKET", "REPAIR_OTHER", "OTHER"):
+        cat = "OTHER"
     with store.connect() as db, db:
         db.execute(
             """
             INSERT INTO trip_journal_entries (
-                entry_id, itinerary_id, activity_id, place_name, note, mood, actual_cost_vnd, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                entry_id, itinerary_id, activity_id, place_name, note, mood, actual_cost_vnd, expense_category, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (entry_id, itinerary_id, activity_id, place_name, note, mood, max(0, int(actual_cost_vnd)), now),
+            (entry_id, itinerary_id, activity_id, place_name, note, mood, max(0, int(actual_cost_vnd)), cat, now),
         )
     return {
         "entry_id": entry_id,
@@ -678,6 +933,7 @@ def add_journal_entry(
         "note": note,
         "mood": mood,
         "actual_cost_vnd": max(0, int(actual_cost_vnd)),
+        "expense_category": cat,
         "created_at": now,
     }
 
@@ -688,4 +944,20 @@ def list_journal_entries(itinerary_id: str) -> list[dict[str, Any]]:
             "SELECT * FROM trip_journal_entries WHERE itinerary_id = ? ORDER BY created_at DESC",
             (itinerary_id,),
         ).fetchall()
-    return [dict(r) for r in rows]
+    out = []
+    for r in rows:
+        item = dict(r)
+        item.setdefault("expense_category", "OTHER")
+        if not item.get("expense_category"):
+            item["expense_category"] = "OTHER"
+        out.append(item)
+    return out
+
+
+def delete_journal_entry(itinerary_id: str, entry_id: str) -> bool:
+    with store.connect() as db, db:
+        cur = db.execute(
+            "DELETE FROM trip_journal_entries WHERE itinerary_id = ? AND entry_id = ?",
+            (itinerary_id, entry_id),
+        )
+        return cur.rowcount > 0

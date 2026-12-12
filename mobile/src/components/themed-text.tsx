@@ -1,7 +1,8 @@
-import { Platform, StyleSheet, Text, type TextProps } from 'react-native';
+import { StyleSheet, Text, type TextProps } from 'react-native';
 
-import { Fonts, ThemeColor } from '@/constants/theme';
+import { ThemeColor } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { fonts } from '@/theme/tokens';
 
 export type ThemedTextProps = TextProps & {
   type?: 'default' | 'title' | 'small' | 'smallBold' | 'subtitle' | 'link' | 'linkPrimary' | 'code';
@@ -16,42 +17,43 @@ export function ThemedText({ style, type = 'default', themeColor, ...rest }: The
 
 const styles = StyleSheet.create({
   small: {
+    fontFamily: fonts.sansMedium,
     fontSize: 14,
-    lineHeight: 20,
-    fontWeight: 500,
+    lineHeight: 22,
   },
   smallBold: {
+    fontFamily: fonts.sansBold,
     fontSize: 14,
-    lineHeight: 20,
-    fontWeight: 700,
+    lineHeight: 22,
   },
   default: {
+    fontFamily: fonts.sans,
     fontSize: 16,
-    lineHeight: 24,
-    fontWeight: 500,
+    lineHeight: 26,
   },
   title: {
+    fontFamily: fonts.sansBold,
     fontSize: 48,
-    fontWeight: 600,
-    lineHeight: 52,
+    lineHeight: 56,
   },
   subtitle: {
+    fontFamily: fonts.sansSemiBold,
     fontSize: 32,
-    lineHeight: 44,
-    fontWeight: 600,
+    lineHeight: 46,
   },
   link: {
+    fontFamily: fonts.sansMedium,
     lineHeight: 30,
     fontSize: 14,
   },
   linkPrimary: {
+    fontFamily: fonts.sansSemiBold,
     lineHeight: 30,
     fontSize: 14,
-    color: '#3c87f7',
+    color: '#08519C',
   },
   code: {
-    fontFamily: Fonts.mono,
-    fontWeight: Platform.select({ android: 700 }) ?? 500,
+    fontFamily: fonts.sansMedium,
     fontSize: 12,
   },
 });

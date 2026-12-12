@@ -1,16 +1,20 @@
 """F01 contract: GET recommendations, repeated interests, authenticated, max 3."""
 
+import base64
 from functools import lru_cache
+import hmac
 from importlib import import_module
+import os
 from pathlib import Path
 import re
-from typing import Annotated
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
+import catalog_import_utils as ciu
 from place_catalog import PlaceCatalog
 from place_models import INTEREST_LABELS
 import upgrade_store as ustore
@@ -116,7 +120,7 @@ def list_rich_places(
     lat: float | None = Query(default=None),
     lng: float | None = Query(default=None),
     radius_km: float | None = Query(default=None, gt=0),
-    limit: int = Query(default=100, ge=1, le=200),
+    limit: int = Query(default=1000, ge=1, le=2000),
     account=Depends(authenticate),
 ):
     if isinstance(account, JSONResponse):
@@ -144,17 +148,169 @@ def list_rich_places(
 def get_place_photo(filename: str):
     if not re.fullmatch(r"[a-z0-9_-]+\.(jpg|jpeg|png|webp)", filename):
         return JSONResponse(status_code=404, content={"code": "NOT_FOUND", "message": "Không tìm thấy ảnh."})
-    path = (PLACES_PHOTOS_DIR / filename).resolve()
-    if not path.is_relative_to(PLACES_PHOTOS_DIR) or not path.is_file():
-        return JSONResponse(status_code=404, content={"code": "NOT_FOUND", "message": "Không tìm thấy ảnh."})
-    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=2592000"})
+
+    # Prefer persistent uploaded photos directory (survives PythonAnywhere release swaps), then bundled static dir
+    uploaded_dir = ustore.get_uploaded_photos_dir()
+    for base_dir in (uploaded_dir, PLACES_PHOTOS_DIR):
+        if not base_dir.is_dir():
+            continue
+        candidate = base_dir / filename
+        if candidate.is_symlink():
+            continue
+        resolved = candidate.resolve()
+        if resolved.is_relative_to(base_dir) and resolved.is_file():
+            return FileResponse(
+                resolved,
+                media_type=ciu.media_type_for_filename(filename),
+                headers={"Cache-Control": "public, max-age=86400"},
+            )
+    return JSONResponse(status_code=404, content={"code": "NOT_FOUND", "message": "Không tìm thấy ảnh."})
+
+
+def _verify_admin_import_token(x_admin_token: str | None) -> JSONResponse | None:
+    expected = (os.environ.get("STA_ADMIN_IMPORT_TOKEN") or "").strip()
+    if not expected:
+        return JSONResponse(
+            status_code=503,
+            content={
+                "code": "ADMIN_IMPORT_DISABLED",
+                "message": "Tính năng nạp danh mục quản trị chưa được bật (thiếu STA_ADMIN_IMPORT_TOKEN trên backend).",
+            },
+        )
+    provided = (x_admin_token or "").strip()
+    if not provided or not hmac.compare_digest(provided, expected):
+        return JSONResponse(
+            status_code=401,
+            content={
+                "code": "INVALID_ADMIN_TOKEN",
+                "message": "Admin token không hợp lệ.",
+            },
+        )
+    return None
+
+
+class AdminImportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    places: list[dict[str, Any]] = Field(min_length=1, max_length=250)
+    photos_base64: dict[str, str] = Field(default_factory=dict)
+    dry_run: bool = False
+    skip_invalid: bool = False
+
+
+@router.post("/admin/import")
+def admin_import_places(
+    payload: AdminImportRequest,
+    x_admin_token: Annotated[str | None, Header(alias="X-Admin-Token")] = None,
+):
+    auth_err = _verify_admin_import_token(x_admin_token)
+    if auth_err is not None:
+        return auth_err
+
+    # Validate uploaded photos first
+    decoded_photos: dict[str, bytes] = {}
+    photo_errors: list[str] = []
+    for raw_name, b64_data in payload.photos_base64.items():
+        try:
+            raw_bytes = base64.b64decode(b64_data, validate=True)
+        except Exception:
+            photo_errors.append(f"Ảnh '{raw_name}': nội dung base64 không hợp lệ.")
+            continue
+        ok, info, safe_name = ciu.validate_photo_bytes(raw_name, raw_bytes)
+        if not ok:
+            photo_errors.append(info)
+            continue
+        decoded_photos[safe_name] = raw_bytes
+
+    if photo_errors:
+        return JSONResponse(
+            status_code=422,
+            content={
+                "code": "INVALID_PHOTO_PAYLOAD",
+                "message": "Có ảnh không hợp lệ trong gói import.",
+                "errors": photo_errors,
+            },
+        )
+
+    existing_by_id = {item["place_id"]: dict(item) for item in ustore.load_rich_catalog()}
+    accepted: list[dict[str, Any]] = []
+    inserted_ids: list[str] = []
+    updated_ids: list[str] = []
+    row_errors: list[str] = []
+
+    for idx, raw_row in enumerate(payload.places, start=1):
+        row_label = str(raw_row.get("_row_label") or f"Dòng {idx}")
+        normalized, err, action = ciu.normalize_and_validate_place(
+            raw_row, existing_by_id, row_label=row_label
+        )
+        if err or normalized is None:
+            row_errors.append(err or f"{row_label}: lỗi không xác định.")
+            continue
+        accepted.append(normalized)
+        existing_by_id[normalized["place_id"]] = normalized
+        if action == "UPDATE":
+            updated_ids.append(normalized["place_id"])
+        else:
+            inserted_ids.append(normalized["place_id"])
+
+    if row_errors and not payload.skip_invalid:
+        return JSONResponse(
+            status_code=422,
+            content={
+                "code": "VALIDATION_ERROR",
+                "message": f"Phát hiện {len(row_errors)} dòng lỗi; chưa ghi dữ liệu nào.",
+                "dry_run": payload.dry_run,
+                "errors": row_errors,
+                "valid_count": len(accepted),
+            },
+        )
+
+    saved_photos: list[str] = []
+    if not payload.dry_run and accepted:
+        if decoded_photos:
+            photos_dir = ustore.get_uploaded_photos_dir()
+            photos_dir.mkdir(parents=True, exist_ok=True)
+            for fname, data in decoded_photos.items():
+                dest = (photos_dir / fname).resolve()
+                if dest.is_relative_to(photos_dir):
+                    dest.write_bytes(data)
+                    saved_photos.append(fname)
+        ustore.upsert_catalog_overrides(accepted)
+
+    return {
+        "dry_run": payload.dry_run,
+        "inserted_count": len(inserted_ids),
+        "updated_count": len(updated_ids),
+        "skipped_count": len(row_errors),
+        "inserted_ids": inserted_ids,
+        "updated_ids": updated_ids,
+        "saved_photos": saved_photos,
+        "errors": row_errors,
+        "total_catalog_count": len(existing_by_id),
+    }
+
+
+@router.get("/admin/export")
+def admin_export_overrides(
+    x_admin_token: Annotated[str | None, Header(alias="X-Admin-Token")] = None,
+):
+    auth_err = _verify_admin_import_token(x_admin_token)
+    if auth_err is not None:
+        return auth_err
+    overrides = ustore.list_catalog_overrides()
+    merged = ustore.load_rich_catalog()
+    return {
+        "overrides_count": len(overrides),
+        "total_catalog_count": len(merged),
+        "overrides": overrides,
+    }
 
 
 @router.get("/categories/summary")
 def place_categories_summary(account=Depends(authenticate)):
     if isinstance(account, JSONResponse):
         return account
-    all_places = ustore.query_rich_places(user_id=account["user_id"], limit=200)
+    all_places = ustore.query_rich_places(user_id=account["user_id"], limit=2000)
     counts: dict[str, int] = {}
     for item in all_places:
         cat = item["category"]

@@ -1,4 +1,5 @@
 import {
+  AirplaneTilt,
   ArrowLeft,
   ArrowRight,
   ArrowsClockwise,
@@ -7,8 +8,10 @@ import {
   Article,
   BookOpen,
   Broadcast,
+  Bus,
   CalendarBlank,
   Camera,
+  Car,
   CaretDown,
   CaretRight,
   CaretUp,
@@ -27,6 +30,7 @@ import {
   Compass,
   Cpu,
   DeviceMobile,
+  DotsThree,
   Drop,
   Eye,
   EyeSlash,
@@ -37,6 +41,7 @@ import {
   Gauge,
   Globe,
   GpsFix,
+  Heart,
   House,
   Info,
   Leaf,
@@ -52,10 +57,12 @@ import {
   Mountains,
   NavigationArrow,
   PaperPlaneTilt,
+  PencilSimple,
   Phone,
   Plus,
   PlusCircle,
   PushPin,
+  ShareNetwork,
   ShieldCheck,
   SignIn,
   SignOut,
@@ -66,9 +73,12 @@ import {
   Square,
   SquaresFour,
   Star,
+  SuitcaseSimple,
   Sun,
   Tag,
   Thermometer,
+  Ticket,
+  Train,
   Trash,
   TreeEvergreen,
   TrendUp,
@@ -85,6 +95,7 @@ import {
 import type { ComponentType } from 'react';
 
 import type { AppIconName } from '@/theme/tokens';
+import { resolveFlatIconWeight } from '@/utils/icon-style';
 
 const ICON_MAP: Record<AppIconName, ComponentType<IconProps>> = {
   compass: Compass,
@@ -167,13 +178,23 @@ const ICON_MAP: Record<AppIconName, ComponentType<IconProps>> = {
   mountains: Mountains,
   thermometer: Thermometer,
   wind: Wind,
+  heart: Heart,
+  airplane: AirplaneTilt,
+  car: Car,
+  bus: Bus,
+  train: Train,
+  suitcase: SuitcaseSimple,
+  ticket: Ticket,
+  pencil: PencilSimple,
+  share: ShareNetwork,
+  dotsThree: DotsThree,
 };
 
 export function AppIcon({
   name,
   size = 18,
   color,
-  weight = 'duotone',
+  weight = 'fill',
 }: {
   name: AppIconName;
   size?: number;
@@ -181,5 +202,5 @@ export function AppIcon({
   weight?: IconWeight;
 }) {
   const IconComp = ICON_MAP[name] ?? Compass;
-  return <IconComp size={size} color={color} weight={weight} />;
+  return <IconComp size={size} color={color} weight={resolveFlatIconWeight(weight, name)} />;
 }

@@ -454,6 +454,26 @@ def _two_opt_sequence(
     return ordered
 
 
+def _is_afternoon_only_snack(place: dict[str, Any]) -> bool:
+    best = set(place.get("best_time_of_day", []))
+    name_low = (place.get("name") or "").lower()
+    if any(k in name_low for k in ("kem bơ", "bánh tráng nướng", "sữa đậu nành", "chè hé")):
+        return True
+    return "MORNING" not in best and "AFTERNOON" in best and place.get("category") == "FOOD"
+
+
+def _is_evening_anchor(place: dict[str, Any]) -> bool:
+    open_m = _to_min(place.get("opening_hours", {}).get("open", "07:00"))
+    best = set(place.get("best_time_of_day", []))
+    if open_m >= _to_min("15:00") or best == {"EVENING"}:
+        return True
+    name_low = (place.get("name") or "").lower()
+    if place.get("category") == "FOOD" and "MORNING" not in best and "EVENING" in best:
+        if any(k in name_low for k in ("lẩu", "nướng", "ốc nhồi", "chợ đêm")):
+            return True
+    return False
+
+
 def _order_places_nearest_neighbor(
     stay_place: dict[str, Any],
     places: list[dict[str, Any]],
@@ -461,37 +481,95 @@ def _order_places_nearest_neighbor(
     hunt_clouds: bool = False,
 ) -> list[dict[str, Any]]:
     """Order Da Lat stops along the shortest non-zig-zag geographic arc from stay_place
-    while respecting early-morning cloud-hunting and late-evening food/night-market anchors.
+    while strictly respecting circadian rhythm:
+    Early cloud-hunt/breakfast -> Morning core -> Afternoon/snack core -> Evening dinner/night market.
     """
     if len(places) <= 1:
         return list(places)
 
     early_anchors: list[dict[str, Any]] = []
+    morning_core: list[dict[str, Any]] = []
+    afternoon_core: list[dict[str, Any]] = []
     late_anchors: list[dict[str, Any]] = []
-    core: list[dict[str, Any]] = []
 
     for p in places:
         open_m = _to_min(p.get("opening_hours", {}).get("open", "07:00"))
         best = set(p.get("best_time_of_day", []))
         if hunt_clouds and (open_m <= _to_min("05:30") or p.get("area") == "DALAT_CAUDAT") and not early_anchors:
             early_anchors.append(p)
-        elif open_m >= _to_min("15:00") or (best == {"EVENING"}):
+        elif _is_evening_anchor(p):
             late_anchors.append(p)
+        elif _is_afternoon_only_snack(p) or ("MORNING" not in best and "AFTERNOON" in best):
+            afternoon_core.append(p)
+        elif p.get("category") == "FOOD" and "MORNING" in best and "EVENING" not in best and not early_anchors:
+            # Savory breakfast food goes first in the morning
+            early_anchors.append(p)
         else:
-            core.append(p)
+            morning_core.append(p)
 
     stay_pt = (float(stay_place["lat"]), float(stay_place["lng"]))
-    core_start = (float(early_anchors[-1]["lat"]), float(early_anchors[-1]["lng"])) if early_anchors else stay_pt
-    core_end = (float(late_anchors[0]["lat"]), float(late_anchors[0]["lng"])) if late_anchors else stay_pt
+    m_start = (float(early_anchors[-1]["lat"]), float(early_anchors[-1]["lng"])) if early_anchors else stay_pt
+    m_end = (
+        (float(afternoon_core[0]["lat"]), float(afternoon_core[0]["lng"]))
+        if afternoon_core
+        else ((float(late_anchors[0]["lat"]), float(late_anchors[0]["lng"])) if late_anchors else stay_pt)
+    )
+    ordered_morning = _two_opt_sequence(m_start, morning_core, m_end)
 
-    ordered_core = _two_opt_sequence(core_start, core, core_end)
+    a_start = (
+        (float(ordered_morning[-1]["lat"]), float(ordered_morning[-1]["lng"]))
+        if ordered_morning
+        else m_start
+    )
+    a_end = (float(late_anchors[0]["lat"]), float(late_anchors[0]["lng"])) if late_anchors else stay_pt
+    ordered_afternoon = _two_opt_sequence(a_start, afternoon_core, a_end)
+
     late_start = (
-        (float(ordered_core[-1]["lat"]), float(ordered_core[-1]["lng"]))
-        if ordered_core
-        else core_start
+        (float(ordered_afternoon[-1]["lat"]), float(ordered_afternoon[-1]["lng"]))
+        if ordered_afternoon
+        else a_start
     )
     ordered_late = _two_opt_sequence(late_start, late_anchors, stay_pt)
-    return [*early_anchors, *ordered_core, *ordered_late]
+    return [*early_anchors, *ordered_morning, *ordered_afternoon, *ordered_late]
+
+
+def _select_origin_aware_corridor_stops(
+    origin_point: dict[str, Any],
+    *,
+    direction: Literal["UP", "DOWN"],
+    beginner: bool,
+    catalog: dict[str, dict[str, Any]],
+) -> list[str]:
+    """Choose realistic QL20 corridor rest stops adapted to the rider's actual origin distance from Dau Giay."""
+    dg = catalog.get("EN-DAUGIAY") or {"lat": 10.9455, "lng": 107.1452}
+    dist_to_dg_road_km = ustore.haversine_km(
+        float(origin_point["lat"]), float(origin_point["lng"]), float(dg["lat"]), float(dg["lng"])
+    ) * 1.32
+
+    if dist_to_dg_road_km >= 62.0:
+        # Central/South/West HCMC (Q1, Q7, Binh Tan, Tan Binh): ~85-110 min to exit -> anchor Dau Giay / La Nga early
+        up_stops = (
+            ["EN-DAUGIAY", "EN-MADAGUI", "BAOLOC-294A", "EN-DILINH", "CALI-417"]
+            if beginner
+            else ["CTHAO-LANGA", "BAOLOC-294A", "CALI-417"]
+        )
+    elif dist_to_dg_road_km >= 38.0:
+        # East gateway (Thu Duc, Di An, Q9, Binh Thanh): exit faster via QL1K/XLHN -> first break further along QL20 at Dinh Quan
+        up_stops = (
+            ["EN-DINHQUAN", "EN-MADAGUI", "BAOLOC-294A", "EN-DILINH", "CALI-417"]
+            if beginner
+            else ["EN-DINHQUAN", "BAOLOC-294A", "CALI-417"]
+        )
+    else:
+        # Already near Bien Hoa / Dong Nai -> push straight to Madagui foot of Bao Loc Pass
+        up_stops = (
+            ["EN-MADAGUI", "BAOLOC-294A", "EN-DILINH", "CALI-417"]
+            if beginner
+            else ["BAOLOC-294A", "CALI-417"]
+        )
+
+    up_stops = [sid for sid in up_stops if sid in catalog]
+    return up_stops if direction == "UP" else list(reversed(up_stops))
 
 
 def _build_corridor_day(
@@ -507,24 +585,16 @@ def _build_corridor_day(
     dinner_place: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build outbound (Custom TP.HCM Origin -> Da Lat) or return (Da Lat -> Custom TP.HCM Origin)
-    riding day with rider-aware rest injection along QL20.
+    riding day with origin-aware and rider-aware rest injection along QL20.
     """
     beginner = profile.get("experience_level") == "BEGINNER" or profile.get("max_continuous_ride_minutes", 90) <= 90
-
+    stops_ids = _select_origin_aware_corridor_stops(
+        origin_point, direction=direction, beginner=beginner, catalog=catalog
+    )
     if direction == "UP":
-        stops_ids = (
-            ["CTHAO-LANGA", "EN-MADAGUI", "BAOLOC-294A", "EN-DILINH", "CALI-417"]
-            if beginner
-            else ["CTHAO-LANGA", "BAOLOC-294A", "CALI-417"]
-        )
         origin = origin_point
         destination = stay_place
     else:
-        stops_ids = (
-            ["CALI-417", "EN-DILINH", "BAOLOC-294A", "EN-MADAGUI", "CTHAO-LANGA"]
-            if beginner
-            else ["CALI-417", "BAOLOC-294A", "CTHAO-LANGA"]
-        )
         origin = stay_place
         destination = origin_point
 
@@ -625,7 +695,13 @@ def _build_dalat_exploration_day(
     hunt_clouds: bool = False,
     force_include_all: bool = False,
 ) -> dict[str, Any]:
-    """Deterministic constraint-checked schedule for a full exploration day in Da Lat."""
+    """Deterministic circadian & constraint-checked schedule for a full exploration day in Da Lat.
+
+    Invariants enforced:
+    - Midday rest ('Nghỉ trưa') is ONLY scheduled at realistic midday (>= 11:30), NEVER at 09:15 AM!
+    - Afternoon snacks/desserts (e.g. Kem Bơ) NEVER start before 13:45.
+    - Evening dinner/night-market stops NEVER start before 17:30 so Day 2 doesn't end at 14:00.
+    """
     ordered = _order_places_nearest_neighbor(stay_place, selected_places, hunt_clouds=hunt_clouds)
     cursor = _to_min("05:15" if hunt_clouds else "07:45")
     deadline = _to_min("20:45" if avoid_night_riding else "21:45")
@@ -633,50 +709,71 @@ def _build_dalat_exploration_day(
     activities: list[dict[str, Any]] = []
     rest_inserted = False
 
+    def _insert_midday_rest(anchor_prev: dict[str, Any], start_clock: int, label: str) -> tuple[int, dict[str, Any]]:
+        rest_dur = max(60, min_rest_minutes)
+        dist_prev_stay = ustore.haversine_km(anchor_prev["lat"], anchor_prev["lng"], stay_place["lat"], stay_place["lng"])
+        rest_place = stay_place if dist_prev_stay <= 4.5 else anchor_prev
+        c = start_clock
+        if rest_place["place_id"] != anchor_prev["place_id"]:
+            r_travel = ustore.estimate_motorbike_minutes(anchor_prev["lat"], anchor_prev["lng"], rest_place["lat"], rest_place["lng"])
+            activities.append({
+                "type": "TRAVEL",
+                "name": f"Di chuyển {anchor_prev['name'].split('·')[0].strip()} → {rest_place['name'].split('·')[0].strip()}",
+                "place_id": None,
+                "start_time": _to_clock(c),
+                "end_time": _to_clock(c + r_travel),
+                "is_optional": False,
+            })
+            c += r_travel
+        activities.append({
+            "type": "REST",
+            "name": f"{label} · {rest_place['name']}",
+            "place_id": rest_place["place_id"],
+            "start_time": _to_clock(c),
+            "end_time": _to_clock(c + rest_dur),
+            "is_optional": False,
+        })
+        return c + rest_dur, rest_place
+
     for idx, place in enumerate(ordered):
         travel_min = ustore.estimate_motorbike_minutes(prev["lat"], prev["lng"], place["lat"], place["lng"])
         open_m = _to_min(place.get("opening_hours", {}).get("open", "07:00"))
         close_m = _to_min(place.get("opening_hours", {}).get("close", "21:30"))
         dur = int(place.get("visit_duration_minutes") or 60)
+        is_evening = _is_evening_anchor(place)
+        is_afternoon_snack = _is_afternoon_only_snack(place)
 
-        if not rest_inserted and (cursor + travel_min >= _to_min("11:45") or (len(ordered) >= 3 and idx == 2)):
-            rest_dur = max(60, min_rest_minutes)
-            # Rest along the geographic route instead of backtracking far to stay_place!
-            dist_prev_stay = ustore.haversine_km(prev["lat"], prev["lng"], stay_place["lat"], stay_place["lng"])
-            if place["category"] == "FOOD" and not force_include_all:
-                rest_place = place
-            elif dist_prev_stay <= 3.0:
-                rest_place = stay_place
-            else:
-                rest_place = prev
-            if rest_place["place_id"] != prev["place_id"]:
-                r_travel = ustore.estimate_motorbike_minutes(prev["lat"], prev["lng"], rest_place["lat"], rest_place["lng"])
-                activities.append({
-                    "type": "TRAVEL",
-                    "name": f"Di chuyển {prev['name'].split('·')[0].strip()} → {rest_place['name'].split('·')[0].strip()}",
-                    "place_id": None,
-                    "start_time": _to_clock(cursor),
-                    "end_time": _to_clock(cursor + r_travel),
-                    "is_optional": False,
-                })
-                cursor += r_travel
-                prev = rest_place
-            activities.append({
-                "type": "REST",
-                "name": f"Nghỉ trưa & nạp năng lượng · {rest_place['name']}",
-                "place_id": rest_place["place_id"],
-                "start_time": _to_clock(cursor),
-                "end_time": _to_clock(cursor + rest_dur),
-                "is_optional": False,
-            })
-            cursor += rest_dur
+        # Determine realistic earliest start for circadian fit
+        is_last_evening_eligible = (
+            idx == len(ordered) - 1
+            and len(ordered) >= 3
+            and close_m >= _to_min("20:00")
+            and (
+                place["category"] == "FOOD"
+                or "EVENING" in place.get("best_time_of_day", [])
+            )
+        )
+        target_earliest = open_m
+        if is_evening or is_last_evening_eligible:
+            target_earliest = max(open_m, _to_min("17:30"))
+        elif is_afternoon_snack:
+            target_earliest = max(open_m, _to_min("14:00"))
+
+        # Insert realistic midday rest around 11:30–14:00 (NEVER before 11:15!)
+        if not rest_inserted and (
+            (cursor + travel_min >= _to_min("11:45") and not (place["category"] == "FOOD" and not is_afternoon_snack and not is_evening and cursor + travel_min <= _to_min("12:30")))
+            or (is_afternoon_snack and cursor >= _to_min("11:15"))
+            or (is_evening and cursor < _to_min("16:30"))
+        ):
+            rest_start = max(cursor, _to_min("12:00")) if cursor >= _to_min("11:15") else _to_min("12:15")
+            cursor, prev = _insert_midday_rest(prev, rest_start, "Nghỉ trưa & hồi sức")
             rest_inserted = True
-            if rest_place["place_id"] == place["place_id"]:
-                continue
 
         travel_min = ustore.estimate_motorbike_minutes(prev["lat"], prev["lng"], place["lat"], place["lng"])
         arrival = cursor + travel_min
-        start_visit = max(arrival, open_m)
+        start_visit = max(arrival, target_earliest)
+        # If there is a natural gap before an afternoon/evening slot, depart right before start_visit
+        depart_time = max(cursor, start_visit - travel_min) if travel_min > 0 else start_visit
         end_visit = start_visit + dur
         back_home_min = ustore.estimate_motorbike_minutes(place["lat"], place["lng"], stay_place["lat"], stay_place["lng"])
 
@@ -691,8 +788,8 @@ def _build_dalat_exploration_day(
                 "type": "TRAVEL",
                 "name": f"Di chuyển {prev['name'].split('·')[0].strip()} → {place['name'].split('·')[0].strip()}",
                 "place_id": None,
-                "start_time": _to_clock(cursor),
-                "end_time": _to_clock(cursor + travel_min),
+                "start_time": _to_clock(depart_time),
+                "end_time": _to_clock(depart_time + travel_min),
                 "is_optional": False,
             })
         activities.append({
@@ -706,17 +803,14 @@ def _build_dalat_exploration_day(
         cursor = end_visit
         prev = place
 
+        # If we just finished a savory midday lunch (11:15–13:30), immediately follow with midday rest!
+        if not rest_inserted and place["category"] == "FOOD" and not is_evening and _to_min("11:30") <= cursor <= _to_min("14:00"):
+            cursor, prev = _insert_midday_rest(prev, cursor, "Nghỉ trưa & hồi sức")
+            rest_inserted = True
+
     if not rest_inserted:
-        rest_dur = max(60, min_rest_minutes)
-        activities.append({
-            "type": "REST",
-            "name": f"Nghỉ ngơi thư giãn · {stay_place['name']}",
-            "place_id": stay_place["place_id"],
-            "start_time": _to_clock(cursor),
-            "end_time": _to_clock(cursor + rest_dur),
-            "is_optional": False,
-        })
-        cursor += rest_dur
+        rest_start = max(cursor, _to_min("12:30")) if cursor < _to_min("12:00") else cursor
+        cursor, prev = _insert_midday_rest(prev, rest_start, "Nghỉ ngơi thư giãn")
 
     if prev["place_id"] != stay_place["place_id"]:
         home_min = ustore.estimate_motorbike_minutes(prev["lat"], prev["lng"], stay_place["lat"], stay_place["lng"])
@@ -802,11 +896,48 @@ def _heuristic_dalat_day_picks(
         anchor: dict[str, Any] | None = None,
         prefer_early: bool = False,
         preferred_zone: str | None = None,
+        slot_time: Literal["ANY", "MORNING", "LUNCH", "AFTERNOON", "EVENING"] = "ANY",
     ) -> dict[str, Any] | None:
         nonlocal remaining_budget, total_slots_remaining
         pool = [c for c in candidates if c["place_id"] not in used and (category is None or c["category"] == category)]
         if not pool:
             return None
+        # Enforce circadian meal/activity appropriateness so desserts never appear at 08:35 AM
+        if slot_time == "MORNING":
+            morning_pool = [
+                c for c in pool
+                if "MORNING" in c.get("best_time_of_day", [])
+                and not _is_afternoon_only_snack(c)
+                and not _is_evening_anchor(c)
+            ]
+            pool = morning_pool or pool
+        elif slot_time == "LUNCH":
+            lunch_pool = [
+                c for c in pool
+                if not _is_afternoon_only_snack(c)
+                and not _is_evening_anchor(c)
+                and _to_min(c.get("opening_hours", {}).get("open", "07:00")) <= _to_min("11:30")
+            ]
+            pool = lunch_pool or pool
+        elif slot_time == "AFTERNOON":
+            afternoon_pool = [
+                c for c in pool
+                if "AFTERNOON" in c.get("best_time_of_day", [])
+                and not _is_evening_anchor(c)
+            ]
+            pool = afternoon_pool or pool
+        elif slot_time == "EVENING":
+            strict_ev = [
+                c for c in pool
+                if _is_evening_anchor(c)
+                and _to_min(c.get("opening_hours", {}).get("close", "21:00")) >= _to_min("20:00")
+            ]
+            ev_pool = strict_ev or [
+                c for c in pool
+                if "EVENING" in c.get("best_time_of_day", [])
+                and _to_min(c.get("opening_hours", {}).get("close", "21:00")) >= _to_min("20:00")
+            ]
+            pool = ev_pool or pool
         # Avoid mixing opposite East (CAUDAT) & West (TANUNG) zones on the same day
         if anchor:
             a_area = anchor.get("area")
@@ -828,7 +959,7 @@ def _heuristic_dalat_day_picks(
             zone_match = 1 if (preferred_zone and c.get("area") == preferred_zone) else 0
             early_ok = 1 if (prefer_early and (_to_min(c.get("opening_hours", {}).get("open", "07:00")) <= _to_min("05:30") or c.get("area") == "DALAT_CAUDAT")) else 0
             indoor_ok = 1 if (prefer_indoor and c["environment"] == "INDOOR") else 0
-            ev_ok = 1 if (evening and "EVENING" in c.get("best_time_of_day", [])) else 0
+            ev_ok = 1 if ((evening or slot_time == "EVENING") and "EVENING" in c.get("best_time_of_day", [])) else 0
             interest_hits = len(interest_set.intersection(c.get("interests", [])))
             dist_pen = -(ustore.haversine_km(anchor["lat"], anchor["lng"], c["lat"], c["lng"]) / 14.0) if anchor else 0.0
             return (
@@ -857,35 +988,35 @@ def _heuristic_dalat_day_picks(
     for i, dnum in enumerate(dalat_day_numbers):
         picks = day_picks[dnum]
         day_zone = available_zones[i % len(available_zones)]
-        # Vary daily slot rhythm based on user interests so trips feel personalized
+        # Circadian slot rhythm: Morning -> Sightseeing -> Savory Lunch -> Afternoon Cafe/Activity -> Evening Dinner
         if "food" in interest_set and "coffee" not in interest_set:
             slots = [
-                ("FOOD", True, False, False),
-                ("SIGHTSEEING", False, False, hunt_clouds and i == 0),
-                ("FOOD", True, False, False),
-                ("SIGHTSEEING", has_rain_risk, False, False),
-                ("FOOD", True, True, False),
-                ("COFFEE", True, True, False),
+                ("FOOD", True, False, False, "MORNING"),
+                ("SIGHTSEEING", False, False, hunt_clouds and i == 0, "MORNING"),
+                ("FOOD", True, False, False, "LUNCH"),
+                ("SIGHTSEEING", has_rain_risk, False, False, "AFTERNOON"),
+                ("FOOD", True, True, False, "EVENING"),
+                ("COFFEE", True, True, False, "AFTERNOON"),
             ]
         elif "coffee" in interest_set and "chill" in interest_set:
             slots = [
-                ("COFFEE", False, False, hunt_clouds and i == 0),
-                ("SIGHTSEEING", False, False, False),
-                ("FOOD", True, False, False),
-                ("COFFEE", has_rain_risk, False, False),
-                ("FOOD", True, True, False),
-                ("SIGHTSEEING", has_rain_risk, False, False),
+                ("COFFEE", False, False, hunt_clouds and i == 0, "MORNING"),
+                ("SIGHTSEEING", False, False, False, "MORNING"),
+                ("FOOD", True, False, False, "LUNCH"),
+                ("COFFEE", has_rain_risk, False, False, "AFTERNOON"),
+                ("FOOD", True, True, False, "EVENING"),
+                ("SIGHTSEEING", has_rain_risk, False, False, "AFTERNOON"),
             ]
         else:
             slots = [
-                ("COFFEE" if (hunt_clouds and i == 0) else "SIGHTSEEING", False, False, hunt_clouds and i == 0),
-                ("SIGHTSEEING" if (hunt_clouds and i == 0) else "COFFEE", has_rain_risk, False, False),
-                ("FOOD", True, False, False),
-                ("SIGHTSEEING", has_rain_risk, False, False),
-                ("FOOD", True, True, False),
-                ("COFFEE", True, True, False),
+                ("COFFEE" if (hunt_clouds and i == 0) else "SIGHTSEEING", False, False, hunt_clouds and i == 0, "MORNING"),
+                ("SIGHTSEEING" if (hunt_clouds and i == 0) else "COFFEE", has_rain_risk, False, False, "MORNING"),
+                ("FOOD", True, False, False, "LUNCH"),
+                ("SIGHTSEEING", has_rain_risk, False, False, "AFTERNOON"),
+                ("FOOD", True, True, False, "EVENING"),
+                ("COFFEE", True, True, False, "AFTERNOON"),
             ]
-        for cat, indoor, ev, early in slots:
+        for cat, indoor, ev, early, slot_t in slots:
             if len(picks) >= max_stops_per_day:
                 break
             anchor = picks[-1] if picks else None
@@ -896,6 +1027,7 @@ def _heuristic_dalat_day_picks(
                 anchor=anchor,
                 prefer_early=early,
                 preferred_zone=day_zone if not anchor else None,
+                slot_time=slot_t,
             )
             if chosen:
                 picks.append(chosen)
@@ -1060,7 +1192,7 @@ def build_day_route_stops(
                 "status": a.get("status", "PENDING"),
                 "time": f"{a['start_time']}–{a['end_time']}",
                 "solo_tips": p.get("solo_tips", ""),
-                "use_coords": False,
+                "use_coords": pid in ("EN-MADAGUI", "EN-DAUGIAY", "EN-DINHQUAN"),
             }
             if stops:
                 prev = stops[-1]
@@ -1486,7 +1618,7 @@ def generate_plan_v2(payload: PlanV2Request, user_id: Annotated[str, Depends(cur
     all_dalat = [
         item for item in catalog.values()
         if item["category"] in ("COFFEE", "FOOD", "SIGHTSEEING")
-        and item.get("area") != "EN_ROUTE"
+        and item.get("area") not in ("EN_ROUTE", "HCMC")
     ]
     if profile.get("experience_level") == "BEGINNER":
         safe_dalat = [c for c in all_dalat if c.get("road_difficulty") != "STEEP_PASS" or c["place_id"] in must_ids]
@@ -1826,7 +1958,7 @@ def get_activity_alternatives(
     pool = [
         item for item in catalog.values()
         if item["category"] in ("COFFEE", "FOOD", "SIGHTSEEING")
-        and item.get("area") != "EN_ROUTE"
+        and item.get("area") not in ("EN_ROUTE", "HCMC")
         and item["place_id"] not in used_ids
     ]
     if is_beginner:
@@ -2117,7 +2249,7 @@ def edit_plan_activity(
                 all_dalat_pool = [
                     p for p in catalog.values()
                     if p.get("category") in ("COFFEE", "FOOD", "SIGHTSEEING")
-                    and p.get("area") != "EN_ROUTE"
+                    and p.get("area") not in ("EN_ROUTE", "HCMC")
                     and (not is_beginner or p.get("road_difficulty") != "STEEP_PASS")
                 ]
                 for _ in range(10):
