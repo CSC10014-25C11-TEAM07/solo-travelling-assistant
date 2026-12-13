@@ -25,6 +25,7 @@ import {
   getMessageGroupMeta,
   type MessageBubblePosition,
 } from '@/components/travel/assistant-composer-utils';
+import { extractRequestedClockTime } from '@/utils/smart-add-stop';
 import { PlaceCardV3 } from '@/components/travel/PlaceCardV3';
 import { SmartReplanSheet } from '@/components/travel/SmartReplanSheet';
 import { TripWizardModal } from '@/components/travel/TripWizardModal';
@@ -203,6 +204,7 @@ export default function AssistantConciergeScreen() {
   const [webKeyboardInset, setWebKeyboardInset] = useState(0);
 
   const [addTarget, setAddTarget] = useState<PlaceV3 | null>(null);
+  const [addTargetStartTime, setAddTargetStartTime] = useState<string | null>(null);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [wizardPrefill, setWizardPrefill] = useState<TripWizardPrefillV3 | null>(null);
   const [openingTripId, setOpeningTripId] = useState<string | null>(null);
@@ -407,7 +409,11 @@ export default function AssistantConciergeScreen() {
                 place={p}
                 compact
                 onPress={() => router.push(`/place/${encodeURIComponent(p.place_id)}`)}
-                onAddPress={() => setAddTarget(p)}
+                onAddPress={() => {
+                  const lastUserMsg = [...messages].reverse().find(m => m.role === 'user')?.content;
+                  setAddTargetStartTime(extractRequestedClockTime(lastUserMsg));
+                  setAddTarget(p);
+                }}
               />
             ))}
           </ScrollView>
@@ -1156,7 +1162,11 @@ export default function AssistantConciergeScreen() {
       <AddToTripSheet
         visible={Boolean(addTarget)}
         place={addTarget}
-        onClose={() => setAddTarget(null)}
+        initialStartTime={addTargetStartTime}
+        onClose={() => {
+          setAddTarget(null);
+          setAddTargetStartTime(null);
+        }}
         onAdded={(_, msg) => showToast(msg)}
         onRequestNewTrip={() => setWizardOpen(true)}
       />

@@ -78,8 +78,8 @@
     "semantic_hash": "7616ebaee4c2ab4b115dc2d985e5b122"
   },
   "backend/ai_planner.py": {
-    "mtime": 1797159955.8715453,
-    "seen": 1797161842.2949336,
+    "mtime": 1797162008.3759606,
+    "seen": 1797177656.7692745,
     "ast_hash": "f2b9c19fe9e2d22dc7f6c3335b5589c3",
     "semantic_hash": ""
   },
@@ -144,9 +144,9 @@
     "semantic_hash": ""
   },
   "backend/data/dalat_rich_catalog.json": {
-    "mtime": 1797011689.296171,
-    "seen": 1797011859.0610547,
-    "ast_hash": "2f0dee23e7786e59f75d695011aa843d",
+    "mtime": 1797176716.6122727,
+    "seen": 1797177656.7692745,
+    "ast_hash": "912aa076ded9ed250ceb5abbaab24faa",
     "semantic_hash": ""
   },
   "backend/data/data_review.json": {
@@ -384,9 +384,9 @@
     "semantic_hash": "837704ab0eceae0b7c2c60e045c19d71"
   },
   "backend/planner_engine.py": {
-    "mtime": 1797161545.6758978,
-    "seen": 1797161842.3030102,
-    "ast_hash": "ecfa73154e5e6d667aa64b5365740a8c",
+    "mtime": 1797177438.8695633,
+    "seen": 1797177656.7732742,
+    "ast_hash": "4f3a47ce7000230eb6561f8224768fec",
     "semantic_hash": ""
   },
   "backend/profile_api.py": {
@@ -642,9 +642,9 @@
     "semantic_hash": ""
   },
   "backend/travel_api.py": {
-    "mtime": 1797161561.348026,
-    "seen": 1797161842.3030102,
-    "ast_hash": "bb85b7a4bb03e9fa2af4f09945b8a65e",
+    "mtime": 1797177438.897301,
+    "seen": 1797177656.7772827,
+    "ast_hash": "1b0286ddddfedcb293d158b6ea982c1f",
     "semantic_hash": ""
   },
   "backend/travel_schema.sql": {
@@ -864,9 +864,9 @@
     "semantic_hash": ""
   },
   "mobile/src/app/(tabs)/assistant.tsx": {
-    "mtime": 1797143533.0585816,
-    "seen": 1797143784.8653855,
-    "ast_hash": "247ba41d7a7cab88c2a45bab2d7fcd6e",
+    "mtime": 1797177054.0654707,
+    "seen": 1797177656.7812743,
+    "ast_hash": "8b7571c5cb2e6d4aa163d40ec48ec973",
     "semantic_hash": ""
   },
   "mobile/src/app/(tabs)/explore.tsx": {
@@ -888,9 +888,9 @@
     "semantic_hash": ""
   },
   "mobile/src/app/(tabs)/trip.tsx": {
-    "mtime": 1797158190.0833957,
-    "seen": 1797158909.7351649,
-    "ast_hash": "c1b47644171b69c83536217b898430e1",
+    "mtime": 1797177205.970716,
+    "seen": 1797177656.7812743,
+    "ast_hash": "1405ec900879e15f675f89d0518e5abb",
     "semantic_hash": ""
   },
   "mobile/src/app/_layout.tsx": {
@@ -1038,9 +1038,9 @@
     "semantic_hash": "efd27880213658dd1117aa791f95df86"
   },
   "mobile/src/components/travel/AddToTripSheet.tsx": {
-    "mtime": 1797143497.7216358,
-    "seen": 1797143784.8653855,
-    "ast_hash": "db50a5a0225ef044b200c58a825d4034",
+    "mtime": 1797177460.8897598,
+    "seen": 1797177656.7832744,
+    "ast_hash": "ed90e6c6c177e1dda55b655f31020490",
     "semantic_hash": ""
   },
   "mobile/src/components/travel/AssistantPromptComposer.tsx": {
@@ -1074,8 +1074,8 @@
     "semantic_hash": ""
   },
   "mobile/src/components/travel/PreferredLocationPickerModal.tsx": {
-    "mtime": 1797161661.5262742,
-    "seen": 1797161842.3132434,
+    "mtime": 1797162008.400082,
+    "seen": 1797177656.784274,
     "ast_hash": "6e381a13db32566d81d25897260a5c00",
     "semantic_hash": ""
   },
@@ -1092,8 +1092,8 @@
     "semantic_hash": ""
   },
   "mobile/src/components/travel/TripWizardModal.tsx": {
-    "mtime": 1797161676.2078125,
-    "seen": 1797161842.3132434,
+    "mtime": 1797162008.400082,
+    "seen": 1797177656.7852812,
     "ast_hash": "2a2f58601b4c41e3a0ea24f0a764f5ec",
     "semantic_hash": ""
   },
@@ -1290,9 +1290,9 @@
     "semantic_hash": "cd2a318c38f6df515d2958cea24ef511"
   },
   "mobile/src/services/travel-api.ts": {
-    "mtime": 1797161635.8590918,
-    "seen": 1797161842.3132434,
-    "ast_hash": "76e8eaf2beca5da0b92ce2393ee76108",
+    "mtime": 1797177053.7992468,
+    "seen": 1797177656.7873487,
+    "ast_hash": "b8a08cf9028759b6c80794e97cf726c7",
     "semantic_hash": ""
   },
   "mobile/src/services/v2-api.ts": {
@@ -1650,8 +1650,8 @@
     "semantic_hash": ""
   },
   "backend/scheduling_state_machine.py": {
-    "mtime": 1797160041.994399,
-    "seen": 1797161842.3030102,
+    "mtime": 1797162008.3759606,
+    "seen": 1797177656.7732742,
     "ast_hash": "e500bd622ee94a4f13b99b27b9f9868d",
     "semantic_hash": ""
   },
@@ -1680,14 +1680,14 @@
     "semantic_hash": ""
   },
   "backend/tests/test_smart_scheduling.py": {
-    "mtime": 1797161813.1977034,
-    "seen": 1797161842.3030102,
-    "ast_hash": "fd434855f2d2fb7dc59601fb2108d519",
+    "mtime": 1797177363.863499,
+    "seen": 1797177656.7762752,
+    "ast_hash": "c8ee2d214cad762ed81bf99e17ab4e8a",
     "semantic_hash": ""
   },
   "backend/tests/test_state_machine_spec.py": {
-    "mtime": 1797161813.0794392,
-    "seen": 1797161842.3030102,
+    "mtime": 1797162008.3759606,
+    "seen": 1797177656.7772827,
     "ast_hash": "eb1ea7a1fc061b7084534ff1fe00a8b0",
     "semantic_hash": ""
   },
@@ -1974,9 +1974,9 @@
     "semantic_hash": ""
   },
   "mobile/tests/ui-consistency.test.mjs": {
-    "mtime": 1797057145.270076,
-    "seen": 1797057537.8085468,
-    "ast_hash": "65a8ab2e70a2ab37c045666365603bad",
+    "mtime": 1797177370.8486557,
+    "seen": 1797177656.791344,
+    "ast_hash": "6fea7166e021b88186349ef3431ebf39",
     "semantic_hash": ""
   },
   "Updates/2026-12-12-unified-ui-style.md": {
@@ -2088,15 +2088,33 @@
     "semantic_hash": ""
   },
   "mobile/src/utils/pin-balance.ts": {
-    "mtime": 1797161635.7192378,
-    "seen": 1797161842.3132434,
-    "ast_hash": "eb8f996092fb58c796339c01586e2049",
+    "mtime": 1797162008.400082,
+    "seen": 1797177656.7893493,
+    "ast_hash": "94f6839ce58eede7c3fe22703a9d4dd9",
     "semantic_hash": ""
   },
   "mobile/tests/pin-balance.test.mjs": {
-    "mtime": 1797161725.4970853,
-    "seen": 1797161842.3132434,
-    "ast_hash": "26bdb87486d2fb8b27ecf176e2d9c910",
+    "mtime": 1797162008.400082,
+    "seen": 1797177656.7903464,
+    "ast_hash": "a4231554c32d5c4df52a15198e66fb9c",
+    "semantic_hash": ""
+  },
+  "mobile/src/components/travel/SmartAddStopModal.tsx": {
+    "mtime": 1797177503.1700969,
+    "seen": 1797177656.784274,
+    "ast_hash": "2ff649f925f02dc5b14dd63abcb93d6d",
+    "semantic_hash": ""
+  },
+  "mobile/src/utils/smart-add-stop.ts": {
+    "mtime": 1797177053.6774166,
+    "seen": 1797177656.7893493,
+    "ast_hash": "b9cf71f2c9285c674b278c28f17e3761",
+    "semantic_hash": ""
+  },
+  "mobile/tests/smart-add-stop.test.mjs": {
+    "mtime": 1797177241.5170805,
+    "seen": 1797177656.791344,
+    "ast_hash": "3d85c9ff604ad5bc9f212ac33f126893",
     "semantic_hash": ""
   },
   "mobile/package-lock.json": {

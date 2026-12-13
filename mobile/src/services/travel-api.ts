@@ -783,6 +783,70 @@ export async function deleteTripV3(tripId: string): Promise<void> {
   await request(`/api/v3/trips/${encodeURIComponent(tripId)}`, { method: 'DELETE' });
 }
 
+export type AddItemTradeoffV3 = {
+  code: string;
+  severity: 'LOW' | 'MEDIUM' | 'HIGH';
+  title: string;
+  detail: string;
+};
+
+export type AddItemShiftV3 = {
+  title: string;
+  old_start: string;
+  new_start: string;
+  delta_minutes: number;
+};
+
+export type AddItemPreviewV3 = {
+  status: 'FEASIBLE' | 'FEASIBLE_WITH_TRADEOFFS' | 'NOT_FEASIBLE';
+  can_add: boolean;
+  day_number: number;
+  title: string;
+  suggested_start_time: string;
+  suggested_end_time: string;
+  duration_minutes: number;
+  slot_label: string;
+  estimated_cost_vnd: number;
+  extra_distance_km: number;
+  extra_transit_minutes: number;
+  shifted_items: AddItemShiftV3[];
+  tradeoffs: AddItemTradeoffV3[];
+  conflict_reason: string | null;
+  verdict_headline: string;
+  ai_explanation: string;
+  alternative_start_time: string | null;
+  alternative_start_reason: string | null;
+  alternative_day_number: number | null;
+  alternative_day_reason: string | null;
+};
+
+export async function previewAddItemToDayV3(
+  tripId: string,
+  dayNumber: number,
+  payload: {
+    place_id?: string | null;
+    place_snapshot?: Partial<PlaceV3> | null;
+    item_type?: TripItemV3['item_type'];
+    title?: string;
+    address?: string;
+    lat?: number | null;
+    lng?: number | null;
+    start_time?: string;
+    duration_minutes?: number;
+    estimated_cost_vnd?: number;
+    notes?: string;
+  }
+): Promise<AddItemPreviewV3> {
+  const res = await request(
+    `/api/v3/trips/${encodeURIComponent(tripId)}/days/${dayNumber}/items/preview`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }
+  );
+  return res.preview;
+}
+
 export async function addItemToDayV3(
   tripId: string,
   dayNumber: number,
