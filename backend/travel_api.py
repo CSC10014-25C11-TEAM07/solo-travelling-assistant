@@ -142,6 +142,7 @@ class EstimateBudgetInput(BaseModel):
     custom_stay: CustomStayPayload | None = None
     must_include_place_ids: list[str] = Field(default_factory=list, max_length=15)
     must_include_places: list[dict[str, Any]] = Field(default_factory=list, max_length=15)
+    must_visit_days: dict[str, int] = Field(default_factory=dict, max_length=15)
     origin: OriginPayload | None = None
     origin_departure_time: str | None = Field(default=None, pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
     return_departure_time: str | None = Field(default=None, pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
@@ -743,6 +744,7 @@ def estimate_trip_budget_v3(
         custom_stay=payload.custom_stay.model_dump() if payload.custom_stay else None,
         must_include_place_ids=payload.must_include_place_ids,
         must_include_places=payload.must_include_places,
+        must_visit_days=payload.must_visit_days,
         origin=payload.origin.model_dump() if payload.origin else None,
         origin_departure_time=payload.origin_departure_time,
         return_departure_time=payload.return_departure_time,

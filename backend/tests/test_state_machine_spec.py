@@ -689,6 +689,154 @@ class StateMachineSpecificationTests(unittest.TestCase):
         for a, b in zip(out_b, out_b[1:]):
             self.assertFalse(sm._is_non_bar_cafe(a) and sm._is_non_bar_cafe(b))
 
+    def test_08_state_machine_never_inserts_duplicate_lunch_via_rules_1_2_or_3(self):
+        """Regression test (Option A + B): Rules 1 (Stamina), 2 (Hunger Guard), and 3 (Post-Lunch Dip)
+        must never auto-insert a second LUNCH restaurant when a lunch is already eaten or upcoming.
+        """
+        stay_coords = (11.9400, 108.4380)
+        sunrise = tstore._normalize_place({
+            "place_id": "DL-SUNRISE-SM",
+            "name": "Đồi Săn Mây Cầu Đất",
+            "category": "SIGHTSEEING",
+            "zone_id": "cau_dat",
+            "lat": 11.8800,
+            "lng": 108.5600,
+            "venue_purpose": "attraction",
+            "energy_cost": -40,
+            "best_time_tags": ["early_morning", "morning"],
+            "time_of_day_tags": ["early_morning", "morning"],
+            "operating_hours": {"open": "05:00", "close": "17:00"},
+            "min_duration_mins": 90,
+            "max_duration_mins": 110,
+        })
+        morning_trek = tstore._normalize_place({
+            "place_id": "DL-TREK-SM",
+            "name": "Chinh Phục Đồi Thông",
+            "category": "SIGHTSEEING",
+            "zone_id": "cau_dat",
+            "lat": 11.8810,
+            "lng": 108.5610,
+            "venue_purpose": "attraction",
+            "energy_cost": -35,
+            "is_post_lunch_friendly": False,
+            "operating_hours": {"open": "07:00", "close": "17:00"},
+            "min_duration_mins": 90,
+            "max_duration_mins": 110,
+        })
+        existing_lunch = tstore._normalize_place({
+            "place_id": "DL-LUNCH-ORIG",
+            "name": "Cơm Niêu Cầu Đất",
+            "category": "FOOD",
+            "zone_id": "cau_dat",
+            "lat": 11.8820,
+            "lng": 108.5620,
+            "venue_purpose": "food",
+            "meal_roles": ["LUNCH"],
+            "energy_cost": 30,
+            "is_post_lunch_friendly": True,
+            "operating_hours": {"open": "10:00", "close": "15:00"},
+            "min_duration_mins": 50,
+            "max_duration_mins": 60,
+        })
+        afternoon_outdoor = tstore._normalize_place({
+            "place_id": "DL-PM-OUTDOOR",
+            "name": "Dạo Đồi Hoa Ngoài Trời",
+            "category": "SIGHTSEEING",
+            "zone_id": "cau_dat",
+            "lat": 11.8830,
+            "lng": 108.5630,
+            "venue_purpose": "attraction",
+            "energy_cost": -20,
+            "is_post_lunch_friendly": False,
+            "operating_hours": {"open": "07:00", "close": "17:30"},
+            "min_duration_mins": 60,
+            "max_duration_mins": 75,
+        })
+        extra_lunch_cand = tstore._normalize_place({
+            "place_id": "DL-LUNCH-DUP",
+            "name": "Cơm Tấm Thôn Quê",
+            "category": "FOOD",
+            "zone_id": "cau_dat",
+            "lat": 11.8815,
+            "lng": 108.5615,
+            "venue_purpose": "food",
+            "meal_roles": ["LUNCH", "DINNER"],
+            "energy_cost": 30,
+            "is_post_lunch_friendly": True,
+            "rating": 4.9,
+            "operating_hours": {"open": "09:00", "close": "21:00"},
+            "min_duration_mins": 45,
+            "max_duration_mins": 60,
+        })
+        calm_museum = tstore._normalize_place({
+            "place_id": "DL-MUSEUM-REC",
+            "name": "Bảo Tàng Trà Trong Nhà",
+            "category": "SIGHTSEEING",
+            "zone_id": "cau_dat",
+            "lat": 11.8822,
+            "lng": 108.5622,
+            "venue_purpose": "attraction",
+            "energy_cost": -10,
+            "is_post_lunch_friendly": True,
+            "indoor_outdoor": "indoor",
+            "rain_friendly": True,
+            "rating": 4.7,
+            "operating_hours": {"open": "07:30", "close": "17:30"},
+            "min_duration_mins": 45,
+            "max_duration_mins": 60,
+        })
+        existing_cafe = tstore._normalize_place({
+            "place_id": "DL-CAFE-ONE",
+            "name": "Cà Phê Đồi Chè",
+            "category": "CAFE",
+            "zone_id": "cau_dat",
+            "lat": 11.8825,
+            "lng": 108.5625,
+            "venue_purpose": "cafe",
+            "energy_cost": 15,
+            "is_post_lunch_friendly": True,
+            "rating": 4.8,
+            "operating_hours": {"open": "07:00", "close": "20:00"},
+            "min_duration_mins": 45,
+            "max_duration_mins": 60,
+        })
+
+        df = {
+            "day_number": 2,
+            "day_kind": "FULL",
+            "zone_key": "DALAT_CAUDAT",
+            "day_start_m": planner.to_min("08:30"),
+            "day_end_m": planner.to_min("20:30"),
+            "rain_prob_pct": 10,
+            "afternoon_rain_prob_pct": 10,
+        }
+
+        out_places, out_roles, _ = sm.enforce_day_state_machine(
+            ordered_places=[sunrise, morning_trek, existing_lunch, existing_cafe, afternoon_outdoor],
+            slot_roles={
+                "DL-SUNRISE-SM": "SUNRISE",
+                "DL-TREK-SM": "MORNING_SIGHT",
+                "DL-LUNCH-ORIG": "LUNCH",
+                "DL-CAFE-ONE": "CAFE",
+                "DL-PM-OUTDOOR": "AFTERNOON_SIGHT",
+            },
+            day_frame=df,
+            all_candidates=[extra_lunch_cand, calm_museum],
+            used_ids=set(),
+            pinned_ids={"DL-LUNCH-ORIG"},
+            stay_coords=stay_coords,
+        )
+        lunch_foods = [
+            p for p in out_places
+            if sm._is_main_meal_food(p) and out_roles.get(p["place_id"]) == "LUNCH"
+        ]
+        self.assertEqual(
+            len(lunch_foods),
+            1,
+            f"Must keep exactly 1 LUNCH main meal, got {[p['name'] for p in lunch_foods]}",
+        )
+        self.assertNotIn("DL-LUNCH-DUP", [p["place_id"] for p in out_places])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -463,6 +463,53 @@ def is_dessert_or_snack(place: dict[str, Any]) -> bool:
     return place.get("category") == "FOOD" and "MORNING" not in best and "AFTERNOON" in best and "EVENING" not in best
 
 
+def is_main_meal_food(place: dict[str, Any]) -> bool:
+    """True for savory main-meal dining venues (breakfast, lunch, or dinner) excluding snack/dessert spots."""
+    return str(place.get("category") or "").upper() == "FOOD" and not is_dessert_or_snack(place)
+
+
+def classify_cuisine_family(place: dict[str, Any]) -> str:
+    """Classify a `FOOD` venue into a broad cuisine family so a single day never repeats heavy styles
+    (e.g., claypot rice for both lunch and dinner, or noodle soup twice in a row).
+
+    Returns one of:
+    `SNACK`, `RICE`, `HOTPOT_BBQ`, `NOODLES`, `BREAKFAST_LOCAL`, `SEAFOOD`, `VEGETARIAN`, `WESTERN_FUSION`, `OTHER`.
+    """
+    if is_dessert_or_snack(place):
+        return "SNACK"
+    toks = _place_tokens(place)
+    name_low = (place.get("name") or "").lower()
+    hay = f" {name_low} "
+
+    if (toks & {"vegetarian", "vegan"}) or any(k in hay for k in (" chay", "quán chay", "nhà hàng chay", "bếp chay")):
+        return "VEGETARIAN"
+    if (toks & {"hotpot", "bbq", "grill"}) or any(
+        k in hay for k in ("lẩu", "nướng", "bbq", "tầm nướng", "gà nướng", "cơm lam", "bò tơ", "dê ")
+    ):
+        return "HOTPOT_BBQ"
+    if (toks & {"seafood", "oysters", "sturgeon", "fish", "fish_soup"}) or any(
+        k in hay for k in ("hải sản", "ốc ", "cá hồi", "cá tầm", "tôm ", "cua ")
+    ):
+        return "SEAFOOD"
+    if (toks & {"claypot_rice", "com_nieu", "broken_rice", "rice_meals", "chicken_rice", "rice"}) or any(
+        k in hay for k in ("cơm niêu", "cơm tấm", "cơm gà", "cơm gia đình", "cơm nhà", "quán cơm", "cơm ")
+    ):
+        return "RICE"
+    if (toks & {"noodles", "pho", "bun_cha"}) or any(
+        k in hay for k in ("phở", "bún ", "hủ tiếu", "mì quảng", "mì ", "bánh canh", "miến ", "ramen")
+    ):
+        return "NOODLES"
+    if (toks & {"banh_can", "banh_mi", "banh_uot"}) or any(
+        k in hay for k in ("bánh căn", "bánh mì", "xíu mại", "bánh ướt", "bánh cuốn", "bánh bèo", "bò né", "xôi ", "cháo ", "nem nướng")
+    ):
+        return "BREAKFAST_LOCAL"
+    if (toks & {"japanese", "sushi", "thai", "indian", "german", "dimsum"}) or any(
+        k in hay for k in ("pizza", "pasta", "steak", "burger", "bistro", "sushi", "dimsum", "taco", "italian", "french")
+    ):
+        return "WESTERN_FUSION"
+    return "OTHER"
+
+
 def _open_close_hm(place: dict[str, Any]) -> tuple[int, int, bool]:
     hours = place.get("opening_hours") or {}
     open_s = str(hours.get("open") or "07:00")
@@ -1302,7 +1349,11 @@ NGUYÊN TẮC BẮT BUỘC (TUYỆT ĐỐI TUÂN THỦ):
        - Luân phiên giữa hoạt động tiêu hao năng lượng (`exertion: "HIGH"` / leo núi, thác, đi bộ nhiều) và điểm thư giãn phục hồi (`is_relaxing: true` / `exertion: "LOW"` như cà phê, spa, ngắm cảnh nhẹ, ăn uống). TUYỆT ĐỐI không xếp 2 điểm `exertion: "HIGH"` liền kề nhau.
        - **Đỉnh năng lượng buổi sáng (08:00–11:30):** Ưu tiên xếp hoạt động thể chất / ngoài trời tốn sức vào buổi sáng khi cơ thể còn sung sức (trừ khi sáng mưa).
        - **Khoảng chùng năng lượng đầu giờ chiều (13:00–15:15 — Natural Post-Lunch Dip):** Sau bữa trưa, cơ thể tự nhiên giảm năng lượng; ưu tiên xếp hoạt động nhẹ nhàng phục hồi (`CAFE_RELAX`, `WELLNESS_RELAX`, spa, bảo tàng/không gian trong nhà mát mẻ) vào khung 13:00–15:15 — TUYỆT ĐỐI tránh xếp leo núi/trekking/đi bộ cường độ cao ngay sau bữa trưa.
-       - **Khung giờ ăn sinh học chuẩn (Standard Biological Meal Times):** Bữa sáng `07:00–09:30`, Bữa trưa `11:30–13:30`, Bữa tối `18:00–20:00` (cách nhau hợp lý >= 3.5 tiếng, không xếp bữa chính vào giờ ngẫu nhiên như 10:15 hay 15:45).
+       - **Khung giờ ăn sinh học chuẩn (Standard Biological Meal Times) — GIỚI HẠN CỨNG SỐ BỮA CHÍNH:**
+         • Bữa sáng `07:00–09:30`, Bữa trưa `11:30–13:30`, Bữa tối `18:00–20:00`.
+         • **TỐI ĐA 1 `BREAKFAST`, 1 `LUNCH`, 1 `DINNER` MỖI NGÀY:** Tuyệt đối KHÔNG xếp 2 quán ăn chính trong cùng một buổi (KHÔNG BAO GIỜ xếp 2 quán cơm trưa) hoặc xếp 2 bữa chính cách nhau dưới **3.5 tiếng** (trừ khi người dùng tự ghim cứng).
+         • **Tách bạch Đồ ăn vặt (`SNACK` / `archetype: "SNACK_DESSERT"`):** Tối đa **1 điểm ăn vặt / ngày** (trừ khi user tự ghim nhiều hơn), chỉ xếp vào khung xế chiều (`15:00–17:30`) hoặc tối muộn (`20:00–21:30`, cách bữa chính trước đó >= 90 phút). Tuyệt đối không dùng đồ ăn vặt thay cho bữa trưa/tối chính.
+         • **Đa dạng món ăn (`cuisine`):** Không lặp cùng nhóm món (`cuisine: "RICE"` cả trưa lẫn tối, hoặc `"NOODLES"` 2 bữa liền nhau); trưa ăn cơm/đặc sản nhẹ thì tối đổi sang lẩu/nướng hoặc món nóng khác.
        - Giảm tổng quãng đường di chuyển cho hồ sơ `fitness_level == "LIGHT"`, `RELAXED` hoặc `FAMILY` có trẻ em.
 6. THỜI ĐIỂM THAM QUAN TỐI ƯU (RECOMMENDED VISIT TIMES & TRÁNH NẮNG NÓNG ĐỈNH ĐIỂM):
    - Tôn trọng trường `best_slot` và `roles` của từng điểm:
@@ -1466,6 +1517,7 @@ def curate_itinerary_with_ai(
             "rating": float(p.get("rating") or 4.5),
             "best_slot": recommended_visit_slot(p, temp_max_c=max_trip_temp),
             "roles": infer_meal_roles(p) if p["category"] == "FOOD" else infer_ideal_slots(p),
+            "cuisine": classify_cuisine_family(p) if p["category"] == "FOOD" else None,
             "tags": sorted(_place_tokens(p))[:6],
             "pinned": pid in must_include_ids,
         }

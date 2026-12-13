@@ -34,6 +34,7 @@ import {
   matchesPlaceFilter,
   type PlaceFilterTabId,
 } from '@/utils/location-picker';
+import { analyzePinBalance } from '@/utils/pin-balance';
 import { formatPosterMetaLine, formatShortAreaTag } from '@/utils/poster-card';
 
 export type PreferredStaySelection =
@@ -79,6 +80,9 @@ export function PreferredLocationPickerModal({
   initialTab = 'STAY',
   initialStay,
   initialMustVisit,
+  numDays = 3,
+  interests,
+  visitDays,
   onConfirm,
   onClose,
 }: {
@@ -88,6 +92,9 @@ export function PreferredLocationPickerModal({
   initialTab?: 'STAY' | 'PLACES';
   initialStay: PreferredStaySelection;
   initialMustVisit: PlaceV3[];
+  numDays?: number;
+  interests?: string[];
+  visitDays?: Record<string, number>;
   onConfirm: (result: PreferredLocationResult) => void;
   onClose: () => void;
 }) {
@@ -149,6 +156,17 @@ export function PreferredLocationPickerModal({
       }
     }
   }
+
+  const pinBalanceWarnings = useMemo(
+    () =>
+      analyzePinBalance({
+        places: mustVisit,
+        numDays,
+        visitDays: visitDays || {},
+        interests: interests || [],
+      }),
+    [mustVisit, numDays, visitDays, interests]
+  );
 
   // Fetch stays (curated + OSM search)
   useEffect(() => {
@@ -849,6 +867,46 @@ export function PreferredLocationPickerModal({
                       Chưa chọn điểm nào trong mục {activeFilterLabel} (đang chọn {mustVisit.length} điểm ở mục khác).
                     </Text>
                   )}
+
+                  {pinBalanceWarnings.length > 0 && (
+                    <View style={styles.pinWarningStack}>
+                      {pinBalanceWarnings.map(w => {
+                        const isHigh = w.severity === 'HIGH';
+                        return (
+                          <View
+                            key={w.code}
+                            style={[
+                              styles.pinWarningBox,
+                              {
+                                backgroundColor: isHigh ? theme.dangerSoft : theme.warningSoft,
+                                borderColor: isHigh ? theme.dangerBorder : theme.warningBorder,
+                              },
+                            ]}
+                          >
+                            <AppIcon
+                              name="warning"
+                              size={14}
+                              color={isHigh ? theme.danger : theme.warning}
+                              weight="fill"
+                            />
+                            <View style={{ flex: 1, gap: 2 }}>
+                              <Text
+                                style={[
+                                  styles.pinWarningTitle,
+                                  { color: isHigh ? theme.danger : theme.warning },
+                                ]}
+                              >
+                                {w.title}
+                              </Text>
+                              <Text style={[styles.pinWarningDetail, { color: theme.inkSecondary }]}>
+                                {w.detail}
+                              </Text>
+                            </View>
+                          </View>
+                        );
+                      })}
+                    </View>
+                  )}
                 </View>
               )}
 
@@ -1389,5 +1447,28 @@ const styles = StyleSheet.create({
   confirmBtnText: {
     fontSize: 14,
     fontFamily: fonts.sansBold,
+  },
+  pinWarningStack: {
+    gap: 6,
+    marginTop: 8,
+  },
+  pinWarningBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: surfaceMetrics.controlRadius,
+    borderWidth: 1,
+  },
+  pinWarningTitle: {
+    fontSize: 12,
+    fontFamily: fonts.sansBold,
+    lineHeight: 16,
+  },
+  pinWarningDetail: {
+    fontSize: 11.5,
+    fontFamily: fonts.sans,
+    lineHeight: 16,
   },
 });

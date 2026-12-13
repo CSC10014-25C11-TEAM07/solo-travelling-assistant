@@ -52,6 +52,7 @@ import {
 } from '@/services/travel-api';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { fonts, spacing, surfaceMetrics, type AppIconName } from '@/theme/highland';
+import { analyzePinBalance, mergePinWarnings } from '@/utils/pin-balance';
 import {
   computeEstimatedTripSchedule,
   getDefaultDepartureInputs,
@@ -312,6 +313,22 @@ export function TripWizardModal({
   const parsedManualBudget = parseDigits(customBudgetText);
   const interestKey = interests.join(',');
   const mustIdsKey = mustVisitPlaces.map(p => p.place_id).join(',');
+  const validVisitDays: Record<string, number> = Object.fromEntries(
+    mustVisitPlaces
+      .map(p => p.place_id)
+      .filter(id => visitDays[id] >= 1 && visitDays[id] <= numDays)
+      .map(id => [id, visitDays[id]])
+  );
+  const visitDaysKey = Object.entries(validVisitDays)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([id, d]) => `${id}:${d}`)
+    .join(',');
+  const instantPinWarnings = analyzePinBalance({
+    places: mustVisitPlaces,
+    numDays,
+    visitDays: validVisitDays,
+    interests,
+  });
   const stayKey =
     staySelection.mode === 'AI'
       ? 'AI'
@@ -360,8 +377,12 @@ export function TripWizardModal({
       ? manualDepartureTime.trim()
       : computedSchedule.planner_departure_time;
 
-  const estimateKey = `${destination.destination_id}|${startDate}|${endDate}|${transport}|${group}|${pace}|${interestKey}|${stayKey}|${mustIdsKey}|${originKey}|${adults}|${children}|${originDepartureTime}|${returnDepartureTime}|${includeRoadLeg ? 1 : 0}|${preferEvCharging ? 1 : 0}|${checkIn}|${checkOut}`;
+  const estimateKey = `${destination.destination_id}|${startDate}|${endDate}|${transport}|${group}|${pace}|${interestKey}|${stayKey}|${mustIdsKey}|${visitDaysKey}|${originKey}|${adults}|${children}|${originDepartureTime}|${returnDepartureTime}|${includeRoadLeg ? 1 : 0}|${preferEvCharging ? 1 : 0}|${checkIn}|${checkOut}`;
   const aiEstimateLoading = visible && step === 2 && loadedEstimateKey !== estimateKey;
+  const activePinWarnings = mergePinWarnings(
+    instantPinWarnings,
+    !aiEstimateLoading ? aiEstimate?.pin_warnings : undefined
+  );
 
   // Always calculate live AI cost preview on Step 2 from ALL independent prior selections (debounced, without modifying them)
   useEffect(() => {
@@ -400,6 +421,17 @@ export function TripWizardModal({
         custom_stay: customStayPayload,
         must_include_place_ids: mustIdsKey ? mustIdsKey.split(',') : [],
         must_include_places: mustVisitPlaces,
+        must_visit_days: visitDaysKey
+          ? Object.fromEntries(
+              visitDaysKey
+                .split(',')
+                .filter(Boolean)
+                .map(entry => {
+                  const sep = entry.lastIndexOf(':');
+                  return [entry.slice(0, sep), Number(entry.slice(sep + 1))] as const;
+                })
+            )
+          : {},
         origin:
           activeOriginName && activeOriginLat !== null && activeOriginLng !== null
             ? { name: activeOriginName, lat: activeOriginLat, lng: activeOriginLng }
@@ -453,6 +485,7 @@ export function TripWizardModal({
     interestKey,
     staySelection,
     mustIdsKey,
+    visitDaysKey,
     mustVisitPlaces,
     activeOriginName,
     activeOriginLat,
@@ -1468,6 +1501,46 @@ export function TripWizardModal({
                         })}
                       </View>
                     )}
+
+                    {activePinWarnings.length > 0 && (
+                      <View style={styles.pinWarningStack}>
+                        {activePinWarnings.map(w => {
+                          const isHigh = w.severity === 'HIGH';
+                          return (
+                            <View
+                              key={w.code}
+                              style={[
+                                styles.pinWarningCard,
+                                {
+                                  backgroundColor: isHigh ? theme.dangerSoft : theme.warningSoft,
+                                  borderColor: isHigh ? theme.dangerBorder : theme.warningBorder,
+                                },
+                              ]}
+                            >
+                              <AppIcon
+                                name="warning"
+                                size={15}
+                                color={isHigh ? theme.danger : theme.warning}
+                                weight="fill"
+                              />
+                              <View style={{ flex: 1, gap: 2 }}>
+                                <Text
+                                  style={[
+                                    styles.pinWarningTitle,
+                                    { color: isHigh ? theme.danger : theme.warning },
+                                  ]}
+                                >
+                                  {w.title}
+                                </Text>
+                                <Text style={[styles.pinWarningDetail, { color: theme.inkSecondary }]}>
+                                  {w.detail}
+                                </Text>
+                              </View>
+                            </View>
+                          );
+                        })}
+                      </View>
+                    )}
                   </View>
                 </View>
 
@@ -1919,6 +1992,9 @@ export function TripWizardModal({
         initialTab={locationPickerTab ?? 'STAY'}
         initialStay={staySelection}
         initialMustVisit={mustVisitPlaces}
+        numDays={numDays}
+        interests={interests}
+        visitDays={validVisitDays}
         onConfirm={({ stay, mustVisitPlaces: picked }) => {
           setStaySelection(stay);
           setMustVisitPlaces(picked);
@@ -2525,5 +2601,28 @@ const styles = StyleSheet.create({
   scheduleOverrideText: {
     fontSize: 12,
     fontFamily: fonts.sansSemiBold,
+  },
+  pinWarningStack: {
+    gap: 8,
+    marginTop: 4,
+  },
+  pinWarningCard: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    borderRadius: surfaceMetrics.controlRadius,
+    borderWidth: 1,
+  },
+  pinWarningTitle: {
+    fontSize: 12,
+    fontFamily: fonts.sansBold,
+    lineHeight: 16,
+  },
+  pinWarningDetail: {
+    fontSize: 11.5,
+    fontFamily: fonts.sans,
+    lineHeight: 16,
   },
 });

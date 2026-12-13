@@ -83,6 +83,8 @@ export type PlaceV3 = {
   estimated_cost_vnd?: number;
   price_level?: number;
   interests: string[];
+  meal_roles?: string[];
+  vibe_tags?: string[];
   visit_duration_minutes?: number;
   opening_hours?: { open: string; close: string };
   open_time?: string;
@@ -629,6 +631,17 @@ export type TripParty = { adults: number; children: number };
 export type TripOrigin = { name: string; lat: number; lng: number; address?: string };
 export type TripStayHours = { check_in?: string; check_out?: string };
 
+export type PinBalanceWarningV3 = {
+  code: 'TOO_MANY_SNACKS' | 'TOO_MANY_MAIN_MEALS' | 'TOO_MANY_CAFES' | 'TOO_MANY_BARS';
+  severity: 'LOW' | 'MEDIUM' | 'HIGH';
+  category_group: 'SNACK' | 'MAIN_MEAL' | 'CAFE' | 'NIGHTLIFE_BAR';
+  count: number;
+  recommended_max: number;
+  day_number: number | null;
+  title: string;
+  detail: string;
+};
+
 export type TripBudgetEstimateV3 = {
   destination_id: string;
   destination_name: string;
@@ -647,6 +660,7 @@ export type TripBudgetEstimateV3 = {
   };
   recommended_stay: TripStay | null;
   estimated_schedule?: EstimatedTripSchedule;
+  pin_warnings?: PinBalanceWarningV3[];
   explanation: string;
   source: string;
   ai_engine?: string | null;
@@ -668,6 +682,7 @@ export async function estimateTripBudgetV3(input: {
   custom_stay?: { name: string; address: string; lat?: number; lng?: number; price_per_night_vnd: number } | null;
   must_include_place_ids?: string[];
   must_include_places?: PlaceV3[];
+  must_visit_days?: Record<string, number>;
   origin?: TripOrigin | null;
   origin_departure_time?: string;
   return_departure_time?: string;
