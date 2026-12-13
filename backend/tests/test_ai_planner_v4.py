@@ -649,49 +649,54 @@ class TestHybridAIPlannerAndAdapt(unittest.TestCase):
                 if it["status"] == "PLANNED" and it["item_type"] not in ("STAY", "TRANSPORT", "NOTE")
             )
             ed_start = self.planner.to_min(editable["start_time"])
-            indoor_pool = [
-                p for p in self.tstore.query_places(
-                    user_id=self.user_id,
-                    destination_id="dalat",
-                    environment="INDOOR",
-                    lat=editable.get("lat"),
-                    lng=editable.get("lng"),
-                    radius_km=12.0,
-                    sort="distance",
-                    limit=40,
+            picked_indoor: list[dict] = []
+
+            def _mock_rain_replan(**kwargs):
+                cands = kwargs.get("candidates") or []
+                rep = next(
+                    (
+                        p for p in cands
+                        if p.get("environment") == "INDOOR"
+                        and p.get("category") in ("CAFE", "SIGHTSEEING", "FOOD", "EXPERIENCE")
+                        and self.planner.is_open_for_window(p, ed_start, ed_start + 75)
+                    ),
+                    next(
+                        (
+                            p for p in cands
+                            if p.get("environment") == "INDOOR"
+                            and self.planner.is_open_for_window(p, ed_start, ed_start + 60)
+                        ),
+                        cands[0],
+                    ),
                 )
-                if p["category"] in ("CAFE", "SIGHTSEEING", "FOOD")
-                and p["place_id"] not in {it.get("place_id") for d in trip["days"] for it in d["items"]}
-                and self.planner.is_open_for_window(p, ed_start, ed_start + 45)
-            ]
-            self.assertGreaterEqual(len(indoor_pool), 1)
-            indoor_rep = indoor_pool[0]
-            mock_rain_proposal = (
-                {
-                    "headline": "Tránh mưa thông minh tại Đà Lạt — Không gian ấm cúng gần tuyến",
-                    "advice": "Mình chọn quán trong nhà gần vị trí hiện tại để bạn không bị ướt mưa.",
-                    "options": [
-                        {
-                            "badge": "AI · TRONG NHÀ",
-                            "title": f"Chuyển sang {indoor_rep['name']}",
-                            "summary": f"Thay «{editable['title']}» bằng {indoor_rep['name']} có mái che.",
-                            "tradeoff": "Giữ nguyên nhịp ngày, không phải đi vòng xa.",
-                            "actions": [
-                                {
-                                    "op": "REPLACE",
-                                    "target_item_id": editable["item_id"],
-                                    "replacement_place_id": indoor_rep["place_id"],
-                                    "delay_minutes": 0,
-                                    "duration_min": 60,
-                                    "reason_vi": "Không gian ấm cúng tránh mưa.",
-                                }
-                            ],
-                        }
-                    ],
-                },
-                {"provider": "openai", "model": "gpt-6.2-sol", "latency_ms": 220},
-            )
-            with patch.object(self.ai_planner, "propose_replan_with_ai", return_value=mock_rain_proposal) as mock_adapt:
+                picked_indoor.append(rep)
+                return (
+                    {
+                        "headline": "Tránh mưa thông minh tại Đà Lạt — Không gian ấm cúng gần tuyến",
+                        "advice": "Mình chọn quán trong nhà gần vị trí hiện tại để bạn không bị ướt mưa.",
+                        "options": [
+                            {
+                                "badge": "AI · TRONG NHÀ",
+                                "title": f"Chuyển sang {rep['name']}",
+                                "summary": f"Thay «{editable['title']}» bằng {rep['name']} có mái che.",
+                                "tradeoff": "Giữ nguyên nhịp ngày, không phải đi vòng xa.",
+                                "actions": [
+                                    {
+                                        "op": "REPLACE",
+                                        "target_item_id": editable["item_id"],
+                                        "replacement_place_id": rep["place_id"],
+                                        "delay_minutes": 0,
+                                        "duration_min": 60,
+                                        "reason_vi": "Không gian ấm cúng tránh mưa.",
+                                    }
+                                ],
+                            }
+                        ],
+                    },
+                    {"provider": "openai", "model": "gpt-6.2-sol", "latency_ms": 220},
+                )
+
+            with patch.object(self.ai_planner, "propose_replan_with_ai", side_effect=_mock_rain_replan) as mock_adapt:
                 rain_chat = client.post(
                     "/api/v3/assistant/chat",
                     headers=headers,

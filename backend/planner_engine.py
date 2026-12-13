@@ -671,6 +671,15 @@ def _build_slot_schedule(
         )
         end_m = prospective_start + dur
         if end_m > close_m:
+            earliest_possible = round_up_5(max(open_m, cursor + t_min))
+            if (
+                role not in ("DINNER", "EVENING", "LATE_NIGHT", "SUNSET")
+                and earliest_possible < prospective_start
+                and close_m - earliest_possible > close_m - prospective_start
+            ):
+                prospective_start = max(earliest_possible, round_up_5(close_m - dur))
+                end_m = prospective_start + dur
+        if end_m > close_m:
             if close_m - prospective_start >= min_fit:
                 dur = max(min_fit, round_to_5(close_m - prospective_start))
                 if prospective_start + dur > close_m:
@@ -684,6 +693,15 @@ def _build_slot_schedule(
                 continue
 
         hard_cap = min(close_m, effective_item_day_end + (0 if role == "LATE_NIGHT" else (30 if is_pinned else 0)))
+        if end_m > effective_item_day_end:
+            earliest_possible = round_up_5(max(open_m, cursor + t_min))
+            if (
+                role not in ("DINNER", "EVENING", "LATE_NIGHT", "SUNSET")
+                and earliest_possible < prospective_start
+                and hard_cap - earliest_possible > hard_cap - prospective_start
+            ):
+                prospective_start = max(earliest_possible, round_up_5(hard_cap - dur))
+                end_m = prospective_start + dur
         if end_m > effective_item_day_end:
             if hard_cap - prospective_start >= min_fit:
                 dur = max(min_fit, min(dur, hard_cap - prospective_start))
@@ -4448,7 +4466,7 @@ def generate_realistic_trip(
             day_kind = "DEPARTURE"
             zone_key = center_zone
             milestones = []
-            checkout_m = min(to_min("12:00"), max(to_min("06:00"), departure_m - 45))
+            checkout_m = min(to_min("11:30"), max(to_min("06:00"), departure_m - 45))
             check_out = (stay_hours or {}).get("check_out")
             if stay and check_out:
                 requested_co = to_min(check_out)
