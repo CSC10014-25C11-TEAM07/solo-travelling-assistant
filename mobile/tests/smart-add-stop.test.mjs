@@ -105,8 +105,11 @@ test('SmartAddStopModal, AddToTripSheet, trip.tsx, and assistant.tsx wire previe
   assert.match(modalSrc, /previewAddItemToDayV3/);
   assert.match(modalSrc, /rankSuggestionsForDay/);
   assert.match(modalSrc, /alternative_start_time/);
+  assert.match(modalSrc, /tabBarWrap:\s*\{\s*flexShrink:\s*0/);
+  assert.match(modalSrc, /timePresetWrap:\s*\{\s*flexShrink:\s*0/);
   assert.match(sheetSrc, /previewAddItemToDayV3/);
   assert.match(sheetSrc, /initialStartTime/);
+  assert.match(sheetSrc, /timePresetWrap:\s*\{\s*flexShrink:\s*0/);
   assert.match(tripSrc, /<SmartAddStopModal/);
   assert.match(assistantSrc, /extractRequestedClockTime/);
 });

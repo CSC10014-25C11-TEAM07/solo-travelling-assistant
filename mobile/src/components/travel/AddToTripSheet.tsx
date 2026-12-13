@@ -339,62 +339,65 @@ export function AddToTripSheet({
                   <Text style={[styles.sectionLabel, { color: theme.inkSecondary }]}>
                     3. Khung giờ muốn xếp
                   </Text>
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={styles.timePresetRow}
-                  >
-                    {ADD_TIME_PRESETS.map(tp => {
-                      const active = timeChoice === tp.id;
-                      return (
-                        <Pressable
-                          key={tp.id}
-                          onPress={() => {
-                            setTimeChoice(tp.id);
-                            setError('');
-                          }}
-                          style={[
-                            styles.timeChip,
-                            {
-                              backgroundColor: active ? theme.primary : theme.surface,
-                              borderColor: active ? theme.primary : theme.border,
-                            },
-                          ]}
-                        >
-                          <Text
+                  <View style={styles.timePresetWrap}>
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      style={styles.timePresetStrip}
+                      contentContainerStyle={styles.timePresetRow}
+                    >
+                      {ADD_TIME_PRESETS.map(tp => {
+                        const active = timeChoice === tp.id;
+                        return (
+                          <Pressable
+                            key={tp.id}
+                            onPress={() => {
+                              setTimeChoice(tp.id);
+                              setError('');
+                            }}
                             style={[
-                              styles.timeChipText,
-                              { color: active ? theme.onPrimary : theme.ink },
+                              styles.timeChip,
+                              {
+                                backgroundColor: active ? theme.primary : theme.surface,
+                                borderColor: active ? theme.primary : theme.border,
+                              },
                             ]}
                           >
-                            {tp.label}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                    <Pressable
-                      onPress={() => {
-                        setTimeChoice('CUSTOM');
-                        if (!customTimeText) setCustomTimeText(preview?.suggested_start_time || '07:00');
-                      }}
-                      style={[
-                        styles.timeChip,
-                        {
-                          backgroundColor: timeChoice === 'CUSTOM' ? theme.primary : theme.surface,
-                          borderColor: timeChoice === 'CUSTOM' ? theme.primary : theme.border,
-                        },
-                      ]}
-                    >
-                      <Text
+                            <Text
+                              style={[
+                                styles.timeChipText,
+                                { color: active ? theme.onPrimary : theme.ink },
+                              ]}
+                            >
+                              {tp.label}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                      <Pressable
+                        onPress={() => {
+                          setTimeChoice('CUSTOM');
+                          if (!customTimeText) setCustomTimeText(preview?.suggested_start_time || '07:00');
+                        }}
                         style={[
-                          styles.timeChipText,
-                          { color: timeChoice === 'CUSTOM' ? theme.onPrimary : theme.ink },
+                          styles.timeChip,
+                          {
+                            backgroundColor: timeChoice === 'CUSTOM' ? theme.primary : theme.surface,
+                            borderColor: timeChoice === 'CUSTOM' ? theme.primary : theme.border,
+                          },
                         ]}
                       >
-                        Tự nhập giờ
-                      </Text>
-                    </Pressable>
-                  </ScrollView>
+                        <Text
+                          style={[
+                            styles.timeChipText,
+                            { color: timeChoice === 'CUSTOM' ? theme.onPrimary : theme.ink },
+                          ]}
+                        >
+                          Tự nhập giờ
+                        </Text>
+                      </Pressable>
+                    </ScrollView>
+                  </View>
 
                   {timeChoice === 'CUSTOM' && (
                     <TextInput
@@ -690,16 +693,29 @@ const styles = StyleSheet.create({
     lineHeight: 19,
     marginBottom: 6,
   },
+  timePresetWrap: {
+    flexShrink: 0,
+    minHeight: 38,
+    justifyContent: 'center',
+  },
+  timePresetStrip: {
+    flexGrow: 0,
+    flexShrink: 0,
+  },
   timePresetRow: {
     flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
     paddingVertical: 2,
+    paddingRight: 8,
   },
   timeChip: {
+    height: 34,
+    justifyContent: 'center',
     paddingHorizontal: 12,
-    paddingVertical: 8,
     borderRadius: surfaceMetrics.chipRadius,
     borderWidth: 1,
+    flexShrink: 0,
   },
   timeChipText: {
     fontSize: 12.5,

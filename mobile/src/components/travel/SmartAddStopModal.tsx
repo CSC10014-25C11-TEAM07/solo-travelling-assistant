@@ -348,49 +348,69 @@ export function SmartAddStopModal({
             </Pressable>
           </View>
 
-          {/* Filter / Mode Tabs */}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={styles.tabBar}
-            contentContainerStyle={styles.tabRow}
-          >
-            {FILTER_TABS.map(tab => {
-              const active = activeTab === tab.id;
-              return (
-                <Pressable
-                  key={tab.id}
-                  onPress={() => {
-                    setActiveTab(tab.id);
-                    if (tab.id === 'MANUAL') setSelectedPlace(null);
-                    setError('');
-                  }}
-                  style={[
-                    styles.tabChip,
-                    {
-                      backgroundColor: active ? theme.primary : theme.surface,
-                      borderColor: active ? theme.primary : theme.border,
-                    },
-                  ]}
-                >
-                  <AppIcon
-                    name={tab.icon}
-                    size={13}
-                    color={active ? theme.onPrimary : theme.primary}
-                    weight={active ? 'fill' : 'regular'}
-                  />
-                  <Text
+          {/* Non-collapsing Filter / Mode Tabs (prevents vertical squishing on native & web) */}
+          <View style={styles.tabBarWrap}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={styles.tabBar}
+              contentContainerStyle={styles.tabRow}
+            >
+              {FILTER_TABS.map(tab => {
+                const active = activeTab === tab.id;
+                return (
+                  <Pressable
+                    key={tab.id}
+                    onPress={() => {
+                      setActiveTab(tab.id);
+                      if (tab.id === 'MANUAL') setSelectedPlace(null);
+                      setError('');
+                    }}
                     style={[
-                      styles.tabChipText,
-                      { color: active ? theme.onPrimary : theme.ink },
+                      styles.tabChip,
+                      {
+                        backgroundColor: active ? theme.primary : theme.surface,
+                        borderColor: active ? theme.primary : theme.border,
+                      },
                     ]}
                   >
-                    {tab.label}
-                  </Text>
+                    <AppIcon
+                      name={tab.icon}
+                      size={13}
+                      color={active ? theme.onPrimary : theme.primary}
+                      weight={active ? 'fill' : 'regular'}
+                    />
+                    <Text
+                      style={[
+                        styles.tabChipText,
+                        { color: active ? theme.onPrimary : theme.ink },
+                      ]}
+                    >
+                      {tab.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </View>
+
+          {!isManualMode && !selectedPlace && (
+            <View style={[styles.searchBox, { backgroundColor: theme.surface, borderColor: theme.borderStrong }]}>
+              <AppIcon name="search" size={16} color={theme.primary} weight="bold" />
+              <TextInput
+                value={query}
+                onChangeText={setQuery}
+                placeholder={`Tìm quán ăn, cà phê, điểm tham quan tại ${trip.destination_name}...`}
+                placeholderTextColor={theme.muted}
+                style={[styles.searchInput, { color: theme.ink }]}
+              />
+              {!!query && (
+                <Pressable onPress={() => setQuery('')} hitSlop={6}>
+                  <AppIcon name="close" size={15} color={theme.muted} weight="bold" />
                 </Pressable>
-              );
-            })}
-          </ScrollView>
+              )}
+            </View>
+          )}
 
           <ScrollView
             style={styles.scrollBody}
@@ -398,24 +418,9 @@ export function SmartAddStopModal({
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.scrollContent}
           >
-            {/* STEP 1: Search & Suggestions (when in place tabs and no place locked yet) */}
+            {/* STEP 1: Suggestions list (when in place tabs and no place locked yet) */}
             {!isManualMode && !selectedPlace && (
               <>
-                <View style={[styles.searchBox, { backgroundColor: theme.surface, borderColor: theme.borderStrong }]}>
-                  <AppIcon name="search" size={16} color={theme.primary} weight="bold" />
-                  <TextInput
-                    value={query}
-                    onChangeText={setQuery}
-                    placeholder={`Tìm quán ăn, cà phê, điểm tham quan tại ${trip.destination_name}...`}
-                    placeholderTextColor={theme.muted}
-                    style={[styles.searchInput, { color: theme.ink }]}
-                  />
-                  {!!query && (
-                    <Pressable onPress={() => setQuery('')} hitSlop={6}>
-                      <AppIcon name="close" size={15} color={theme.muted} weight="bold" />
-                    </Pressable>
-                  )}
-                </View>
 
                 {loadingList && displayedPlaces.length === 0 ? (
                   <View style={styles.loadingWrap}>
@@ -564,62 +569,65 @@ export function SmartAddStopModal({
                 <Text style={[styles.sectionLabel, { color: theme.inkSecondary }]}>
                   Khung giờ dự kiến (Ngày {targetDayNumber})
                 </Text>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.timePresetRow}
-                >
-                  {ADD_TIME_PRESETS.map(tp => {
-                    const active = timeChoice === tp.id;
-                    return (
-                      <Pressable
-                        key={tp.id}
-                        onPress={() => {
-                          setTimeChoice(tp.id);
-                          setError('');
-                        }}
-                        style={[
-                          styles.timeChip,
-                          {
-                            backgroundColor: active ? theme.primary : theme.surface,
-                            borderColor: active ? theme.primary : theme.border,
-                          },
-                        ]}
-                      >
-                        <Text
+                <View style={styles.timePresetWrap}>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    style={styles.tabBar}
+                    contentContainerStyle={styles.timePresetRow}
+                  >
+                    {ADD_TIME_PRESETS.map(tp => {
+                      const active = timeChoice === tp.id;
+                      return (
+                        <Pressable
+                          key={tp.id}
+                          onPress={() => {
+                            setTimeChoice(tp.id);
+                            setError('');
+                          }}
                           style={[
-                            styles.timeChipText,
-                            { color: active ? theme.onPrimary : theme.ink },
+                            styles.timeChip,
+                            {
+                              backgroundColor: active ? theme.primary : theme.surface,
+                              borderColor: active ? theme.primary : theme.border,
+                            },
                           ]}
                         >
-                          {tp.label}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                  <Pressable
-                    onPress={() => {
-                      setTimeChoice('CUSTOM');
-                      if (!customTimeText) setCustomTimeText(preview?.suggested_start_time || '07:00');
-                    }}
-                    style={[
-                      styles.timeChip,
-                      {
-                        backgroundColor: timeChoice === 'CUSTOM' ? theme.primary : theme.surface,
-                        borderColor: timeChoice === 'CUSTOM' ? theme.primary : theme.border,
-                      },
-                    ]}
-                  >
-                    <Text
+                          <Text
+                            style={[
+                              styles.timeChipText,
+                              { color: active ? theme.onPrimary : theme.ink },
+                            ]}
+                          >
+                            {tp.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                    <Pressable
+                      onPress={() => {
+                        setTimeChoice('CUSTOM');
+                        if (!customTimeText) setCustomTimeText(preview?.suggested_start_time || '07:00');
+                      }}
                       style={[
-                        styles.timeChipText,
-                        { color: timeChoice === 'CUSTOM' ? theme.onPrimary : theme.ink },
+                        styles.timeChip,
+                        {
+                          backgroundColor: timeChoice === 'CUSTOM' ? theme.primary : theme.surface,
+                          borderColor: timeChoice === 'CUSTOM' ? theme.primary : theme.border,
+                        },
                       ]}
                     >
-                      Tự nhập giờ
-                    </Text>
-                  </Pressable>
-                </ScrollView>
+                      <Text
+                        style={[
+                          styles.timeChipText,
+                          { color: timeChoice === 'CUSTOM' ? theme.onPrimary : theme.ink },
+                        ]}
+                      >
+                        Tự nhập giờ
+                      </Text>
+                    </Pressable>
+                  </ScrollView>
+                </View>
 
                 {timeChoice === 'CUSTOM' && (
                   <TextInput
@@ -843,11 +851,13 @@ const styles = StyleSheet.create({
     height: 4,
     borderRadius: 2,
     alignSelf: 'center',
+    flexShrink: 0,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
+    flexShrink: 0,
   },
   title: {
     fontSize: 18,
@@ -865,22 +875,32 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  tabBarWrap: {
+    flexShrink: 0,
+    minHeight: 40,
+    justifyContent: 'center',
+  },
   tabBar: {
     flexGrow: 0,
+    flexShrink: 0,
   },
   tabRow: {
     flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
     paddingVertical: 2,
+    paddingRight: 8,
   },
   tabChip: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 5,
+    height: 34,
     paddingHorizontal: 11,
-    paddingVertical: 7,
     borderRadius: surfaceMetrics.chipRadius,
     borderWidth: 1,
+    flexShrink: 0,
   },
   tabChipText: {
     fontSize: 12.5,
@@ -888,6 +908,7 @@ const styles = StyleSheet.create({
   },
   scrollBody: {
     flexShrink: 1,
+    flexGrow: 0,
   },
   scrollContent: {
     gap: 10,
@@ -901,6 +922,7 @@ const styles = StyleSheet.create({
     borderRadius: surfaceMetrics.controlRadius,
     borderWidth: 1,
     paddingHorizontal: 12,
+    flexShrink: 0,
   },
   searchInput: {
     flex: 1,
@@ -1004,16 +1026,25 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     fontFamily: fonts.sansSemiBold,
   },
+  timePresetWrap: {
+    flexShrink: 0,
+    minHeight: 38,
+    justifyContent: 'center',
+  },
   timePresetRow: {
     flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
     paddingVertical: 2,
+    paddingRight: 8,
   },
   timeChip: {
+    height: 34,
+    justifyContent: 'center',
     paddingHorizontal: 11,
-    paddingVertical: 7,
     borderRadius: surfaceMetrics.chipRadius,
     borderWidth: 1,
+    flexShrink: 0,
   },
   timeChipText: {
     fontSize: 12,
