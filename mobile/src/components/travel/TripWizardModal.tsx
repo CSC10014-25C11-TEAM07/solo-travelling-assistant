@@ -52,6 +52,12 @@ import {
 } from '@/services/travel-api';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { fonts, spacing, surfaceMetrics, type AppIconName } from '@/theme/highland';
+import { analyzePinBalance, mergePinWarnings } from '@/utils/pin-balance';
+import {
+  computeEstimatedTripSchedule,
+  getDefaultDepartureInputs,
+  isValidClockTime,
+} from '@/utils/trip-schedule-calc';
 
 const TRANSPORT_OPTIONS: { id: TransportMode; icon: AppIconName }[] = [
   { id: 'FLIGHT', icon: 'airplane' },
@@ -159,8 +165,6 @@ export function TripWizardModal({
   const [defaultStartDate] = useState(() => toIsoDate(new Date(Date.now() + 86_400_000)));
   const [startDate, setStartDate] = useState(defaultStartDate);
   const [endDate, setEndDate] = useState(() => addDaysIso(defaultStartDate, 2));
-  const [arrivalTime, setArrivalTime] = useState('10:00');
-  const [departureTime, setDepartureTime] = useState('16:00');
 
   const [transport, setTransport] = useState<TransportMode>(profile?.default_transport || 'FLIGHT');
   const [group, setGroup] = useState<TravelGroup>(profile?.default_group || 'SOLO');
@@ -179,8 +183,8 @@ export function TripWizardModal({
   const [staySelection, setStaySelection] = useState<PreferredStaySelection>({ mode: 'AI' });
   const [mustVisitPlaces, setMustVisitPlaces] = useState<PlaceV3[]>([]);
   const [visitDays, setVisitDays] = useState<Record<string, number>>({});
-  const [checkIn, setCheckIn] = useState('');
-  const [checkOut, setCheckOut] = useState('');
+  const [checkIn, setCheckIn] = useState('14:00');
+  const [checkOut, setCheckOut] = useState('12:00');
   const [adultsText, setAdultsText] = useState('2');
   const [childrenText, setChildrenText] = useState('1');
   const [customOrigin, setCustomOrigin] = useState<TripOrigin | null>(null);
@@ -190,7 +194,11 @@ export function TripWizardModal({
   const [originBusy, setOriginBusy] = useState(false);
   const [pickOriginOnMap, setPickOriginOnMap] = useState(false);
 
-  // Road-trip origin & en-route corridor rest stops (TP.HCM <-> Da Lat and any road corridor >= 60km)
+  // Schedule Input -> Output state (real user departure inputs; estimated arrival/return computed dynamically)
+  const initialScheduleDefaults = getDefaultDepartureInputs(
+    profile?.default_transport || 'FLIGHT',
+    profile?.daily_rhythm
+  );
   const [includeRoadLeg, setIncludeRoadLeg] = useState(
     () =>
       (initialDestination || activeDestination).destination_id === 'dalat' &&
@@ -199,7 +207,12 @@ export function TripWizardModal({
   const [selectedOrigin, setSelectedOrigin] = useState<OriginPreset>(() =>
     defaultOriginForProfile(profile?.home_city)
   );
-  const [originDepartureTime, setOriginDepartureTime] = useState('06:00');
+  const [originDepartureTime, setOriginDepartureTime] = useState(initialScheduleDefaults.originDepartureTime);
+  const [returnDepartureTime, setReturnDepartureTime] = useState(initialScheduleDefaults.returnDepartureTime);
+  const [hasEditedScheduleInputs, setHasEditedScheduleInputs] = useState(false);
+  const [manualScheduleOverride, setManualScheduleOverride] = useState(false);
+  const [manualArrivalTime, setManualArrivalTime] = useState('');
+  const [manualDepartureTime, setManualDepartureTime] = useState('');
   const [preferEvCharging, setPreferEvCharging] = useState(false);
 
   const [busyMode, setBusyMode] = useState<'AI' | 'MANUAL' | null>(null);
@@ -248,11 +261,12 @@ export function TripWizardModal({
       setCustomBudgetText(nextManualBudget ? formatDigitsInput(String(nextManualBudget)) : '');
       setAiEstimate(null);
       setLoadedEstimateKey('');
+      const nextScheduleDefaults = getDefaultDepartureInputs(nextTransport, profile?.daily_rhythm);
       setStaySelection({ mode: 'AI' });
       setMustVisitPlaces([]);
       setVisitDays({});
-      setCheckIn('');
-      setCheckOut('');
+      setCheckIn('14:00');
+      setCheckOut('12:00');
       setAdultsText(nextGroup === 'FRIENDS' ? '3' : '2');
       setChildrenText('1');
       setCustomOrigin(null);
@@ -261,7 +275,12 @@ export function TripWizardModal({
       setOriginError('');
       setPickOriginOnMap(false);
       setSelectedOrigin(matchedPreset || defaultOriginForProfile(profile?.home_city));
-      setOriginDepartureTime('06:00');
+      setOriginDepartureTime(nextScheduleDefaults.originDepartureTime);
+      setReturnDepartureTime(nextScheduleDefaults.returnDepartureTime);
+      setHasEditedScheduleInputs(false);
+      setManualScheduleOverride(false);
+      setManualArrivalTime('');
+      setManualDepartureTime('');
       setPreferEvCharging(false);
       setIncludeRoadLeg(
         nextDest.destination_id === 'dalat' &&
@@ -294,6 +313,22 @@ export function TripWizardModal({
   const parsedManualBudget = parseDigits(customBudgetText);
   const interestKey = interests.join(',');
   const mustIdsKey = mustVisitPlaces.map(p => p.place_id).join(',');
+  const validVisitDays: Record<string, number> = Object.fromEntries(
+    mustVisitPlaces
+      .map(p => p.place_id)
+      .filter(id => visitDays[id] >= 1 && visitDays[id] <= numDays)
+      .map(id => [id, visitDays[id]])
+  );
+  const visitDaysKey = Object.entries(validVisitDays)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([id, d]) => `${id}:${d}`)
+    .join(',');
+  const instantPinWarnings = analyzePinBalance({
+    places: mustVisitPlaces,
+    numDays,
+    visitDays: validVisitDays,
+    interests,
+  });
   const stayKey =
     staySelection.mode === 'AI'
       ? 'AI'
@@ -308,12 +343,46 @@ export function TripWizardModal({
   const adults = group === 'SOLO' ? 1 : group === 'COUPLE' ? 2 : parseDigits(adultsText);
   const children = group === 'FAMILY' ? parseDigits(childrenText) : 0;
   const validParty = adults >= (group === 'FRIENDS' ? 2 : 1) && adults <= 30 && children <= 20;
-  const stayHours = staySelection.mode !== 'AI' && numDays > 1
-    ? { check_in: checkIn.trim() || undefined, check_out: checkOut.trim() || undefined }
-    : undefined;
+  const stayHours =
+    numDays > 1
+      ? {
+          check_in: checkIn.trim() || '14:00',
+          check_out: checkOut.trim() || '12:00',
+        }
+      : undefined;
 
-  const estimateKey = `${destination.destination_id}|${startDate}|${endDate}|${transport}|${group}|${pace}|${interestKey}|${stayKey}|${mustIdsKey}|${originKey}|${adults}|${children}`;
+  const departureFieldMeta = getDefaultDepartureInputs(transport, profile?.daily_rhythm);
+  const computedSchedule = computeEstimatedTripSchedule({
+    destination: { name: destination.name, lat: destLat, lng: destLng },
+    daysCount: numDays,
+    transportMode: transport,
+    origin:
+      transport !== 'LOCAL_ONLY' && activeOriginName && activeOriginLat !== null && activeOriginLng !== null
+        ? { name: activeOriginName, lat: activeOriginLat, lng: activeOriginLng }
+        : null,
+    originDepartureTime,
+    returnDepartureTime,
+    includeRoadTripLeg: isRoadTransport && includeRoadLeg,
+    preferEvCharging,
+    checkInTime: numDays > 1 ? checkIn : null,
+    checkOutTime: numDays > 1 ? checkOut : null,
+  });
+
+  const effectiveArrivalTime =
+    manualScheduleOverride && isValidClockTime(manualArrivalTime)
+      ? manualArrivalTime.trim()
+      : computedSchedule.estimated_arrival_time;
+  const effectiveDepartureTime =
+    manualScheduleOverride && isValidClockTime(manualDepartureTime)
+      ? manualDepartureTime.trim()
+      : computedSchedule.planner_departure_time;
+
+  const estimateKey = `${destination.destination_id}|${startDate}|${endDate}|${transport}|${group}|${pace}|${interestKey}|${stayKey}|${mustIdsKey}|${visitDaysKey}|${originKey}|${adults}|${children}|${originDepartureTime}|${returnDepartureTime}|${includeRoadLeg ? 1 : 0}|${preferEvCharging ? 1 : 0}|${checkIn}|${checkOut}`;
   const aiEstimateLoading = visible && step === 2 && loadedEstimateKey !== estimateKey;
+  const activePinWarnings = mergePinWarnings(
+    instantPinWarnings,
+    !aiEstimateLoading ? aiEstimate?.pin_warnings : undefined
+  );
 
   // Always calculate live AI cost preview on Step 2 from ALL independent prior selections (debounced, without modifying them)
   useEffect(() => {
@@ -352,10 +421,29 @@ export function TripWizardModal({
         custom_stay: customStayPayload,
         must_include_place_ids: mustIdsKey ? mustIdsKey.split(',') : [],
         must_include_places: mustVisitPlaces,
+        must_visit_days: visitDaysKey
+          ? Object.fromEntries(
+              visitDaysKey
+                .split(',')
+                .filter(Boolean)
+                .map(entry => {
+                  const sep = entry.lastIndexOf(':');
+                  return [entry.slice(0, sep), Number(entry.slice(sep + 1))] as const;
+                })
+            )
+          : {},
         origin:
           activeOriginName && activeOriginLat !== null && activeOriginLng !== null
             ? { name: activeOriginName, lat: activeOriginLat, lng: activeOriginLng }
             : null,
+        origin_departure_time: isValidClockTime(originDepartureTime) ? originDepartureTime.trim() : undefined,
+        return_departure_time: isValidClockTime(returnDepartureTime) ? returnDepartureTime.trim() : undefined,
+        include_road_trip_leg: isRoadTransport && includeRoadLeg,
+        prefer_ev_charging: preferEvCharging,
+        stay_hours:
+          numDays > 1 && isValidClockTime(checkIn) && isValidClockTime(checkOut)
+            ? { check_in: checkIn.trim(), check_out: checkOut.trim() }
+            : undefined,
       })
         .then(est => {
           if (cancelled) return;
@@ -397,6 +485,7 @@ export function TripWizardModal({
     interestKey,
     staySelection,
     mustIdsKey,
+    visitDaysKey,
     mustVisitPlaces,
     activeOriginName,
     activeOriginLat,
@@ -404,6 +493,14 @@ export function TripWizardModal({
     adults,
     children,
     validParty,
+    originDepartureTime,
+    returnDepartureTime,
+    isRoadTransport,
+    includeRoadLeg,
+    preferEvCharging,
+    numDays,
+    checkIn,
+    checkOut,
   ]);
 
   function handleSelectDestination(nextDest: Destination) {
@@ -486,12 +583,8 @@ export function TripWizardModal({
 
   function validateStep1(): boolean {
     setError('');
-    if (!TIME_RE.test(arrivalTime.trim()) || !TIME_RE.test(departureTime.trim())) {
-      setError('Giờ đến và giờ về cần theo định dạng HH:MM (ví dụ 10:00 và 16:00).');
-      return false;
-    }
-    if (isRoadTransport && includeRoadLeg && !TIME_RE.test(originDepartureTime.trim())) {
-      setError('Giờ xuất phát đường bộ cần theo định dạng HH:MM (ví dụ 06:00).');
+    if (!TIME_RE.test(originDepartureTime.trim()) || !TIME_RE.test(returnDepartureTime.trim())) {
+      setError('Giờ khởi hành đi và về cần theo định dạng HH:MM (ví dụ 06:00 và 13:30).');
       return false;
     }
     if (!validParty) {
@@ -510,7 +603,15 @@ export function TripWizardModal({
     setBudgetError('');
 
     if (stayHours && [stayHours.check_in, stayHours.check_out].some(time => time && !TIME_RE.test(time))) {
-      setError('Nhập giờ nhận và trả phòng theo dạng HH:MM, ví dụ 14:00.');
+      setError('Nhập giờ nhận và trả phòng theo dạng HH:MM, ví dụ 14:00 và 12:00.');
+      return;
+    }
+
+    if (
+      manualScheduleOverride &&
+      (!TIME_RE.test(manualArrivalTime.trim()) || !TIME_RE.test(manualDepartureTime.trim()))
+    ) {
+      setError('Giờ đến và giờ rời điểm đến tự chỉnh cần theo dạng HH:MM (ví dụ 10:30 và 15:00).');
       return;
     }
 
@@ -555,8 +656,8 @@ export function TripWizardModal({
           destination_lng: destination.center_lng || destination.lng,
           start_date: startDate,
           end_date: endDate,
-          arrival_time: arrivalTime.trim() || '10:00',
-          departure_time: departureTime.trim() || '16:00',
+          arrival_time: effectiveArrivalTime,
+          departure_time: effectiveDepartureTime,
           transport_mode: transport,
           travel_group: group,
           party: { adults, children },
@@ -575,7 +676,7 @@ export function TripWizardModal({
               .filter(id => visitDays[id] >= 1 && visitDays[id] <= numDays)
               .map(id => [id, visitDays[id]])
           ),
-          include_road_trip_leg: isRoadTransport && includeRoadLeg,
+          include_road_trip_leg: isRoadTransport && includeRoadLeg && !manualScheduleOverride,
           origin_departure_time: originDepartureTime.trim() || '06:00',
           prefer_ev_charging: preferEvCharging,
         });
@@ -587,8 +688,8 @@ export function TripWizardModal({
           destination_lng: destination.center_lng || destination.lng,
           start_date: startDate,
           end_date: endDate,
-          arrival_time: arrivalTime.trim() || '10:00',
-          departure_time: departureTime.trim() || '16:00',
+          arrival_time: effectiveArrivalTime,
+          departure_time: effectiveDepartureTime,
           transport_mode: transport,
           travel_group: group,
           party: { adults, children },
@@ -772,35 +873,6 @@ export function TripWizardModal({
                       </Text>
                     </View>
                   </Pressable>
-
-                  <View style={styles.twoCol}>
-                    <View style={{ flex: 1, gap: 4 }}>
-                      <Text style={[styles.miniLabel, { color: theme.muted }]}>Giờ đến dự kiến</Text>
-                      <TextInput
-                        value={arrivalTime}
-                        onChangeText={setArrivalTime}
-                        placeholder="10:00"
-                        placeholderTextColor={theme.muted}
-                        style={[
-                          styles.textInput,
-                          { backgroundColor: theme.surface, borderColor: theme.border, color: theme.ink },
-                        ]}
-                      />
-                    </View>
-                    <View style={{ flex: 1, gap: 4 }}>
-                      <Text style={[styles.miniLabel, { color: theme.muted }]}>Giờ về dự kiến</Text>
-                      <TextInput
-                        value={departureTime}
-                        onChangeText={setDepartureTime}
-                        placeholder="16:00"
-                        placeholderTextColor={theme.muted}
-                        style={[
-                          styles.textInput,
-                          { backgroundColor: theme.surface, borderColor: theme.border, color: theme.ink },
-                        ]}
-                      />
-                    </View>
-                  </View>
                 </View>
 
                 {/* Transport Mode */}
@@ -814,6 +886,11 @@ export function TripWizardModal({
                           key={opt.id}
                           onPress={() => {
                             setTransport(opt.id);
+                            if (!hasEditedScheduleInputs) {
+                              const nextDef = getDefaultDepartureInputs(opt.id, profile?.daily_rhythm);
+                              setOriginDepartureTime(nextDef.originDepartureTime);
+                              setReturnDepartureTime(nextDef.returnDepartureTime);
+                            }
                             if (
                               destination.destination_id === 'dalat' &&
                               (opt.id === 'MOTORBIKE' || opt.id === 'CAR')
@@ -1065,6 +1142,58 @@ export function TripWizardModal({
                   </View>
                 )}
 
+                {/* User's Real Departure Inputs — Placed AFTER Destination, Dates, Transport & Origin */}
+                <View style={styles.fieldGroup}>
+                  <Text style={[styles.label, { color: theme.ink }]}>
+                    {transport === 'LOCAL_ONLY' ? 'Khung giờ khám phá của bạn' : 'Giờ khởi hành của bạn'}
+                  </Text>
+                  <View style={styles.twoCol}>
+                    <View style={{ flex: 1, gap: 4 }}>
+                      <Text style={[styles.miniLabel, { color: theme.muted }]}>
+                        {departureFieldMeta.outboundLabel}
+                      </Text>
+                      <TextInput
+                        accessibilityLabel={departureFieldMeta.outboundLabel}
+                        value={originDepartureTime}
+                        onChangeText={val => {
+                          setOriginDepartureTime(val);
+                          setHasEditedScheduleInputs(true);
+                        }}
+                        placeholder={departureFieldMeta.originDepartureTime}
+                        placeholderTextColor={theme.muted}
+                        style={[
+                          styles.textInput,
+                          { backgroundColor: theme.surface, borderColor: theme.border, color: theme.ink },
+                        ]}
+                      />
+                    </View>
+                    <View style={{ flex: 1, gap: 4 }}>
+                      <Text style={[styles.miniLabel, { color: theme.muted }]}>
+                        {departureFieldMeta.returnLabel}
+                      </Text>
+                      <TextInput
+                        accessibilityLabel={departureFieldMeta.returnLabel}
+                        value={returnDepartureTime}
+                        onChangeText={val => {
+                          setReturnDepartureTime(val);
+                          setHasEditedScheduleInputs(true);
+                        }}
+                        placeholder={departureFieldMeta.returnDepartureTime}
+                        placeholderTextColor={theme.muted}
+                        style={[
+                          styles.textInput,
+                          { backgroundColor: theme.surface, borderColor: theme.border, color: theme.ink },
+                        ]}
+                      />
+                    </View>
+                  </View>
+                  <Text style={[styles.scheduleInputHint, { color: theme.muted }]}>
+                    {transport === 'LOCAL_ONLY'
+                      ? 'Hệ thống dùng khung giờ này kết hợp giờ nhận/trả phòng ở Bước 2 để tính lịch trình phù hợp.'
+                      : 'Giờ đến và giờ về dự kiến sẽ được hệ thống tự động tính ở Bước 2 dựa trên điểm xuất phát, phương tiện và giờ nhận/trả phòng.'}
+                  </Text>
+                </View>
+
                 {isRoadTransport && (
                   <View
                     style={[
@@ -1099,53 +1228,34 @@ export function TripWizardModal({
 
                     {includeRoadLeg && (
                       <View style={styles.roadTripBody}>
-                        <View style={styles.twoCol}>
-                          <View style={{ flex: 1, gap: 4 }}>
-                            <Text style={[styles.miniLabel, { color: theme.muted }]}>
-                              Giờ xuất phát từ {customOrigin?.name ?? effectiveOrigin.short}
-                            </Text>
-                            <TextInput
-                              value={originDepartureTime}
-                              onChangeText={setOriginDepartureTime}
-                              placeholder="06:00"
-                              placeholderTextColor={theme.muted}
-                              style={[
-                                styles.textInput,
-                                { backgroundColor: theme.bg, borderColor: theme.border, color: theme.ink },
-                              ]}
-                            />
-                          </View>
-                          <View style={{ flex: 1, justifyContent: 'flex-end' }}>
-                            <Pressable
-                              onPress={() => setPreferEvCharging(v => !v)}
-                              accessibilityRole="checkbox"
-                              accessibilityState={{ checked: preferEvCharging }}
-                              style={[
-                                styles.evChipBtn,
-                                {
-                                  backgroundColor: preferEvCharging ? theme.primarySoft : theme.bg,
-                                  borderColor: preferEvCharging ? theme.primary : theme.border,
-                                },
-                              ]}
-                            >
-                              <AppIcon
-                                name="bolt"
-                                size={16}
-                                color={preferEvCharging ? theme.primary : theme.muted}
-                                weight={preferEvCharging ? 'fill' : 'regular'}
-                              />
-                              <Text
-                                numberOfLines={1}
-                                style={[
-                                  styles.evChipText,
-                                  { color: preferEvCharging ? theme.primary : theme.ink },
-                                ]}
-                              >
-                                Kèm trạm sạc EV
-                              </Text>
-                            </Pressable>
-                          </View>
-                        </View>
+                        <Pressable
+                          onPress={() => setPreferEvCharging(v => !v)}
+                          accessibilityRole="checkbox"
+                          accessibilityState={{ checked: preferEvCharging }}
+                          style={[
+                            styles.evChipBtn,
+                            {
+                              backgroundColor: preferEvCharging ? theme.primarySoft : theme.bg,
+                              borderColor: preferEvCharging ? theme.primary : theme.border,
+                            },
+                          ]}
+                        >
+                          <AppIcon
+                            name="bolt"
+                            size={16}
+                            color={preferEvCharging ? theme.primary : theme.muted}
+                            weight={preferEvCharging ? 'fill' : 'regular'}
+                          />
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              styles.evChipText,
+                              { color: preferEvCharging ? theme.primary : theme.ink },
+                            ]}
+                          >
+                            Ưu tiên chèn trạm sạc xe điện (EV) dọc tuyến
+                          </Text>
+                        </Pressable>
 
                         <View
                           style={[
@@ -1242,47 +1352,43 @@ export function TripWizardModal({
                   </View>
                 </View>
 
-                {/* Preferred Location Selector — Always Editable & Strictly Preserved */}
+                {/* Section 1: Stay / Accommodation Picker (Dedicated Stay-Only Modal) */}
                 <View style={styles.fieldGroup}>
-                  <Text style={[styles.label, { color: theme.ink }]}>
-                    Địa điểm mong muốn (Lưu trú & Điểm ghé thăm)
-                  </Text>
+                  <Text style={[styles.label, { color: theme.ink }]}>Nơi lưu trú</Text>
+                  <Pressable
+                    onPress={() => setLocationPickerTab('STAY')}
+                    accessibilityRole="button"
+                    accessibilityLabel="Chọn nơi lưu trú"
+                    style={[
+                      styles.pickerRow,
+                      {
+                        backgroundColor: theme.surface,
+                        borderColor: staySelection.mode !== 'AI' ? theme.primary : theme.border,
+                      },
+                    ]}
+                  >
+                    <View style={[styles.iconBox, { backgroundColor: theme.catStaySoft }]}>
+                      <AppIcon name="home" size={18} color={theme.catStay} weight="duotone" />
+                    </View>
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text style={[styles.miniLabel, { color: theme.muted }]}>
+                        Khách sạn / Homestay / Khu vực
+                      </Text>
+                      <Text numberOfLines={1} style={[styles.pickerMain, { color: theme.ink }]}>
+                        {stayDisplayTitle}
+                      </Text>
+                      <Text numberOfLines={1} style={[styles.pickerSub, { color: theme.muted }]}>
+                        {stayDisplaySub}
+                      </Text>
+                    </View>
+                    <Text style={[styles.changeLink, { color: theme.primary }]}>Chọn</Text>
+                  </Pressable>
 
-                  <View style={{ gap: 10 }}>
-                    {/* Stay / Area Selector Row */}
-                    <Pressable
-                      onPress={() => setLocationPickerTab('STAY')}
-                      accessibilityRole="button"
-                      accessibilityLabel="Tìm và chọn nơi lưu trú mong muốn"
-                      style={[
-                        styles.pickerRow,
-                        {
-                          backgroundColor: theme.surface,
-                          borderColor: staySelection.mode !== 'AI' ? theme.primary : theme.border,
-                        },
-                      ]}
-                    >
-                      <View style={[styles.iconBox, { backgroundColor: theme.catStaySoft }]}>
-                        <AppIcon name="home" size={18} color={theme.catStay} weight="duotone" />
-                      </View>
-                      <View style={{ flex: 1, gap: 2 }}>
-                        <Text style={[styles.miniLabel, { color: theme.muted }]}>
-                          Nơi lưu trú / Khu vực mong muốn
-                        </Text>
-                        <Text numberOfLines={1} style={[styles.pickerMain, { color: theme.ink }]}>
-                          {stayDisplayTitle}
-                        </Text>
-                        <Text numberOfLines={1} style={[styles.pickerSub, { color: theme.muted }]}>
-                          {stayDisplaySub}
-                        </Text>
-                      </View>
-                      <Text style={[styles.changeLink, { color: theme.primary }]}>Chọn</Text>
-                    </Pressable>
-
-                    {staySelection.mode !== 'AI' && numDays > 1 && (
+                  {numDays > 1 && (
+                    <View style={{ gap: 6 }}>
                       <View style={styles.twoCol}>
                         <View style={{ flex: 1, gap: 4 }}>
-                          <Text style={[styles.miniLabel, { color: theme.muted }]}>Giờ nhận phòng</Text>
+                          <Text style={[styles.miniLabel, { color: theme.muted }]}>Giờ nhận phòng (Check-in)</Text>
                           <TextInput
                             accessibilityLabel="Giờ nhận phòng"
                             placeholder="14:00"
@@ -1296,10 +1402,10 @@ export function TripWizardModal({
                           />
                         </View>
                         <View style={{ flex: 1, gap: 4 }}>
-                          <Text style={[styles.miniLabel, { color: theme.muted }]}>Giờ trả phòng</Text>
+                          <Text style={[styles.miniLabel, { color: theme.muted }]}>Giờ trả phòng (Check-out)</Text>
                           <TextInput
                             accessibilityLabel="Giờ trả phòng"
-                            placeholder="11:30"
+                            placeholder="12:00"
                             placeholderTextColor={theme.muted}
                             value={checkOut}
                             onChangeText={setCheckOut}
@@ -1310,78 +1416,315 @@ export function TripWizardModal({
                           />
                         </View>
                       </View>
-                    )}
+                      <Text style={[styles.scheduleInputHint, { color: theme.muted }]}>
+                        Mặc định chuẩn khách sạn (14:00 / 12:00) — bạn có thể chỉnh nếu nhận phòng sớm hoặc trả muộn.
+                      </Text>
+                    </View>
+                  )}
+                </View>
 
-                    {/* Must-Visit Places Selector Card */}
-                    <View
-                      style={[
-                        styles.mustVisitCard,
-                        { backgroundColor: theme.surface, borderColor: theme.border },
-                      ]}
-                    >
-                      <View style={styles.mustVisitHeader}>
-                        <View style={{ flex: 1, gap: 1 }}>
-                          <Text style={[styles.miniLabel, { color: theme.muted }]}>
-                            Địa điểm ưu tiên ghé thăm ({mustVisitPlaces.length}/10)
-                          </Text>
-                          <Text style={[styles.pickerSub, { color: theme.muted }]}>
-                            Chọn các điểm tham quan, quán ăn, cà phê bạn muốn chắc chắn có trong lịch
-                          </Text>
-                        </View>
-                        <Pressable
-                          onPress={() => setLocationPickerTab('PLACES')}
-                          style={[styles.addSpotBtn, { backgroundColor: theme.primarySoft }]}
-                        >
-                          <AppIcon name="search" size={14} color={theme.primary} weight="bold" />
-                          <Text style={[styles.addSpotBtnText, { color: theme.primary }]}>Tìm điểm</Text>
-                        </Pressable>
+                {/* Section 2: Must-Visit Places Picker (Dedicated Places-Only Modal) */}
+                <View style={styles.fieldGroup}>
+                  <Text style={[styles.label, { color: theme.ink }]}>
+                    Điểm muốn ghé ({mustVisitPlaces.length}/10)
+                  </Text>
+                  <View
+                    style={[
+                      styles.mustVisitCard,
+                      { backgroundColor: theme.surface, borderColor: theme.border },
+                    ]}
+                  >
+                    <View style={styles.mustVisitHeader}>
+                      <View style={{ flex: 1, gap: 1 }}>
+                        <Text style={[styles.miniLabel, { color: theme.muted }]}>
+                          Địa điểm ưu tiên ghé thăm
+                        </Text>
+                        <Text style={[styles.pickerSub, { color: theme.muted }]}>
+                          Chọn các điểm tham quan, quán ăn, cà phê bạn muốn chắc chắn có trong lịch
+                        </Text>
                       </View>
+                      <Pressable
+                        onPress={() => setLocationPickerTab('PLACES')}
+                        accessibilityRole="button"
+                        accessibilityLabel="Tìm điểm muốn ghé"
+                        style={[styles.addSpotBtn, { backgroundColor: theme.primarySoft }]}
+                      >
+                        <AppIcon name="search" size={14} color={theme.primary} weight="bold" />
+                        <Text style={[styles.addSpotBtnText, { color: theme.primary }]}>Tìm điểm</Text>
+                      </Pressable>
+                    </View>
 
-                      {mustVisitPlaces.length > 0 && (
-                        <View style={styles.chipRow}>
-                          {mustVisitPlaces.map(p => {
-                            const assignedDay =
-                              visitDays[p.place_id] >= 1 && visitDays[p.place_id] <= numDays
-                                ? visitDays[p.place_id]
-                                : 0;
-                            return (
-                              <View key={p.place_id} style={styles.fieldGroup}>
-                                <View style={[styles.pinnedChip, { backgroundColor: theme.primarySoft, borderColor: theme.primaryBorder }]}>
-                                  <Text numberOfLines={1} style={[styles.pinnedChipText, { color: theme.primary }]}>{p.name}</Text>
-                                  <Pressable
-                                    accessibilityLabel={'Bỏ ' + p.name}
-                                    onPress={() => {
-                                      setMustVisitPlaces(prev => prev.filter(x => x.place_id !== p.place_id));
-                                      setVisitDays(prev => {
-                                        const next = { ...prev };
-                                        delete next[p.place_id];
-                                        return next;
-                                      });
-                                    }}
-                                  >
-                                    <AppIcon name="close" size={16} color={theme.primary} weight="bold" />
-                                  </Pressable>
-                                </View>
+                    {mustVisitPlaces.length > 0 && (
+                      <View style={styles.chipRow}>
+                        {mustVisitPlaces.map(p => {
+                          const assignedDay =
+                            visitDays[p.place_id] >= 1 && visitDays[p.place_id] <= numDays
+                              ? visitDays[p.place_id]
+                              : 0;
+                          return (
+                            <View key={p.place_id} style={styles.fieldGroup}>
+                              <View style={[styles.pinnedChip, { backgroundColor: theme.primarySoft, borderColor: theme.primaryBorder }]}>
+                                <Text numberOfLines={1} style={[styles.pinnedChipText, { color: theme.primary }]}>{p.name}</Text>
                                 <Pressable
-                                  accessibilityRole="button"
-                                  accessibilityLabel={'Chọn ngày cho ' + p.name}
-                                  onPress={() =>
+                                  accessibilityLabel={'Bỏ ' + p.name}
+                                  onPress={() => {
+                                    setMustVisitPlaces(prev => prev.filter(x => x.place_id !== p.place_id));
                                     setVisitDays(prev => {
-                                      const cur =
-                                        prev[p.place_id] >= 1 && prev[p.place_id] <= numDays
-                                          ? prev[p.place_id]
-                                          : 0;
-                                      return { ...prev, [p.place_id]: (cur + 1) % (numDays + 1) };
-                                    })
-                                  }
+                                      const next = { ...prev };
+                                      delete next[p.place_id];
+                                      return next;
+                                    });
+                                  }}
                                 >
-                                  <Text style={{ color: theme.primary }}>
-                                    {assignedDay ? 'Ngày ' + assignedDay : 'Tự xếp ngày'} · Đổi ngày
-                                  </Text>
+                                  <AppIcon name="close" size={16} color={theme.primary} weight="bold" />
                                 </Pressable>
                               </View>
-                            );
-                          })}
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel={'Chọn ngày cho ' + p.name}
+                                onPress={() =>
+                                  setVisitDays(prev => {
+                                    const cur =
+                                      prev[p.place_id] >= 1 && prev[p.place_id] <= numDays
+                                        ? prev[p.place_id]
+                                        : 0;
+                                    return { ...prev, [p.place_id]: (cur + 1) % (numDays + 1) };
+                                  })
+                                }
+                              >
+                                <Text style={{ color: theme.primary }}>
+                                  {assignedDay ? 'Ngày ' + assignedDay : 'Tự xếp ngày'} · Đổi ngày
+                                </Text>
+                              </Pressable>
+                            </View>
+                          );
+                        })}
+                      </View>
+                    )}
+
+                    {activePinWarnings.length > 0 && (
+                      <View style={styles.pinWarningStack}>
+                        {activePinWarnings.map(w => {
+                          const isHigh = w.severity === 'HIGH';
+                          return (
+                            <View
+                              key={w.code}
+                              style={[
+                                styles.pinWarningCard,
+                                {
+                                  backgroundColor: isHigh ? theme.dangerSoft : theme.warningSoft,
+                                  borderColor: isHigh ? theme.dangerBorder : theme.warningBorder,
+                                },
+                              ]}
+                            >
+                              <AppIcon
+                                name="warning"
+                                size={15}
+                                color={isHigh ? theme.danger : theme.warning}
+                                weight="fill"
+                              />
+                              <View style={{ flex: 1, gap: 2 }}>
+                                <Text
+                                  style={[
+                                    styles.pinWarningTitle,
+                                    { color: isHigh ? theme.danger : theme.warning },
+                                  ]}
+                                >
+                                  {w.title}
+                                </Text>
+                                <Text style={[styles.pinWarningDetail, { color: theme.inkSecondary }]}>
+                                  {w.detail}
+                                </Text>
+                              </View>
+                            </View>
+                          );
+                        })}
+                      </View>
+                    )}
+                  </View>
+                </View>
+
+                {/* Calculated Output Card: Estimated Arrival & Return Schedule */}
+                <View style={styles.fieldGroup}>
+                  <View style={styles.labelRow}>
+                    <Text style={[styles.label, { color: theme.ink }]}>Khung giờ đến & về dự kiến</Text>
+                    <View
+                      style={[
+                        styles.budgetStatusBadge,
+                        {
+                          backgroundColor: manualScheduleOverride ? theme.warningSoft : theme.primarySoft,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.budgetStatusText,
+                          { color: manualScheduleOverride ? theme.warning : theme.primary },
+                        ]}
+                      >
+                        {manualScheduleOverride ? 'Tự chỉnh theo vé' : 'Tự động tính'}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View
+                    style={[
+                      styles.scheduleOutputCard,
+                      {
+                        backgroundColor: theme.surface,
+                        borderColor: manualScheduleOverride ? theme.warning : theme.primaryBorder,
+                      },
+                    ]}
+                  >
+                    {/* Outbound Arrival Output */}
+                    <View style={[styles.scheduleLegRow, { borderBottomColor: theme.border }]}>
+                      <View style={[styles.scheduleLegBadge, { backgroundColor: theme.primarySoft }]}>
+                        <AppIcon name="clock" size={14} color={theme.primary} weight="fill" />
+                      </View>
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <View style={styles.scheduleLegHead}>
+                          <Text style={[styles.miniLabel, { color: theme.muted }]}>
+                            {transport === 'LOCAL_ONLY'
+                              ? `Bắt đầu khám phá Ngày 1`
+                              : `Giờ đến ${destination.name} dự kiến (Ngày 1)`}
+                          </Text>
+                          <Text style={[styles.scheduleTimeVal, { color: theme.primary }]}>
+                            {effectiveArrivalTime}
+                            {!manualScheduleOverride && computedSchedule.estimated_arrival_day_offset > 0
+                              ? ' (+1 ngày)'
+                              : ''}
+                          </Text>
+                        </View>
+                        <Text style={[styles.scheduleLegDetail, { color: theme.inkSecondary }]}>
+                          {manualScheduleOverride
+                            ? `Đang dùng giờ đến cố định bạn nhập (${effectiveArrivalTime}).`
+                            : computedSchedule.outbound_breakdown}
+                        </Text>
+                      </View>
+                    </View>
+
+                    {/* Return Output */}
+                    <View style={[styles.scheduleLegRow, styles.scheduleLegRowLast]}>
+                      <View style={[styles.scheduleLegBadge, { backgroundColor: theme.surfaceMuted }]}>
+                        <AppIcon name="navigate" size={14} color={theme.primary} weight="fill" />
+                      </View>
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <View style={styles.scheduleLegHead}>
+                          <Text style={[styles.miniLabel, { color: theme.muted }]}>
+                            {transport === 'LOCAL_ONLY' ? 'Giờ kết thúc Ngày cuối' : 'Giờ về dự kiến (Ngày cuối)'}
+                          </Text>
+                          <Text style={[styles.scheduleTimeVal, { color: theme.ink }]}>
+                            {manualScheduleOverride
+                              ? `Rời ${destination.name} ${effectiveDepartureTime}`
+                              : transport === 'LOCAL_ONLY'
+                                ? computedSchedule.planner_departure_time
+                                : `${computedSchedule.planner_departure_time} → ${computedSchedule.estimated_return_home_time}${computedSchedule.estimated_return_day_offset > 0 ? ' (+1 ngày)' : ''}`}
+                          </Text>
+                        </View>
+                        <Text style={[styles.scheduleLegDetail, { color: theme.inkSecondary }]}>
+                          {manualScheduleOverride
+                            ? `Đang dùng giờ rời ${destination.name} cố định bạn nhập (${effectiveDepartureTime}).`
+                            : transport === 'LOCAL_ONLY'
+                              ? computedSchedule.return_breakdown
+                              : `Rời ${destination.name} ${computedSchedule.planner_departure_time} → Về đến ${computedSchedule.origin_name} ~${computedSchedule.estimated_return_home_time} · ${computedSchedule.return_breakdown}`}
+                        </Text>
+                      </View>
+                    </View>
+
+                    {!manualScheduleOverride && !!computedSchedule.stay_hint && (
+                      <View
+                        style={[
+                          styles.scheduleHintPill,
+                          { backgroundColor: theme.primarySoft, borderColor: theme.primaryBorder },
+                        ]}
+                      >
+                        <AppIcon name="home" size={13} color={theme.primary} weight="fill" />
+                        <Text style={[styles.scheduleHintText, { color: theme.primary }]}>
+                          {computedSchedule.stay_hint}
+                        </Text>
+                      </View>
+                    )}
+
+                    {!manualScheduleOverride &&
+                      computedSchedule.warnings.map((w, idx) => (
+                        <View
+                          key={idx}
+                          style={[
+                            styles.scheduleHintPill,
+                            { backgroundColor: theme.warningSoft, borderColor: theme.warning },
+                          ]}
+                        >
+                          <AppIcon name="warning" size={13} color={theme.warning} weight="fill" />
+                          <Text style={[styles.scheduleHintText, { color: theme.warning }]}>{w}</Text>
+                        </View>
+                      ))}
+
+                    {/* Subtle Optional Override for Travelers with Fixed Tickets */}
+                    <View style={[styles.scheduleOverrideFoot, { borderTopColor: theme.border }]}>
+                      {!manualScheduleOverride ? (
+                        <Pressable
+                          onPress={() => {
+                            setManualArrivalTime(computedSchedule.estimated_arrival_time);
+                            setManualDepartureTime(computedSchedule.planner_departure_time);
+                            setManualScheduleOverride(true);
+                          }}
+                          accessibilityRole="button"
+                          style={styles.scheduleOverrideBtn}
+                        >
+                          <AppIcon name="pencil" size={13} color={theme.muted} weight="bold" />
+                          <Text style={[styles.scheduleOverrideText, { color: theme.muted }]}>
+                            Đã có vé cố định? Tự chỉnh giờ đến / rời
+                          </Text>
+                        </Pressable>
+                      ) : (
+                        <View style={{ gap: 8 }}>
+                          <View style={styles.labelRow}>
+                            <Text style={[styles.miniLabel, { color: theme.ink }]}>
+                              Nhập giờ cố định theo vé của bạn
+                            </Text>
+                            <Pressable
+                              onPress={() => setManualScheduleOverride(false)}
+                              accessibilityRole="button"
+                            >
+                              <Text style={[styles.switchManualLink, { color: theme.primary }]}>
+                                Dùng lại giờ tự tính
+                              </Text>
+                            </Pressable>
+                          </View>
+                          <View style={styles.twoCol}>
+                            <View style={{ flex: 1, gap: 4 }}>
+                              <Text style={[styles.miniLabel, { color: theme.muted }]}>
+                                Giờ đến {destination.name}
+                              </Text>
+                              <TextInput
+                                accessibilityLabel="Giờ đến cố định theo vé"
+                                value={manualArrivalTime}
+                                onChangeText={setManualArrivalTime}
+                                placeholder="10:30"
+                                placeholderTextColor={theme.muted}
+                                style={[
+                                  styles.textInput,
+                                  { backgroundColor: theme.bg, borderColor: theme.border, color: theme.ink },
+                                ]}
+                              />
+                            </View>
+                            <View style={{ flex: 1, gap: 4 }}>
+                              <Text style={[styles.miniLabel, { color: theme.muted }]}>
+                                Giờ rời {destination.name}
+                              </Text>
+                              <TextInput
+                                accessibilityLabel="Giờ rời điểm đến cố định theo vé"
+                                value={manualDepartureTime}
+                                onChangeText={setManualDepartureTime}
+                                placeholder="15:00"
+                                placeholderTextColor={theme.muted}
+                                style={[
+                                  styles.textInput,
+                                  { backgroundColor: theme.bg, borderColor: theme.border, color: theme.ink },
+                                ]}
+                              />
+                            </View>
+                          </View>
                         </View>
                       )}
                     </View>
@@ -1645,9 +1988,13 @@ export function TripWizardModal({
       <PreferredLocationPickerModal
         visible={locationPickerTab !== null}
         destination={destination}
+        pickerMode={locationPickerTab ?? 'STAY'}
         initialTab={locationPickerTab ?? 'STAY'}
         initialStay={staySelection}
         initialMustVisit={mustVisitPlaces}
+        numDays={numDays}
+        interests={interests}
+        visitDays={validVisitDays}
         onConfirm={({ stay, mustVisitPlaces: picked }) => {
           setStaySelection(stay);
           setMustVisitPlaces(picked);
@@ -2178,5 +2525,104 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontFamily: fonts.sansMedium,
     lineHeight: 17,
+  },
+  scheduleInputHint: {
+    fontSize: 11.5,
+    fontFamily: fonts.sans,
+    lineHeight: 16,
+  },
+  scheduleOutputCard: {
+    borderRadius: surfaceMetrics.cardRadius,
+    borderWidth: 1.5,
+    padding: 13,
+    gap: 10,
+  },
+  scheduleLegRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    paddingBottom: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  scheduleLegRowLast: {
+    paddingBottom: 0,
+    borderBottomWidth: 0,
+  },
+  scheduleLegBadge: {
+    width: 30,
+    height: 30,
+    borderRadius: surfaceMetrics.chipRadius,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 2,
+  },
+  scheduleLegHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  scheduleTimeVal: {
+    fontSize: 14,
+    fontFamily: fonts.monoBold,
+  },
+  scheduleLegDetail: {
+    fontSize: 12,
+    fontFamily: fonts.sans,
+    lineHeight: 17,
+  },
+  scheduleHintPill: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 7,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: surfaceMetrics.controlRadius,
+    borderWidth: 1,
+  },
+  scheduleHintText: {
+    flex: 1,
+    fontSize: 11.5,
+    fontFamily: fonts.sansMedium,
+    lineHeight: 16,
+  },
+  scheduleOverrideFoot: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 10,
+  },
+  scheduleOverrideBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    alignSelf: 'flex-start',
+    paddingVertical: 2,
+  },
+  scheduleOverrideText: {
+    fontSize: 12,
+    fontFamily: fonts.sansSemiBold,
+  },
+  pinWarningStack: {
+    gap: 8,
+    marginTop: 4,
+  },
+  pinWarningCard: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    borderRadius: surfaceMetrics.controlRadius,
+    borderWidth: 1,
+  },
+  pinWarningTitle: {
+    fontSize: 12,
+    fontFamily: fonts.sansBold,
+    lineHeight: 16,
+  },
+  pinWarningDetail: {
+    fontSize: 11.5,
+    fontFamily: fonts.sans,
+    lineHeight: 16,
   },
 });

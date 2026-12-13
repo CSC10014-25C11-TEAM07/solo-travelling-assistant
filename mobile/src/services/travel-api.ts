@@ -4,6 +4,7 @@
 
 import { request, saveToken } from '@/features/plan/api';
 import { rememberPlaceSnapshots } from '@/services/place-cache';
+import type { EstimatedTripSchedule } from '@/utils/trip-schedule-calc';
 
 export async function quickGuestLogin(staySignedIn = true): Promise<{
   access_token: string;
@@ -82,6 +83,8 @@ export type PlaceV3 = {
   estimated_cost_vnd?: number;
   price_level?: number;
   interests: string[];
+  meal_roles?: string[];
+  vibe_tags?: string[];
   visit_duration_minutes?: number;
   opening_hours?: { open: string; close: string };
   open_time?: string;
@@ -628,6 +631,17 @@ export type TripParty = { adults: number; children: number };
 export type TripOrigin = { name: string; lat: number; lng: number; address?: string };
 export type TripStayHours = { check_in?: string; check_out?: string };
 
+export type PinBalanceWarningV3 = {
+  code: 'TOO_MANY_SNACKS' | 'TOO_MANY_MAIN_MEALS' | 'TOO_MANY_CAFES' | 'TOO_MANY_BARS';
+  severity: 'LOW' | 'MEDIUM' | 'HIGH';
+  category_group: 'SNACK' | 'MAIN_MEAL' | 'CAFE' | 'NIGHTLIFE_BAR';
+  count: number;
+  recommended_max: number;
+  day_number: number | null;
+  title: string;
+  detail: string;
+};
+
 export type TripBudgetEstimateV3 = {
   destination_id: string;
   destination_name: string;
@@ -645,6 +659,8 @@ export type TripBudgetEstimateV3 = {
     buffer_vnd: number;
   };
   recommended_stay: TripStay | null;
+  estimated_schedule?: EstimatedTripSchedule;
+  pin_warnings?: PinBalanceWarningV3[];
   explanation: string;
   source: string;
   ai_engine?: string | null;
@@ -666,7 +682,13 @@ export async function estimateTripBudgetV3(input: {
   custom_stay?: { name: string; address: string; lat?: number; lng?: number; price_per_night_vnd: number } | null;
   must_include_place_ids?: string[];
   must_include_places?: PlaceV3[];
+  must_visit_days?: Record<string, number>;
   origin?: TripOrigin | null;
+  origin_departure_time?: string;
+  return_departure_time?: string;
+  include_road_trip_leg?: boolean;
+  prefer_ev_charging?: boolean;
+  stay_hours?: TripStayHours;
 }): Promise<TripBudgetEstimateV3> {
   const res = await request(
     '/api/v3/trips/estimate-budget',
@@ -759,6 +781,70 @@ export async function patchTripV3(
 
 export async function deleteTripV3(tripId: string): Promise<void> {
   await request(`/api/v3/trips/${encodeURIComponent(tripId)}`, { method: 'DELETE' });
+}
+
+export type AddItemTradeoffV3 = {
+  code: string;
+  severity: 'LOW' | 'MEDIUM' | 'HIGH';
+  title: string;
+  detail: string;
+};
+
+export type AddItemShiftV3 = {
+  title: string;
+  old_start: string;
+  new_start: string;
+  delta_minutes: number;
+};
+
+export type AddItemPreviewV3 = {
+  status: 'FEASIBLE' | 'FEASIBLE_WITH_TRADEOFFS' | 'NOT_FEASIBLE';
+  can_add: boolean;
+  day_number: number;
+  title: string;
+  suggested_start_time: string;
+  suggested_end_time: string;
+  duration_minutes: number;
+  slot_label: string;
+  estimated_cost_vnd: number;
+  extra_distance_km: number;
+  extra_transit_minutes: number;
+  shifted_items: AddItemShiftV3[];
+  tradeoffs: AddItemTradeoffV3[];
+  conflict_reason: string | null;
+  verdict_headline: string;
+  ai_explanation: string;
+  alternative_start_time: string | null;
+  alternative_start_reason: string | null;
+  alternative_day_number: number | null;
+  alternative_day_reason: string | null;
+};
+
+export async function previewAddItemToDayV3(
+  tripId: string,
+  dayNumber: number,
+  payload: {
+    place_id?: string | null;
+    place_snapshot?: Partial<PlaceV3> | null;
+    item_type?: TripItemV3['item_type'];
+    title?: string;
+    address?: string;
+    lat?: number | null;
+    lng?: number | null;
+    start_time?: string;
+    duration_minutes?: number;
+    estimated_cost_vnd?: number;
+    notes?: string;
+  }
+): Promise<AddItemPreviewV3> {
+  const res = await request(
+    `/api/v3/trips/${encodeURIComponent(tripId)}/days/${dayNumber}/items/preview`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }
+  );
+  return res.preview;
 }
 
 export async function addItemToDayV3(

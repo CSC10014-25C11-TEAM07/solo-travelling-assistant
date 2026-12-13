@@ -7,7 +7,10 @@ import { fileURLToPath } from 'node:url';
 import {
   buildItineraryGroups,
   buildLinearItinerary,
+  buildTransitConnectorMeta,
   classifyReplanChange,
+  computeInterStopGapMinutes,
+  computeStopDurationMinutes,
   formatDurationBadge,
   getFixedMilestoneKind,
   getTimeOfDayPeriod,
@@ -185,10 +188,44 @@ test('buildLinearItinerary keeps strict chronological order, inline periods, rai
   assert.equal(noReturn.entries[3].hasNextNode, false);
 });
 
-test('trip.tsx uses linear timeline display instead of grouped accordions', () => {
+test('trip.tsx uses linear timeline display with Start -> Dwell -> End bracket and transit connector', () => {
   const tripSrc = fs.readFileSync(path.resolve(__dirname, '../src/app/(tabs)/trip.tsx'), 'utf8');
   assert.match(tripSrc, /\bbuildLinearItinerary\b/);
+  assert.match(tripSrc, /\bbuildTransitConnectorMeta\b/);
+  assert.match(tripSrc, /Dừng \{durationText\}/);
   assert.doesNotMatch(tripSrc, /\bbuildItineraryGroups\b/);
   assert.doesNotMatch(tripSrc, /\baccordionWrap\b/);
   assert.doesNotMatch(tripSrc, /\bcollapseAllBtn\b/);
+});
+
+test('computeStopDurationMinutes, computeInterStopGapMinutes & buildTransitConnectorMeta compute dwell and flexible gaps accurately', () => {
+  assert.equal(computeStopDurationMinutes('12:00', '12:30', 0), 30);
+  assert.equal(computeStopDurationMinutes('14:00', '15:15', 60), 75);
+  assert.equal(computeInterStopGapMinutes('12:30', '13:00'), 30);
+  assert.equal(computeInterStopGapMinutes('12:30', '12:45'), 15);
+
+  const exactTransit = buildTransitConnectorMeta({
+    prevEndTime: '12:30',
+    nextStartTime: '12:45',
+    transit: { distance_km: 3.2, duration_minutes: 15, source: 'OSRM_LIVE', mode: 'MOTORBIKE' },
+  });
+  assert.equal(exactTransit.clockSpan, '12:30 → 12:45');
+  assert.equal(exactTransit.flexibleGapMinutes, 0);
+  assert.equal(exactTransit.primaryText, 'Di chuyển 15p · 3.2 km');
+
+  const withFlexGap = buildTransitConnectorMeta({
+    prevEndTime: '12:30',
+    nextStartTime: '13:00',
+    transit: { distance_km: 2.4, duration_minutes: 10, source: 'OSRM_LIVE', mode: 'CAR' },
+  });
+  assert.equal(withFlexGap.flexibleGapMinutes, 20);
+  assert.equal(withFlexGap.primaryText, 'Di chuyển 10p · 2.4 km · Nghỉ/linh hoạt 20p');
+
+  const walking = buildTransitConnectorMeta({
+    prevEndTime: '15:15',
+    nextStartTime: '15:23',
+    transit: { distance_km: 0.5, duration_minutes: 8, source: 'ESTIMATED', mode: 'WALK' },
+  });
+  assert.equal(walking.modeActionLabel, 'Đi bộ');
+  assert.equal(walking.primaryText, 'Đi bộ 8p · 0.5 km · ước tính');
 });

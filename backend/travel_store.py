@@ -799,8 +799,12 @@ def query_places(
             continue
         if subcat_filter and item.get("subcategory") != subcat_filter:
             continue
-        if norm_cat and item["category"] != norm_cat:
-            continue
+        if norm_cat:
+            if norm_cat == "SIGHTSEEING":
+                if item["category"] not in ("SIGHTSEEING", "EXPERIENCE"):
+                    continue
+            elif item["category"] != norm_cat:
+                continue
         if environment and item["environment"] != environment.upper():
             continue
         if min_price is not None and item["price_max_vnd"] < min_price:

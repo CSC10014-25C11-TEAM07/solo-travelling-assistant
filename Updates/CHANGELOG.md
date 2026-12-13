@@ -4,6 +4,18 @@ Reverse-chronological log of product features, UI/UX improvements, backend APIs,
 
 ---
 
+## [2026-12-13] — Nâng cấp 4 Hạng mục UX & Logic Nghiệp vụ (Schedule Engine, Tách Picker, Lọc Chip & Timeline)
+
+> Chi tiết đầy đủ: [2026-12-13-ba-ux-logic-upgrades.md](./2026-12-13-ba-ux-logic-upgrades.md)
+
+### Changed & Improved
+- **Luồng Đầu vào → Tính toán → Đầu ra cho Giờ đến / Giờ về dự kiến** (`backend/planner_engine.py`, `backend/travel_api.py`, `mobile/src/utils/trip-schedule-calc.ts`, `mobile/src/services/travel-api.ts`, `mobile/src/components/travel/TripWizardModal.tsx`): Gỡ 2 ô nhập tay `Giờ đến/Giờ về dự kiến` khỏi đầu Bước 1; bổ sung khối nhập **Giờ khởi hành** sau Điểm đến, Ngày, Phương tiện và Điểm xuất phát; luôn hiện gọn **Giờ nhận phòng / trả phòng (`14:00 / 12:00`)** ở Bước 2 và hiển thị **Thẻ Đầu ra `Khung giờ đến & về dự kiến (Tự động tính)`** kèm giải thích chặng đi/về, tương quan check-in/check-out và tùy chọn phụ *"Đã có vé cố định? Tự chỉnh giờ"*.
+- **Tách bạch hoàn toàn Chọn Nơi lưu trú vs. Điểm muốn ghé** (`mobile/src/components/travel/PreferredLocationPickerModal.tsx`, `mobile/src/components/travel/TripWizardModal.tsx`): Tách Bước 2 thành 2 mục độc lập mở 2 chế độ picker riêng (`pickerMode="STAY"` chỉ chọn lưu trú, `pickerMode="PLACES"` chỉ chọn điểm muốn ghé, ẩn thanh 2 tab chung và có tiêu đề/footer chuyên biệt).
+- **Lọc thanh chip đã chọn theo danh mục & gộp `EXPERIENCE` vào `Tham quan`** (`backend/travel_store.py`, `mobile/src/utils/location-picker.ts`, `mobile/src/components/travel/PreferredLocationPickerModal.tsx`): Thanh chip đã chọn chỉ hiển thị đúng các điểm thuộc tab danh mục đang mở (kèm bộ đếm `(n)` trên từng tab lọc và nới khoảng cách chống đè trên Web/Mobile), đồng thời gộp `EXPERIENCE` vào `Tham quan`.
+- **Tái thiết kế Timeline Điểm đầu – Khoảng giữa (Dừng chân) – Điểm cuối & Chặng di chuyển** (`mobile/src/utils/itinerary-groups.ts`, `mobile/src/app/(tabs)/trip.tsx`): Hiển thị nhất quán **`12:00` → `[Dừng 30p]` → `12:30`** trên cả Desktop (dọc cột trái) và Mobile (ngang đầu thẻ), kết nối trực tiếp xuống chặng chuyển tiếp **`Di chuyển X phút · Y km`** (kèm **`· Nghỉ/linh hoạt Z phút`** khi khoảng trống lịch vượt thời gian chạy ≥ 5 phút).
+
+---
+
 ## [2026-12-13] — Khắc phục 6 Lỗi Kiểm thử Người dùng trên Laptop / Web
 
 > Chi tiết đầy đủ: [2026-12-13-user-testing-bugfixes.md](./2026-12-13-user-testing-bugfixes.md)

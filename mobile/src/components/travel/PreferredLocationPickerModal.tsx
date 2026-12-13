@@ -28,6 +28,13 @@ import {
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { fonts, spacing, surfaceMetrics, type AppIconName } from '@/theme/highland';
 import { optimizePreviewImageUrl } from '@/utils/image-url';
+import {
+  countSelectedByFilter,
+  filterSelectedMustVisit,
+  matchesPlaceFilter,
+  type PlaceFilterTabId,
+} from '@/utils/location-picker';
+import { analyzePinBalance } from '@/utils/pin-balance';
 import { formatPosterMetaLine, formatShortAreaTag } from '@/utils/poster-card';
 
 export type PreferredStaySelection =
@@ -49,7 +56,7 @@ export type PreferredLocationResult = {
 
 const MAX_MUST_VISIT = 10;
 
-const PLACE_FILTER_TABS: { id: 'ALL' | 'SIGHTSEEING' | 'FOOD' | 'CAFE' | 'SAVED'; label: string; icon: AppIconName }[] = [
+const PLACE_FILTER_TABS: { id: PlaceFilterTabId; label: string; icon: AppIconName }[] = [
   { id: 'ALL', label: 'Tất cả', icon: 'compass' },
   { id: 'SIGHTSEEING', label: 'Tham quan', icon: 'camera' },
   { id: 'FOOD', label: 'Ẩm thực', icon: 'food' },
@@ -69,17 +76,25 @@ type GeocodeHit = {
 export function PreferredLocationPickerModal({
   visible,
   destination,
+  pickerMode = 'BOTH',
   initialTab = 'STAY',
   initialStay,
   initialMustVisit,
+  numDays = 3,
+  interests,
+  visitDays,
   onConfirm,
   onClose,
 }: {
   visible: boolean;
   destination: Destination;
+  pickerMode?: 'STAY' | 'PLACES' | 'BOTH';
   initialTab?: 'STAY' | 'PLACES';
   initialStay: PreferredStaySelection;
   initialMustVisit: PlaceV3[];
+  numDays?: number;
+  interests?: string[];
+  visitDays?: Record<string, number>;
   onConfirm: (result: PreferredLocationResult) => void;
   onClose: () => void;
 }) {
@@ -88,7 +103,11 @@ export function PreferredLocationPickerModal({
   const { isDesktop } = useDesktopLayout();
   const { savedPlaces } = useTravel();
 
-  const [tab, setTab] = useState<'STAY' | 'PLACES'>(initialTab);
+  const resolvedInitialTab: 'STAY' | 'PLACES' =
+    pickerMode === 'STAY' ? 'STAY' : pickerMode === 'PLACES' ? 'PLACES' : initialTab;
+  const [tab, setTab] = useState<'STAY' | 'PLACES'>(resolvedInitialTab);
+  const activeTab: 'STAY' | 'PLACES' =
+    pickerMode === 'STAY' ? 'STAY' : pickerMode === 'PLACES' ? 'PLACES' : tab;
 
   // Stay state
   const [staySelection, setStaySelection] = useState<PreferredStaySelection>(initialStay);
@@ -107,12 +126,13 @@ export function PreferredLocationPickerModal({
   const [placeFilter, setPlaceFilter] = useState<(typeof PLACE_FILTER_TABS)[number]['id']>('ALL');
   const [placeResults, setPlaceResults] = useState<PlaceV3[]>([]);
   const [placeLoading, setPlaceLoading] = useState(false);
+  const [loadedPlaceKey, setLoadedPlaceKey] = useState('');
 
   const [prevVisible, setPrevVisible] = useState(false);
   if (visible !== prevVisible) {
     setPrevVisible(visible);
     if (visible) {
-      setTab(initialTab);
+      setTab(resolvedInitialTab);
       setStaySelection(initialStay);
       setMustVisit(initialMustVisit);
       setStayQuery('');
@@ -137,9 +157,20 @@ export function PreferredLocationPickerModal({
     }
   }
 
+  const pinBalanceWarnings = useMemo(
+    () =>
+      analyzePinBalance({
+        places: mustVisit,
+        numDays,
+        visitDays: visitDays || {},
+        interests: interests || [],
+      }),
+    [mustVisit, numDays, visitDays, interests]
+  );
+
   // Fetch stays (curated + OSM search)
   useEffect(() => {
-    if (!visible || tab !== 'STAY') return;
+    if (!visible || activeTab !== 'STAY') return;
     let cancelled = false;
     const trimmed = stayQuery.trim();
     const timer = setTimeout(() => {
@@ -181,7 +212,7 @@ export function PreferredLocationPickerModal({
     };
   }, [
     visible,
-    tab,
+    activeTab,
     stayQuery,
     destination.destination_id,
     destination.name,
@@ -191,16 +222,22 @@ export function PreferredLocationPickerModal({
     destination.lng,
   ]);
 
-  // Fetch must-visit candidate places
+  const placeFetchKey = `${destination.destination_id}|${placeQuery.trim()}`;
+  const isPlaceListLoading =
+    activeTab === 'PLACES' &&
+    placeFilter !== 'SAVED' &&
+    (placeLoading || loadedPlaceKey !== placeFetchKey);
+
+  // Fetch all must-visit candidate places once per destination/search query; filter tabs instantaneously in-memory
   useEffect(() => {
-    if (!visible || tab !== 'PLACES' || placeFilter === 'SAVED') return;
+    if (!visible || activeTab !== 'PLACES') return;
     let cancelled = false;
     const trimmed = placeQuery.trim();
+    const reqKey = placeFetchKey;
     const timer = setTimeout(() => {
       setPlaceLoading(true);
       explorePlacesV3({
         destination_id: destination.destination_id,
-        category: placeFilter === 'ALL' ? undefined : placeFilter,
         q: trimmed || undefined,
         include_en_route: false,
         sort: 'rating',
@@ -209,9 +246,13 @@ export function PreferredLocationPickerModal({
         .then(res => {
           if (cancelled) return;
           setPlaceResults(res.places.filter(p => p.category !== 'STAY' && p.category !== 'UTILITY'));
+          setLoadedPlaceKey(reqKey);
         })
         .catch(() => {
-          if (!cancelled) setPlaceResults([]);
+          if (!cancelled) {
+            setPlaceResults([]);
+            setLoadedPlaceKey(reqKey);
+          }
         })
         .finally(() => {
           if (!cancelled) setPlaceLoading(false);
@@ -222,7 +263,7 @@ export function PreferredLocationPickerModal({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [visible, tab, placeQuery, placeFilter, destination.destination_id]);
+  }, [visible, activeTab, placeQuery, destination.destination_id, placeFetchKey]);
 
   // Pair stays into balanced 2-column rows for a crisp visual grid across all screen widths
   const stayGridRows = useMemo(() => {
@@ -241,7 +282,37 @@ export function PreferredLocationPickerModal({
       .filter(p => !q || p.name.toLowerCase().includes(q) || (p.address || '').toLowerCase().includes(q));
   }, [savedPlaces, destination.destination_id, placeQuery]);
 
-  const displayedPlaces = placeFilter === 'SAVED' ? savedForDestination : placeResults;
+  const savedPlaceIds = useMemo(
+    () =>
+      new Set(
+        savedPlaces
+          .map(s => s.place)
+          .filter((p): p is PlaceV3 => Boolean(p && p.destination_id === destination.destination_id && p.category !== 'STAY'))
+          .map(p => p.place_id)
+      ),
+    [savedPlaces, destination.destination_id]
+  );
+
+  const selectedCounts = useMemo(
+    () => countSelectedByFilter(mustVisit, savedPlaceIds),
+    [mustVisit, savedPlaceIds]
+  );
+
+  const filteredSelectedMustVisit = useMemo(
+    () => filterSelectedMustVisit(mustVisit, placeFilter, savedPlaceIds),
+    [mustVisit, placeFilter, savedPlaceIds]
+  );
+
+  const activeFilterLabel =
+    PLACE_FILTER_TABS.find(ft => ft.id === placeFilter)?.label || 'Tất cả';
+
+  const displayedPlaces = useMemo(
+    () =>
+      placeFilter === 'SAVED'
+        ? savedForDestination
+        : placeResults.filter(p => matchesPlaceFilter(p, placeFilter, savedPlaceIds)),
+    [placeFilter, savedForDestination, placeResults, savedPlaceIds]
+  );
   const mustVisitIds = useMemo(() => new Set(mustVisit.map(p => p.place_id)), [mustVisit]);
 
   function toggleMustVisit(place: PlaceV3) {
@@ -290,10 +361,26 @@ export function PreferredLocationPickerModal({
     onClose();
   }
 
-  const staySummaryLabel =
-    staySelection.mode === 'AI'
-      ? 'Lưu trú: AI tự chọn'
-      : `Lưu trú: ${staySelection.mode === 'CATALOG' ? staySelection.place.name : staySelection.name}`;
+  const headerTitle =
+    pickerMode === 'STAY'
+      ? 'Chọn nơi lưu trú'
+      : pickerMode === 'PLACES'
+        ? 'Chọn điểm muốn ghé'
+        : 'Chọn địa điểm mong muốn';
+
+  const headerSubtitle =
+    pickerMode === 'STAY'
+      ? `${destination.name} · Tìm khách sạn, homestay hoặc khu vực lưu trú`
+      : pickerMode === 'PLACES'
+        ? `${destination.name} · Chọn tối đa ${MAX_MUST_VISIT} điểm tham quan, quán ăn, cà phê ưu tiên`
+        : `${destination.name} · Tìm nơi lưu trú hoặc điểm nhất định muốn ghé`;
+
+  const confirmButtonLabel =
+    pickerMode === 'STAY'
+      ? 'Xác nhận lưu trú'
+      : pickerMode === 'PLACES'
+        ? 'Xác nhận điểm ghé'
+        : 'Xác nhận';
 
   function renderStayGridCard(st: PlaceV3) {
     const selected = staySelection.mode === 'CATALOG' && staySelection.place.place_id === st.place_id;
@@ -402,61 +489,63 @@ export function PreferredLocationPickerModal({
           <View style={styles.header}>
             <View style={{ flex: 1 }}>
               <Text accessibilityRole="header" style={[styles.title, { color: theme.ink }]}>
-                Chọn địa điểm mong muốn
+                {headerTitle}
               </Text>
               <Text style={[styles.subtitle, { color: theme.muted }]} numberOfLines={1}>
-                {destination.name} · Tìm nơi lưu trú hoặc điểm nhất định muốn ghé
+                {headerSubtitle}
               </Text>
             </View>
             <Pressable
               onPress={onClose}
               accessibilityRole="button"
-              accessibilityLabel="Đóng chọn địa điểm mong muốn"
+              accessibilityLabel={`Đóng ${headerTitle.toLowerCase()}`}
               style={[styles.closeBtn, { backgroundColor: theme.surface, borderColor: theme.border }]}
             >
               <AppIcon name="close" size={18} color={theme.ink} weight="bold" />
             </Pressable>
           </View>
 
-          {/* Two-Tab Switcher */}
-          <View style={[styles.segmentBar, { backgroundColor: theme.surfaceMuted, borderColor: theme.border }]}>
-            <Pressable
-              onPress={() => setTab('STAY')}
-              style={[
-                styles.segmentBtn,
-                tab === 'STAY' && { backgroundColor: theme.surface, borderColor: theme.border },
-              ]}
-            >
-              <AppIcon
-                name="home"
-                size={15}
-                color={tab === 'STAY' ? theme.primary : theme.muted}
-                weight={tab === 'STAY' ? 'duotone' : 'regular'}
-              />
-              <Text style={[styles.segmentText, { color: tab === 'STAY' ? theme.primary : theme.muted }]}>
-                Nơi lưu trú / Khu vực
-              </Text>
-            </Pressable>
-            <Pressable
-              onPress={() => setTab('PLACES')}
-              style={[
-                styles.segmentBtn,
-                tab === 'PLACES' && { backgroundColor: theme.surface, borderColor: theme.border },
-              ]}
-            >
-              <AppIcon
-                name="pin"
-                size={15}
-                color={tab === 'PLACES' ? theme.primary : theme.muted}
-                weight={tab === 'PLACES' ? 'duotone' : 'regular'}
-              />
-              <Text style={[styles.segmentText, { color: tab === 'PLACES' ? theme.primary : theme.muted }]}>
-                Điểm muốn ghé {mustVisit.length > 0 ? `(${mustVisit.length})` : ''}
-              </Text>
-            </Pressable>
-          </View>
+          {/* Two-Tab Switcher (only shown when explicitly opened in unified BOTH mode) */}
+          {pickerMode === 'BOTH' && (
+            <View style={[styles.segmentBar, { backgroundColor: theme.surfaceMuted, borderColor: theme.border }]}>
+              <Pressable
+                onPress={() => setTab('STAY')}
+                style={[
+                  styles.segmentBtn,
+                  activeTab === 'STAY' && { backgroundColor: theme.surface, borderColor: theme.border },
+                ]}
+              >
+                <AppIcon
+                  name="home"
+                  size={15}
+                  color={activeTab === 'STAY' ? theme.primary : theme.muted}
+                  weight={activeTab === 'STAY' ? 'duotone' : 'regular'}
+                />
+                <Text style={[styles.segmentText, { color: activeTab === 'STAY' ? theme.primary : theme.muted }]}>
+                  Nơi lưu trú / Khu vực
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => setTab('PLACES')}
+                style={[
+                  styles.segmentBtn,
+                  activeTab === 'PLACES' && { backgroundColor: theme.surface, borderColor: theme.border },
+                ]}
+              >
+                <AppIcon
+                  name="pin"
+                  size={15}
+                  color={activeTab === 'PLACES' ? theme.primary : theme.muted}
+                  weight={activeTab === 'PLACES' ? 'duotone' : 'regular'}
+                />
+                <Text style={[styles.segmentText, { color: activeTab === 'PLACES' ? theme.primary : theme.muted }]}>
+                  Điểm muốn ghé {mustVisit.length > 0 ? `(${mustVisit.length})` : ''}
+                </Text>
+              </Pressable>
+            </View>
+          )}
 
-          {tab === 'STAY' ? (
+          {activeTab === 'STAY' ? (
             <>
               {/* Search Stay / Area */}
               <View style={[styles.searchBox, { backgroundColor: theme.surface, borderColor: theme.border }]}>
@@ -680,7 +769,7 @@ export function PreferredLocationPickerModal({
                   placeholderTextColor={theme.muted}
                   style={[styles.searchInput, { color: theme.ink }]}
                 />
-                {placeLoading ? (
+                {isPlaceListLoading ? (
                   <ActivityIndicator size="small" color={theme.primary} />
                 ) : placeQuery ? (
                   <Pressable onPress={() => setPlaceQuery('')} hitSlop={8}>
@@ -699,31 +788,36 @@ export function PreferredLocationPickerModal({
                 >
                   {PLACE_FILTER_TABS.map(ft => {
                     const active = placeFilter === ft.id;
+                    const count = selectedCounts[ft.id];
+                    const chipBg = active ? theme.primary : theme.surface;
+                    const chipBorder = active ? theme.primary : theme.border;
+                    const chipFg = active ? theme.onPrimary : theme.ink;
+                    const chipIconFg = active ? theme.onPrimary : theme.muted;
                     return (
                       <Pressable
-                        key={ft.id}
+                        key={`${ft.id}-${active ? 'on' : 'off'}`}
                         onPress={() => setPlaceFilter(ft.id)}
                         accessibilityRole="button"
                         accessibilityState={{ selected: active }}
                         style={[
                           styles.filterChip,
                           {
-                            backgroundColor: active ? theme.primary : theme.surface,
-                            borderColor: active ? theme.primary : theme.border,
+                            backgroundColor: chipBg,
+                            borderColor: chipBorder,
                           },
                         ]}
                       >
                         <AppIcon
                           name={ft.icon}
                           size={14}
-                          color={active ? theme.onPrimary : theme.muted}
+                          color={chipIconFg}
                           weight={active ? 'fill' : 'regular'}
                         />
                         <Text
                           numberOfLines={1}
-                          style={[styles.filterText, { color: active ? theme.onPrimary : theme.ink }]}
+                          style={[styles.filterText, { color: chipFg }]}
                         >
-                          {ft.label}
+                          {count > 0 ? `${ft.label} (${count})` : ft.label}
                         </Text>
                       </Pressable>
                     );
@@ -731,31 +825,88 @@ export function PreferredLocationPickerModal({
                 </ScrollView>
               </View>
 
-              {/* Non-collapsing Selected Must-Visit Pills */}
+              {/* Category-Scoped Selected Must-Visit Pills */}
               {mustVisit.length > 0 && (
-                <View style={styles.selectedBarWrap}>
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    style={styles.horizontalStrip}
-                    contentContainerStyle={styles.selectedStrip}
-                  >
-                    {mustVisit.map(p => (
-                      <Pressable
-                        key={p.place_id}
-                        onPress={() => toggleMustVisit(p)}
-                        style={[
-                          styles.selectedPill,
-                          { backgroundColor: theme.primarySoft, borderColor: theme.primary },
-                        ]}
-                      >
-                        <Text numberOfLines={1} style={[styles.selectedPillText, { color: theme.primary }]}>
-                          {p.name}
-                        </Text>
-                        <AppIcon name="close" size={12} color={theme.primary} weight="bold" />
-                      </Pressable>
-                    ))}
-                  </ScrollView>
+                <View style={[styles.selectedSection, { borderBottomColor: theme.border }]}>
+                  {filteredSelectedMustVisit.length > 0 ? (
+                    <>
+                      <Text style={[styles.selectedCaption, { color: theme.muted }]}>
+                        {placeFilter === 'ALL'
+                          ? `Đã chọn (${mustVisit.length}/${MAX_MUST_VISIT}) · Chạm để bỏ chọn`
+                          : `Đã chọn trong ${activeFilterLabel} (${filteredSelectedMustVisit.length}/${mustVisit.length}) · Chạm để bỏ chọn`}
+                      </Text>
+                      <View style={styles.selectedBarWrap}>
+                        <ScrollView
+                          horizontal
+                          showsHorizontalScrollIndicator={false}
+                          style={styles.horizontalStrip}
+                          contentContainerStyle={styles.selectedStrip}
+                        >
+                          {filteredSelectedMustVisit.map(p => (
+                            <Pressable
+                              key={p.place_id}
+                              onPress={() => toggleMustVisit(p)}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Bỏ chọn ${p.name}`}
+                              style={[
+                                styles.selectedPill,
+                                { backgroundColor: theme.primarySoft, borderColor: theme.primary },
+                              ]}
+                            >
+                              <Text numberOfLines={1} style={[styles.selectedPillText, { color: theme.primary }]}>
+                                {p.name}
+                              </Text>
+                              <AppIcon name="close" size={12} color={theme.primary} weight="bold" />
+                            </Pressable>
+                          ))}
+                        </ScrollView>
+                      </View>
+                    </>
+                  ) : (
+                    <Text style={[styles.selectedEmptyCatHint, { color: theme.muted }]}>
+                      Chưa chọn điểm nào trong mục {activeFilterLabel} (đang chọn {mustVisit.length} điểm ở mục khác).
+                    </Text>
+                  )}
+
+                  {pinBalanceWarnings.length > 0 && (
+                    <View style={styles.pinWarningStack}>
+                      {pinBalanceWarnings.map(w => {
+                        const isHigh = w.severity === 'HIGH';
+                        return (
+                          <View
+                            key={w.code}
+                            style={[
+                              styles.pinWarningBox,
+                              {
+                                backgroundColor: isHigh ? theme.dangerSoft : theme.warningSoft,
+                                borderColor: isHigh ? theme.dangerBorder : theme.warningBorder,
+                              },
+                            ]}
+                          >
+                            <AppIcon
+                              name="warning"
+                              size={14}
+                              color={isHigh ? theme.danger : theme.warning}
+                              weight="fill"
+                            />
+                            <View style={{ flex: 1, gap: 2 }}>
+                              <Text
+                                style={[
+                                  styles.pinWarningTitle,
+                                  { color: isHigh ? theme.danger : theme.warning },
+                                ]}
+                              >
+                                {w.title}
+                              </Text>
+                              <Text style={[styles.pinWarningDetail, { color: theme.inkSecondary }]}>
+                                {w.detail}
+                              </Text>
+                            </View>
+                          </View>
+                        );
+                      })}
+                    </View>
+                  )}
                 </View>
               )}
 
@@ -764,7 +915,15 @@ export function PreferredLocationPickerModal({
                 showsVerticalScrollIndicator={false}
                 contentContainerStyle={styles.listContent}
               >
-                {displayedPlaces.map(place => {
+                {isPlaceListLoading && displayedPlaces.length === 0 ? (
+                  <View style={styles.listLoadingWrap}>
+                    <ActivityIndicator size="small" color={theme.primary} />
+                    <Text style={[styles.emptyHint, { color: theme.muted, paddingVertical: 8 }]}>
+                      Đang tải địa điểm {activeFilterLabel.toLowerCase()}...
+                    </Text>
+                  </View>
+                ) : (
+                  displayedPlaces.map(place => {
                   const picked = mustVisitIds.has(place.place_id);
                   const reachedLimit = !picked && mustVisit.length >= MAX_MUST_VISIT;
                   const imgUri = optimizePreviewImageUrl(resolveAssetUrl(place.image_url), {
@@ -838,9 +997,10 @@ export function PreferredLocationPickerModal({
                       />
                     </Pressable>
                   );
-                })}
+                })
+                )}
 
-                {!placeLoading && displayedPlaces.length === 0 && (
+                {!isPlaceListLoading && displayedPlaces.length === 0 && (
                   <Text style={[styles.emptyHint, { color: theme.muted }]}>
                     {placeFilter === 'SAVED'
                       ? `Bạn chưa lưu địa điểm nào tại ${destination.name}.`
@@ -862,17 +1022,51 @@ export function PreferredLocationPickerModal({
             ]}
           >
             <View style={{ flex: 1, gap: 2 }}>
-              <Text numberOfLines={1} style={[styles.footerTitle, { color: theme.ink }]}>
-                {staySummaryLabel}
-              </Text>
-              <Text style={[styles.footerSub, { color: theme.muted }]}>
-                {mustVisit.length > 0
-                  ? `${mustVisit.length} địa điểm ưu tiên ghé thăm`
-                  : 'Chưa ghim điểm tham quan riêng (AI tự chọn tối ưu)'}
-              </Text>
+              {pickerMode === 'STAY' ? (
+                <>
+                  <Text numberOfLines={1} style={[styles.footerTitle, { color: theme.ink }]}>
+                    {staySelection.mode === 'AI'
+                      ? 'Lưu trú: AI tự chọn'
+                      : staySelection.mode === 'CATALOG'
+                        ? staySelection.place.name
+                        : staySelection.name}
+                  </Text>
+                  <Text style={[styles.footerSub, { color: theme.muted }]}>
+                    {staySelection.mode === 'AI'
+                      ? 'AI tự chọn nơi lưu trú phù hợp ngân sách'
+                      : 'Nơi lưu trú sẽ được cố định cho chuyến đi'}
+                  </Text>
+                </>
+              ) : pickerMode === 'PLACES' ? (
+                <>
+                  <Text numberOfLines={1} style={[styles.footerTitle, { color: theme.ink }]}>
+                    {mustVisit.length > 0
+                      ? `Đã chọn ${mustVisit.length}/${MAX_MUST_VISIT} điểm muốn ghé`
+                      : 'Chưa chọn điểm ưu tiên'}
+                  </Text>
+                  <Text style={[styles.footerSub, { color: theme.muted }]}>
+                    {mustVisit.length > 0
+                      ? 'AI sẽ ưu tiên xếp đủ tất cả địa điểm bạn đã chọn'
+                      : 'Hoặc để trống để AI tự gợi ý tuyến hợp lý nhất'}
+                  </Text>
+                </>
+              ) : (
+                <>
+                  <Text numberOfLines={1} style={[styles.footerTitle, { color: theme.ink }]}>
+                    {staySelection.mode === 'AI'
+                      ? 'Lưu trú: AI tự chọn'
+                      : `Lưu trú: ${staySelection.mode === 'CATALOG' ? staySelection.place.name : staySelection.name}`}
+                  </Text>
+                  <Text style={[styles.footerSub, { color: theme.muted }]}>
+                    {mustVisit.length > 0
+                      ? `${mustVisit.length} địa điểm ưu tiên ghé thăm`
+                      : 'Chưa ghim điểm tham quan riêng (AI tự chọn tối ưu)'}
+                  </Text>
+                </>
+              )}
             </View>
             <Pressable onPress={handleConfirm} style={[styles.confirmBtn, { backgroundColor: theme.primary }]}>
-              <Text style={[styles.confirmBtnText, { color: theme.onPrimary }]}>Xác nhận</Text>
+              <Text style={[styles.confirmBtnText, { color: theme.onPrimary }]}>{confirmButtonLabel}</Text>
             </Pressable>
           </View>
         </View>
@@ -973,9 +1167,25 @@ const styles = StyleSheet.create({
     minHeight: 40,
     justifyContent: 'center',
   },
+  selectedSection: {
+    flexShrink: 0,
+    gap: 6,
+    paddingBottom: 10,
+    marginBottom: 2,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  selectedCaption: {
+    fontSize: 11.5,
+    fontFamily: fonts.sansSemiBold,
+  },
+  selectedEmptyCatHint: {
+    fontSize: 12,
+    fontFamily: fonts.sans,
+    paddingVertical: 2,
+  },
   selectedBarWrap: {
     flexShrink: 0,
-    minHeight: 36,
+    minHeight: 38,
     justifyContent: 'center',
   },
   horizontalStrip: {
@@ -1033,6 +1243,12 @@ const styles = StyleSheet.create({
   listContent: {
     gap: 10,
     paddingBottom: 20,
+  },
+  listLoadingWrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 28,
+    gap: 6,
   },
   sectionHeading: {
     fontSize: 11,
@@ -1231,5 +1447,28 @@ const styles = StyleSheet.create({
   confirmBtnText: {
     fontSize: 14,
     fontFamily: fonts.sansBold,
+  },
+  pinWarningStack: {
+    gap: 6,
+    marginTop: 8,
+  },
+  pinWarningBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: surfaceMetrics.controlRadius,
+    borderWidth: 1,
+  },
+  pinWarningTitle: {
+    fontSize: 12,
+    fontFamily: fonts.sansBold,
+    lineHeight: 16,
+  },
+  pinWarningDetail: {
+    fontSize: 11.5,
+    fontFamily: fonts.sans,
+    lineHeight: 16,
   },
 });

@@ -18,6 +18,7 @@ import { LiveJourneyMap } from '@/components/map/LiveJourneyMap';
 import type { MapRenderMarker } from '@/components/map/leaflet-html';
 import { EditItemSheet } from '@/components/travel/EditItemSheet';
 import { RenameTripModal, type RenameTripTarget } from '@/components/travel/RenameTripModal';
+import { SmartAddStopModal } from '@/components/travel/SmartAddStopModal';
 import { SmartReplanSheet } from '@/components/travel/SmartReplanSheet';
 import { TripWizardModal } from '@/components/travel/TripWizardModal';
 import { AppIcon } from '@/components/ui/AppIcon';
@@ -56,6 +57,8 @@ import { useAppTheme } from '@/theme/ThemeProvider';
 import { fonts, getCategoryMeta, radius, spacing, surfaceMetrics } from '@/theme/highland';
 import {
   buildLinearItinerary,
+  buildTransitConnectorMeta,
+  computeInterStopGapMinutes,
   formatDurationBadge,
 } from '@/utils/itinerary-groups';
 
@@ -97,13 +100,6 @@ export default function TripWorkspaceScreen() {
   const [editingItem, setEditingItem] = useState<TripItemV3 | null>(null);
   const [renamingTrip, setRenamingTrip] = useState<RenameTripTarget | null>(null);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
-
-  // Quick manual stop state
-  const [manualTitle, setManualTitle] = useState('');
-  const [manualStart, setManualStart] = useState('14:00');
-  const [manualDuration, setManualDuration] = useState('60');
-  const [manualCost, setManualCost] = useState('');
-  const [manualNote, setManualNote] = useState('');
 
   // Map tab state
   const [dayMap, setDayMap] = useState<DayRouteMapV3 | null>(null);
@@ -238,31 +234,6 @@ export default function TripWorkspaceScreen() {
       showToast('Đã thêm điểm ghé lại vào Ngày ' + day + '.');
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'Chưa thêm được điểm ghé lại.');
-    } finally {
-      setBusyAction(false);
-    }
-  }
-
-  async function handleQuickManualAdd() {
-    if (!activeTrip || !currentDay || !manualTitle.trim()) return;
-    setBusyAction(true);
-    try {
-      const res = await addItemToDayV3(activeTrip.trip_id, currentDay.day_number, {
-        title: manualTitle.trim(),
-        item_type: 'ACTIVITY',
-        start_time: manualStart.trim() || '14:00',
-        duration_minutes: Math.max(15, Number(manualDuration) || 60),
-        estimated_cost_vnd: Number(manualCost.replace(/[^\d]/g, '')) || 0,
-        notes: manualNote.trim(),
-      });
-      setActiveTrip(res.trip);
-      setManualTitle('');
-      setManualCost('');
-      setManualNote('');
-      setQuickAddOpen(false);
-      showToast(`Đã thêm điểm vào Ngày ${currentDay.day_number}.`);
-    } catch (e) {
-      showToast(e instanceof Error ? e.message : 'Chưa thể thêm điểm.');
     } finally {
       setBusyAction(false);
     }
@@ -861,22 +832,43 @@ export default function TripWorkspaceScreen() {
                       hasNextNode,
                       prevWasVisited,
                       showTransitFromPrev,
+                      prevEndTime,
+                      stopDurationMinutes,
                     } = entry;
                     const cat = catMap[item.item_type] ?? catMap.SIGHTSEEING;
                     const visited = item.status === 'VISITED';
                     const skipped = item.status === 'SKIPPED';
                     const hasPlaceDetail = Boolean(item.place_id);
                     const isFixed = fixedKind !== null;
-                    const durationText = formatDurationBadge(item.duration_minutes);
+                    const durationText = formatDurationBadge(stopDurationMinutes || item.duration_minutes);
                     const incomingRailColor = prevWasVisited ? theme.success : theme.paletteSky;
                     const outgoingRailColor = visited ? theme.success : theme.paletteSky;
+                    const transitMeta =
+                      showTransitFromPrev && item.transit_from_prev
+                        ? buildTransitConnectorMeta({
+                            prevEndTime,
+                            nextStartTime: item.start_time,
+                            transit: item.transit_from_prev,
+                          })
+                        : null;
+                    const gapOnlyMinutes =
+                      showTransitFromPrev && !transitMeta
+                        ? computeInterStopGapMinutes(prevEndTime, item.start_time)
+                        : null;
+                    const showInterStopConnector = Boolean(
+                      transitMeta || (gapOnlyMinutes !== null && gapOnlyMinutes >= 5)
+                    );
 
                     return (
                       <View key={item.item_id}>
-                        {/* Chronological Transit Leg Between Adjacent Stops */}
-                        {showTransitFromPrev && item.transit_from_prev && (
+                        {/* Chronological Transit Leg Between Adjacent Stops (Prev End -> Next Start) */}
+                        {showInterStopConnector && (
                           <View style={styles.linearTransitRow}>
-                            {isDesktop && <View style={styles.linearTimeColSpacer} />}
+                            {isDesktop && (
+                              <View style={styles.linearTransitTimeCol}>
+                                <AppIcon name="caretDown" size={11} color={theme.paletteAzure} weight="bold" />
+                              </View>
+                            )}
                             <View style={styles.linearRailCol}>
                               <View
                                 style={[
@@ -898,33 +890,50 @@ export default function TripWorkspaceScreen() {
                               />
                             </View>
                             <View style={styles.linearTransitBody}>
-                              <Pressable
-                                disabled={!item.transit_from_prev.google_maps_url}
-                                onPress={() =>
-                                  item.transit_from_prev?.google_maps_url &&
-                                  void Linking.openURL(item.transit_from_prev.google_maps_url)
-                                }
-                                accessibilityRole={
-                                  item.transit_from_prev.google_maps_url ? 'button' : undefined
-                                }
-                                style={({ pressed }) => [
-                                  styles.linearTransitChip,
-                                  {
-                                    backgroundColor: theme.surface,
-                                    borderColor: theme.border,
-                                    opacity: pressed ? 0.78 : 1,
-                                  },
-                                ]}
-                              >
-                                <AppIcon name="navigate" size={11} color={theme.primary} weight="fill" />
-                                <Text style={[styles.linearTransitText, { color: theme.inkSecondary }]}>
-                                  {item.transit_from_prev.distance_km} km · {item.transit_from_prev.duration_minutes} phút
-                                  {item.transit_from_prev.source !== 'OSRM_LIVE' ? ' · ước tính' : ''}
-                                </Text>
-                                {Boolean(item.transit_from_prev.google_maps_url) && (
-                                  <AppIcon name="caretRight" size={11} color={theme.muted} weight="bold" />
-                                )}
-                              </Pressable>
+                              {transitMeta && item.transit_from_prev ? (
+                                <Pressable
+                                  disabled={!item.transit_from_prev.google_maps_url}
+                                  onPress={() =>
+                                    item.transit_from_prev?.google_maps_url &&
+                                    void Linking.openURL(item.transit_from_prev.google_maps_url)
+                                  }
+                                  accessibilityRole={
+                                    item.transit_from_prev.google_maps_url ? 'button' : undefined
+                                  }
+                                  accessibilityLabel={`Chặng di chuyển: ${transitMeta.primaryText}`}
+                                  style={({ pressed }) => [
+                                    styles.linearTransitChip,
+                                    {
+                                      backgroundColor: theme.surface,
+                                      borderColor: theme.border,
+                                      opacity: pressed ? 0.78 : 1,
+                                    },
+                                  ]}
+                                >
+                                  <AppIcon name="navigate" size={11} color={theme.primary} weight="fill" />
+                                  <Text style={[styles.linearTransitText, { color: theme.inkSecondary }]}>
+                                    {transitMeta.primaryText}
+                                  </Text>
+                                  {Boolean(item.transit_from_prev.google_maps_url) && (
+                                    <AppIcon name="caretRight" size={11} color={theme.muted} weight="bold" />
+                                  )}
+                                </Pressable>
+                              ) : (
+                                <View
+                                  style={[
+                                    styles.linearTransitChip,
+                                    {
+                                      backgroundColor: theme.surface,
+                                      borderColor: theme.border,
+                                    },
+                                  ]}
+                                >
+                                  <AppIcon name="clock" size={11} color={theme.muted} weight="fill" />
+                                  <Text style={[styles.linearTransitText, { color: theme.muted }]}>
+                                    Nghỉ / linh hoạt {formatDurationBadge(gapOnlyMinutes)}
+                                  </Text>
+                                </View>
+                              )}
                             </View>
                           </View>
                         )}
@@ -988,9 +997,14 @@ export default function TripWorkspaceScreen() {
 
                         {/* Linear Chronological Stop Row */}
                         <View style={styles.linearStopRow}>
-                          {/* Desktop Left Time Gutter */}
+                          {/* Desktop Left Time Gutter: Start -> Dwell -> End */}
                           {isDesktop && (
-                            <View style={styles.linearTimeCol}>
+                            <View
+                              style={[
+                                styles.linearTimeCol,
+                                { paddingBottom: hasNextNode ? 18 : 12 },
+                              ]}
+                            >
                               <Text
                                 style={[
                                   styles.linearTimeStart,
@@ -999,14 +1013,44 @@ export default function TripWorkspaceScreen() {
                               >
                                 {item.start_time}
                               </Text>
-                              <Text style={[styles.linearTimeEnd, { color: theme.muted }]}>
+                              <View style={styles.linearDwellSpan}>
+                                <View
+                                  style={[
+                                    styles.linearDwellLine,
+                                    { backgroundColor: visited ? theme.successBorder : theme.primaryBorder },
+                                  ]}
+                                />
+                                {!!durationText && (
+                                  <View
+                                    style={[
+                                      styles.linearDwellBadge,
+                                      {
+                                        backgroundColor: visited ? theme.successSoft : theme.paletteIce,
+                                        borderColor: visited ? theme.successBorder : theme.primaryBorder,
+                                      },
+                                    ]}
+                                  >
+                                    <Text
+                                      numberOfLines={1}
+                                      style={[
+                                        styles.linearDwellText,
+                                        { color: visited ? theme.success : theme.primary },
+                                      ]}
+                                    >
+                                      Dừng {durationText}
+                                    </Text>
+                                  </View>
+                                )}
+                                <View
+                                  style={[
+                                    styles.linearDwellLine,
+                                    { backgroundColor: visited ? theme.successBorder : theme.primaryBorder },
+                                  ]}
+                                />
+                              </View>
+                              <Text style={[styles.linearTimeEnd, { color: theme.inkSecondary }]}>
                                 {item.end_time}
                               </Text>
-                              {!!durationText && (
-                                <Text style={[styles.linearTimeDur, { color: theme.paletteAzure }]}>
-                                  {durationText}
-                                </Text>
-                              )}
                             </View>
                           )}
 
@@ -1109,7 +1153,7 @@ export default function TripWorkspaceScreen() {
                               ]}
                             >
                               <View style={styles.stopTopLine}>
-                                {/* Mobile Inline Time Pill */}
+                                {/* Mobile Inline Start -> Dwell -> End Time Bracket */}
                                 {!isDesktop && (
                                   <View
                                     style={[
@@ -1120,10 +1164,31 @@ export default function TripWorkspaceScreen() {
                                       },
                                     ]}
                                   >
-                                    <AppIcon name="clock" size={11} color={theme.primary} weight="fill" />
-                                    <Text style={[styles.linearInlineTimeText, { color: theme.primary }]}>
-                                      {item.start_time}–{item.end_time}
-                                      {durationText ? ` · ${durationText}` : ''}
+                                    <Text style={[styles.linearInlineTimeText, { color: theme.ink }]}>
+                                      {item.start_time}
+                                    </Text>
+                                    <View
+                                      style={[styles.linearInlineDash, { backgroundColor: theme.primaryBorder }]}
+                                    />
+                                    {!!durationText && (
+                                      <View
+                                        style={[
+                                          styles.linearInlineDwellChip,
+                                          { backgroundColor: theme.surface },
+                                        ]}
+                                      >
+                                        <Text
+                                          style={[styles.linearInlineDwellText, { color: theme.primary }]}
+                                        >
+                                          Dừng {durationText}
+                                        </Text>
+                                      </View>
+                                    )}
+                                    <View
+                                      style={[styles.linearInlineDash, { backgroundColor: theme.primaryBorder }]}
+                                    />
+                                    <Text style={[styles.linearInlineTimeText, { color: theme.inkSecondary }]}>
+                                      {item.end_time}
                                     </Text>
                                   </View>
                                 )}
@@ -1347,11 +1412,74 @@ export default function TripWorkspaceScreen() {
                     const lastScheduled = linearDay.entries[linearDay.entries.length - 1];
                     const terminalRailColor =
                       lastScheduled?.item.status === 'VISITED' ? theme.success : theme.paletteSky;
+                    const terminalTransit =
+                      linearDay.entries.length > 0 && linearDay.returnToStayItem.transit_from_prev
+                        ? buildTransitConnectorMeta({
+                            transit: linearDay.returnToStayItem.transit_from_prev,
+                          })
+                        : null;
 
                     return (
-                      <View style={styles.linearStopRow}>
+                      <View>
+                        {terminalTransit && linearDay.returnToStayItem.transit_from_prev && (
+                          <View style={styles.linearTransitRow}>
+                            {isDesktop && (
+                              <View style={styles.linearTransitTimeCol}>
+                                <AppIcon name="caretDown" size={11} color={theme.paletteAzure} weight="bold" />
+                              </View>
+                            )}
+                            <View style={styles.linearRailCol}>
+                              <View
+                                style={[
+                                  styles.linearRailSegFill,
+                                  { backgroundColor: terminalRailColor },
+                                ]}
+                              />
+                              <View
+                                style={[
+                                  styles.linearTransitDot,
+                                  { backgroundColor: terminalRailColor, borderColor: theme.bg },
+                                ]}
+                              />
+                              <View
+                                style={[
+                                  styles.linearRailSegFill,
+                                  { backgroundColor: terminalRailColor },
+                                ]}
+                              />
+                            </View>
+                            <View style={styles.linearTransitBody}>
+                              <Pressable
+                                disabled={!linearDay.returnToStayItem.transit_from_prev.google_maps_url}
+                                onPress={() =>
+                                  linearDay.returnToStayItem?.transit_from_prev?.google_maps_url &&
+                                  void Linking.openURL(
+                                    linearDay.returnToStayItem.transit_from_prev.google_maps_url
+                                  )
+                                }
+                                style={({ pressed }) => [
+                                  styles.linearTransitChip,
+                                  {
+                                    backgroundColor: theme.surface,
+                                    borderColor: theme.border,
+                                    opacity: pressed ? 0.78 : 1,
+                                  },
+                                ]}
+                              >
+                                <AppIcon name="navigate" size={11} color={theme.primary} weight="fill" />
+                                <Text style={[styles.linearTransitText, { color: theme.inkSecondary }]}>
+                                  {terminalTransit.primaryText}
+                                </Text>
+                                {Boolean(linearDay.returnToStayItem.transit_from_prev.google_maps_url) && (
+                                  <AppIcon name="caretRight" size={11} color={theme.muted} weight="bold" />
+                                )}
+                              </Pressable>
+                            </View>
+                          </View>
+                        )}
+                        <View style={styles.linearStopRow}>
                         {isDesktop && (
-                          <View style={styles.linearTimeCol}>
+                          <View style={styles.linearTerminalTimeCol}>
                             <Text style={[styles.linearTerminalTime, { color: theme.paletteAzure }]}>
                               Cuối ngày
                             </Text>
@@ -1428,6 +1556,7 @@ export default function TripWorkspaceScreen() {
                               Không cố định giờ — bạn có thể linh hoạt thay đổi kế hoạch buổi tối trước khi về nghỉ.
                             </Text>
                           </View>
+                        </View>
                         </View>
                       </View>
                     );
@@ -2112,79 +2241,19 @@ export default function TripWorkspaceScreen() {
         </View>
       </Modal>
 
-      {/* Quick Manual Add Stop Modal */}
-      <Modal visible={quickAddOpen} animationType="slide" transparent onRequestClose={() => setQuickAddOpen(false)}>
-        <View style={[styles.backdrop, { backgroundColor: theme.scrim }]}>
-          <View style={[styles.sheet, { backgroundColor: theme.bg, borderColor: theme.border }]}>
-            <View style={[styles.handle, { backgroundColor: theme.borderStrong }]} />
-            <View style={styles.sheetHeader}>
-              <Text style={[styles.sheetTitle, { color: theme.ink }]}>
-                Thêm điểm vào Ngày {selectedDay}
-              </Text>
-              <Pressable onPress={() => setQuickAddOpen(false)}>
-                <AppIcon name="close" size={20} color={theme.ink} weight="bold" />
-              </Pressable>
-            </View>
-
-            <View style={{ gap: 10 }}>
-              <TextInput
-                value={manualTitle}
-                onChangeText={setManualTitle}
-                placeholder="Tên địa điểm hoặc hoạt động"
-                placeholderTextColor={theme.muted}
-                style={[styles.input, { backgroundColor: theme.surface, borderColor: theme.border, color: theme.ink }]}
-              />
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                <TextInput
-                  value={manualStart}
-                  onChangeText={setManualStart}
-                  placeholder="Giờ (vd: 14:30)"
-                  placeholderTextColor={theme.muted}
-                  style={[styles.input, { flex: 1, backgroundColor: theme.surface, borderColor: theme.border, color: theme.ink }]}
-                />
-                <TextInput
-                  value={manualDuration}
-                  onChangeText={setManualDuration}
-                  keyboardType="numeric"
-                  placeholder="Phút (vd: 60)"
-                  placeholderTextColor={theme.muted}
-                  style={[styles.input, { flex: 1, backgroundColor: theme.surface, borderColor: theme.border, color: theme.ink }]}
-                />
-                <TextInput
-                  value={manualCost}
-                  onChangeText={setManualCost}
-                  keyboardType="numeric"
-                  placeholder="Chi phí (VNĐ)"
-                  placeholderTextColor={theme.muted}
-                  style={[styles.input, { flex: 1.2, backgroundColor: theme.surface, borderColor: theme.border, color: theme.ink }]}
-                />
-              </View>
-              <TextInput
-                value={manualNote}
-                onChangeText={setManualNote}
-                placeholder="Ghi chú (không bắt buộc)"
-                placeholderTextColor={theme.muted}
-                style={[styles.input, { backgroundColor: theme.surface, borderColor: theme.border, color: theme.ink }]}
-              />
-              <ActionButton
-                label="Thêm vào lịch trình"
-                icon="plusCircle"
-                loading={busyAction}
-                onPress={() => void handleQuickManualAdd()}
-              />
-              <ActionButton
-                label="Hoặc chọn từ Bản đồ & Khám phá"
-                icon="search"
-                variant="secondary"
-                onPress={() => {
-                  setQuickAddOpen(false);
-                  router.push('/(tabs)/explore');
-                }}
-              />
-            </View>
-          </View>
-        </View>
-      </Modal>
+      {/* Smart In-Place Add Stop Modal (Search + Day Suggestions + AI Tradeoff Preview) */}
+      <SmartAddStopModal
+        visible={quickAddOpen}
+        trip={activeTrip}
+        initialDayNumber={selectedDay}
+        onClose={() => setQuickAddOpen(false)}
+        onAdded={(updatedTrip, dayNum, msg) => {
+          setActiveTrip(updatedTrip);
+          setSelectedDay(dayNum);
+          void refreshTrips(updatedTrip.trip_id);
+          showToast(msg);
+        }}
+      />
 
       <RenameTripModal
         visible={Boolean(renamingTrip)}
@@ -2513,32 +2582,68 @@ const styles = StyleSheet.create({
     gap: 0,
   },
   linearTimeColSpacer: {
-    width: 68,
+    width: 84,
     marginRight: 10,
     flexShrink: 0,
   },
-  linearTimeCol: {
-    width: 68,
+  linearTransitTimeCol: {
+    width: 84,
     marginRight: 10,
-    paddingTop: 14,
-    alignItems: 'flex-end',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  linearTimeCol: {
+    width: 84,
+    marginRight: 10,
+    paddingTop: 12,
+    paddingBottom: 12,
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 4,
+    flexShrink: 0,
+  },
+  linearTerminalTimeCol: {
+    width: 84,
+    marginRight: 10,
+    paddingTop: 12,
+    alignItems: 'center',
     gap: 2,
     flexShrink: 0,
   },
   linearTimeStart: {
     fontSize: 13.5,
     fontFamily: fonts.monoBold,
-    lineHeight: 18,
+    lineHeight: 17,
+  },
+  linearDwellSpan: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 34,
+    gap: 2,
+  },
+  linearDwellLine: {
+    width: 1.5,
+    flex: 1,
+    minHeight: 6,
+    borderRadius: 1,
+  },
+  linearDwellBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: surfaceMetrics.chipRadius,
+    borderWidth: 1,
+  },
+  linearDwellText: {
+    fontSize: 10,
+    fontFamily: fonts.sansBold,
+    includeFontPadding: false,
   },
   linearTimeEnd: {
-    fontSize: 11.5,
-    fontFamily: fonts.mono,
-    lineHeight: 15,
-  },
-  linearTimeDur: {
-    fontSize: 10.5,
-    fontFamily: fonts.sansSemiBold,
-    marginTop: 2,
+    fontSize: 12.5,
+    fontFamily: fonts.monoBold,
+    lineHeight: 16,
   },
   linearTerminalTime: {
     fontSize: 12,
@@ -2656,7 +2761,7 @@ const styles = StyleSheet.create({
   linearInlineTimePill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 5,
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: surfaceMetrics.chipRadius,
@@ -2665,6 +2770,20 @@ const styles = StyleSheet.create({
   linearInlineTimeText: {
     fontSize: 11,
     fontFamily: fonts.monoBold,
+  },
+  linearInlineDash: {
+    width: 8,
+    height: 1.5,
+    borderRadius: 1,
+  },
+  linearInlineDwellChip: {
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: surfaceMetrics.chipRadius,
+  },
+  linearInlineDwellText: {
+    fontSize: 10,
+    fontFamily: fonts.sansBold,
   },
   linearAddrRow: {
     flexDirection: 'row',
