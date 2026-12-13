@@ -1879,6 +1879,175 @@ class SmartSchedulingTests(unittest.TestCase):
             f"Trimmed redundant cafes should be replaced with contrasting sightseeing/experiences: {[s['title'] for s in stops]}",
         )
 
+    def test_22_duplicate_lunch_from_llm_is_deduplicated_and_meal_cadence_stays_realistic(self):
+        """Option A + B regression test: Even if Stage-1 LLM outputs TWO rice restaurants both
+        tagged LUNCH on the same day, deterministic guardrails MUST eliminate duplicate lunches,
+        keep <= 1 main meal per meal slot, and preserve natural cuisine diversity & meal spacing.
+        """
+        def _duplicate_lunch_llm(*, shortlist, day_specs, **kwargs):
+            rice_lunches = [
+                p for p in shortlist
+                if ai_planner.is_main_meal_food(p)
+                and "LUNCH" in ai_planner.infer_meal_roles(p)
+                and ai_planner.classify_cuisine_family(p) == "RICE"
+            ]
+            if len(rice_lunches) < 2:
+                rice_lunches = [
+                    p for p in shortlist
+                    if ai_planner.is_main_meal_food(p) and "LUNCH" in ai_planner.infer_meal_roles(p)
+                ]
+            dinners = [
+                p for p in shortlist
+                if ai_planner.is_main_meal_food(p)
+                and "DINNER" in ai_planner.infer_meal_roles(p)
+                and p["place_id"] not in {rice_lunches[0]["place_id"], rice_lunches[1]["place_id"]}
+            ]
+            sights = [
+                p for p in shortlist
+                if p["category"] == "SIGHTSEEING"
+                and not ai_planner.is_night_spot(p)
+                and not ai_planner.is_sunrise_spot(p)
+            ]
+            fake_plan = {
+                "trip_summary": "Duplicate lunch regression case.",
+                "days": [
+                    {
+                        "day_number": 1,
+                        "day_theme": "Test chống trùng bữa trưa",
+                        "zone_label": "Trung tâm Đà Lạt",
+                        "stops": [
+                            {"place_id": sights[0]["place_id"], "slot_role": "MORNING_SIGHT", "suggested_duration_min": 65, "reason_vi": "Tham quan sáng"},
+                            {"place_id": rice_lunches[0]["place_id"], "slot_role": "LUNCH", "suggested_duration_min": 50, "reason_vi": "Ăn cơm trưa 1"},
+                            {"place_id": rice_lunches[1]["place_id"], "slot_role": "LUNCH", "suggested_duration_min": 50, "reason_vi": "Ăn cơm trưa 2 (trùng)"},
+                            {"place_id": sights[1]["place_id"], "slot_role": "AFTERNOON_SIGHT", "suggested_duration_min": 65, "reason_vi": "Tham quan chiều"},
+                            {"place_id": dinners[0]["place_id"], "slot_role": "DINNER", "suggested_duration_min": 70, "reason_vi": "Ăn tối"},
+                        ],
+                    }
+                ],
+            }
+            return fake_plan, {"engine": "openai", "model": "mock-dup-lunch", "used_ai": True, "fallback_reason": None}
+
+        with patch.object(ai_planner, "curate_itinerary_with_ai", side_effect=_duplicate_lunch_llm):
+            res = self.client.post(
+                "/api/v3/trips/generate",
+                headers=self.headers,
+                json={
+                    "destination_id": "dalat",
+                    "start_date": "2027-08-05",
+                    "end_date": "2027-08-05",
+                    "arrival_time": "08:30",
+                    "departure_time": "21:30",
+                    "transport_mode": "LOCAL_ONLY",
+                    "travel_group": "SOLO",
+                    "pace": "BALANCED",
+                },
+            )
+        self.assertEqual(res.status_code, 201, res.text)
+        trip = res.json()["trip"]
+        self._assert_clean_timeline(trip)
+
+        cat_map = tstore.catalog_by_id(self.user_id, include_en_route=True)
+        day1_items = trip["days"][0]["items"]
+        lunch_items = [
+            it for it in day1_items
+            if it["item_type"] == "FOOD"
+            and planner.to_min("10:00") <= planner.to_min(it["start_time"]) < planner.to_min("14:30")
+            and not ai_planner.is_dessert_or_snack(cat_map.get(str(it.get("place_id") or ""), {"name": it["title"], "category": "FOOD"}))
+        ]
+        self.assertLessEqual(
+            len(lunch_items),
+            1,
+            f"Day 1 must NEVER schedule 2 lunches in the same lunch window: {[(i['title'], i['start_time']) for i in lunch_items]}",
+        )
+        import scheduling_state_machine as sm
+        audit = sm.audit_scheduled_day(day1_items, cat_map, day_start_m=planner.to_min("08:30"))
+        self.assertEqual(audit["duplicate_meal_slots"], 0, f"Unexpected duplicate meal slots: {audit}")
+        if audit["min_main_meal_gap_mins"] is not None:
+            self.assertGreaterEqual(audit["min_main_meal_gap_mins"], 120)
+
+    def test_23_preflight_pin_warnings_for_too_many_snacks_and_smart_spreading(self):
+        """Option C regression test: Pre-selecting 4 snack spots for a 2-day trip emits a soft
+        TOO_MANY_SNACKS warning in /trips/estimate-budget, still allows trip creation, and spreads
+        pinned snacks cleanly across the 2 days (with post-generation PINNED_SNACK_HEAVY warning
+        if a day still holds >= 2 pinned snacks).
+        """
+        all_dalat = tstore.load_curated_places("dalat", include_en_route=False)
+        snack_places = [
+            p for p in all_dalat
+            if ai_planner.is_dessert_or_snack(p)
+            and p.get("category") == "FOOD"
+            and not ai_planner.is_night_spot(p)
+        ][:4]
+        self.assertEqual(len(snack_places), 4, "Need at least 4 curated snack places in Dalat catalog")
+        snack_ids = [p["place_id"] for p in snack_places]
+
+        # 1. Pre-flight budget estimate must return TOO_MANY_SNACKS soft warning
+        est_res = self.client.post(
+            "/api/v3/trips/estimate-budget",
+            headers=self.headers,
+            json={
+                "destination_id": "dalat",
+                "start_date": "2027-08-10",
+                "end_date": "2027-08-11",
+                "transport_mode": "LOCAL_ONLY",
+                "travel_group": "SOLO",
+                "pace": "BALANCED",
+                "interests": ["nature", "food"],
+                "must_include_place_ids": snack_ids,
+                "must_include_places": snack_places,
+            },
+        )
+        self.assertEqual(est_res.status_code, 200, est_res.text)
+        est = est_res.json()["estimate"]
+        pin_warnings = est.get("pin_warnings") or []
+        snack_warn = next((w for w in pin_warnings if w.get("code") == "TOO_MANY_SNACKS"), None)
+        self.assertIsNotNone(snack_warn, f"Expected TOO_MANY_SNACKS warning, got {pin_warnings}")
+        assert snack_warn is not None
+        self.assertEqual(snack_warn["count"], 4)
+        self.assertEqual(snack_warn["recommended_max"], 2)
+
+        # 2. User can still proceed to generate (soft warning, non-blocking); snacks spread across both days
+        gen_res = self.client.post(
+            "/api/v3/trips/generate",
+            headers=self.headers,
+            json={
+                "destination_id": "dalat",
+                "start_date": "2027-08-10",
+                "end_date": "2027-08-11",
+                "arrival_time": "08:30",
+                "departure_time": "21:30",
+                "transport_mode": "LOCAL_ONLY",
+                "travel_group": "SOLO",
+                "pace": "BALANCED",
+                "interests": ["nature", "food"],
+                "must_include_place_ids": snack_ids,
+                "must_include_places": snack_places,
+            },
+        )
+        self.assertEqual(gen_res.status_code, 201, gen_res.text)
+        trip = gen_res.json()["trip"]
+        self._assert_clean_timeline(trip)
+
+        snack_days_used = {
+            d["day_number"]
+            for d in trip["days"]
+            for it in d["items"]
+            if it.get("place_id") in set(snack_ids)
+        }
+        self.assertGreaterEqual(
+            len(snack_days_used),
+            2,
+            f"4 pinned snacks over 2 days should be spread across both days, got days={snack_days_used}",
+        )
+        # If any day holds >= 2 snacks, enrich_trip attaches PINNED_SNACK_HEAVY warning
+        max_snacks_on_one_day = max(
+            sum(1 for it in d["items"] if it.get("place_id") in set(snack_ids))
+            for d in trip["days"]
+        )
+        if max_snacks_on_one_day >= 2:
+            warn_codes = {w["code"] for w in (trip.get("warnings") or [])}
+            self.assertIn("PINNED_SNACK_HEAVY", warn_codes)
+
 
 if __name__ == "__main__":
     unittest.main()

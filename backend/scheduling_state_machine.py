@@ -132,6 +132,42 @@ def _is_non_bar_cafe(place: dict[str, Any]) -> bool:
     return purpose == "cafe" or cat in ("CAFE", "COFFEE")
 
 
+def _meal_slot_for_time(t_min: int) -> str:
+    if t_min < 10 * 60:
+        return "BREAKFAST"
+    if t_min < 14 * 60 + 30:
+        return "LUNCH"
+    return "DINNER"
+
+
+def _is_snack_only(place: dict[str, Any]) -> bool:
+    roles = {str(x).upper() for x in (place.get("meal_roles") or [])}
+    if roles:
+        return roles == {"SNACK"} or ("SNACK" in roles and not (roles & {"BREAKFAST", "LUNCH", "DINNER"}))
+    name_low = (place.get("name") or "").lower()
+    return any(
+        k in name_low
+        for k in (
+            "kem bơ", "bánh tráng nướng", "sữa đậu nành", "chè ", "chè hé",
+            "trà sữa", "kem ", "yaourt", "sữa chua", "bánh ngọt", "tiệm bánh",
+            "bánh su", "bánh tiêu", "tàu hũ", "sinh tố",
+        )
+    )
+
+
+def _is_main_meal_food(place: dict[str, Any]) -> bool:
+    return place_venue_purpose(place) == "food" and not _is_snack_only(place)
+
+
+def _place_matches_meal_role(place: dict[str, Any], meal_role: str | None) -> bool:
+    if not meal_role:
+        return True
+    roles = {str(x).upper() for x in (place.get("meal_roles") or []) if x}
+    if roles:
+        return meal_role.upper() in roles
+    return not _is_snack_only(place)
+
+
 def evaluate_day_carryover(
     day_items: list[dict[str, Any]],
     place_lookup: dict[str, dict[str, Any]] | None = None,
@@ -241,6 +277,8 @@ def _pick_recovery_candidate(
     anchor_pt: tuple[float, float],
     target_time_m: int,
     required_purpose: str | None = None,  # e.g. "food" for Hunger Guard, or None for recovery/post-lunch
+    target_meal_role: str | None = None,
+    avoid_snacks: bool = False,
     post_lunch_only: bool = False,
     rain_risk: bool = False,
     block_early_morning: bool = False,
@@ -266,6 +304,8 @@ def _pick_recovery_candidate(
         if avoid_cafe and _is_non_bar_cafe(c):
             continue
         if avoid_food and required_purpose != "food" and purpose == "food":
+            continue
+        if avoid_snacks and _is_snack_only(c):
             continue
         if no_alcohol and place_serves_alcohol(c):
             continue
@@ -296,6 +336,11 @@ def _pick_recovery_candidate(
 
     if not cands:
         return None
+
+    if required_purpose == "food" and target_meal_role:
+        role_matched = [c for c in cands if _place_matches_meal_role(c, target_meal_role)]
+        if role_matched:
+            cands = role_matched
 
     def _rank(p: dict[str, Any]) -> tuple[int, int, float]:
         same_zone = 1 if (target_zone_id and place_zone_id(p) == target_zone_id) else 0
@@ -379,10 +424,27 @@ def enforce_day_state_machine(
     stamina = STAMINA_START
     min_stamina = STAMINA_START
     last_meal_end_m = effective_start_m
+    used_main_meal_slots: set[str] = set()
     cursor_m = effective_start_m
     prev_pt = stay_coords
     prev_heavy = False
     stamina_trace: list[dict[str, Any]] = []
+
+    def _effective_meal_slot(pl: dict[str, Any], role_name: str, time_m: int) -> str:
+        if role_name in ("BREAKFAST", "LUNCH", "DINNER"):
+            return role_name
+        return _meal_slot_for_time(time_m)
+
+    def _has_upcoming_main_meal_for_slot(start_idx: int, meal_slot: str) -> bool:
+        for cand_pl in working[start_idx:]:
+            if not _is_main_meal_food(cand_pl):
+                continue
+            cand_role = roles.get(str(cand_pl.get("place_id") or ""), "")
+            if cand_role == meal_slot:
+                return True
+            if not cand_role and _place_matches_meal_role(cand_pl, meal_slot):
+                return True
+        return False
 
     def _est_dur(pl: dict[str, Any]) -> int:
         lo = int(pl.get("min_duration_mins") or pl.get("typical_duration_min") or 45)
@@ -432,17 +494,28 @@ def enforce_day_state_machine(
                 1 for x in working[idx:] if _is_non_bar_cafe(x)
             )
             r1_prefer_non_cafe = r1_adjacent_cafe or r1_cafe_count >= 1
+            r1_target_time = cursor_m + 15
+            r1_slot = _meal_slot_for_time(r1_target_time)
+            r1_avoid_food = (
+                prev_is_food
+                or (purpose == "food")
+                or (r1_slot in used_main_meal_slots)
+                or _has_upcoming_main_meal_for_slot(idx, r1_slot)
+            )
             rec = _pick_recovery_candidate(
                 all_candidates=all_candidates,
                 used_ids=local_used,
                 target_zone_id=zone,
                 anchor_pt=prev_pt,
-                target_time_m=cursor_m + 15,
+                target_time_m=r1_target_time,
                 required_purpose=None,
-                post_lunch_only=(POST_LUNCH_DIP_START_M <= cursor_m + 15 < POST_LUNCH_DIP_END_M),
-                rain_risk=af_rain_risk and (cursor_m + 15 >= 12 * 60 + 30),
+                target_meal_role=None if r1_avoid_food else r1_slot,
+                avoid_snacks=True,
+                post_lunch_only=(POST_LUNCH_DIP_START_M <= r1_target_time < POST_LUNCH_DIP_END_M),
+                rain_risk=af_rain_risk and (r1_target_time >= 12 * 60 + 30),
                 block_early_morning=block_early,
                 avoid_cafe=r1_prefer_non_cafe,
+                avoid_food=r1_avoid_food,
                 travel_group=travel_group,
                 profile_ctx=profile_ctx,
             )
@@ -452,20 +525,41 @@ def enforce_day_state_machine(
                     used_ids=local_used,
                     target_zone_id=zone,
                     anchor_pt=prev_pt,
-                    target_time_m=cursor_m + 15,
+                    target_time_m=r1_target_time,
                     required_purpose=None,
-                    post_lunch_only=(POST_LUNCH_DIP_START_M <= cursor_m + 15 < POST_LUNCH_DIP_END_M),
-                    rain_risk=af_rain_risk and (cursor_m + 15 >= 12 * 60 + 30),
+                    avoid_snacks=True,
+                    post_lunch_only=(POST_LUNCH_DIP_START_M <= r1_target_time < POST_LUNCH_DIP_END_M),
+                    rain_risk=af_rain_risk and (r1_target_time >= 12 * 60 + 30),
                     block_early_morning=block_early,
                     avoid_cafe=False,
+                    avoid_food=r1_avoid_food,
+                    travel_group=travel_group,
+                    profile_ctx=profile_ctx,
+                )
+            if rec is None and r1_avoid_food:
+                rec = _pick_recovery_candidate(
+                    all_candidates=all_candidates,
+                    used_ids=local_used,
+                    target_zone_id=zone,
+                    anchor_pt=prev_pt,
+                    target_time_m=r1_target_time,
+                    required_purpose=None,
+                    avoid_snacks=True,
+                    post_lunch_only=(POST_LUNCH_DIP_START_M <= r1_target_time < POST_LUNCH_DIP_END_M),
+                    rain_risk=af_rain_risk and (r1_target_time >= 12 * 60 + 30),
+                    block_early_morning=block_early,
+                    avoid_cafe=r1_adjacent_cafe,
+                    avoid_food=True,
+                    allow_gentle_attraction=True,
                     travel_group=travel_group,
                     profile_ctx=profile_ctx,
                 )
             if rec is not None:
                 rpid = str(rec["place_id"])
                 r_purpose = place_venue_purpose(rec)
-                r_role = "LUNCH" if (r_purpose == "food" and 11 * 60 <= cursor_m + 15 <= 13 * 60 + 30) else (
-                    "DINNER" if (r_purpose == "food" and cursor_m + 15 >= 17 * 60) else "CAFE"
+                r_role = (
+                    r1_slot if (r_purpose == "food" and _is_main_meal_food(rec))
+                    else ("CAFE" if r_purpose in ("cafe", "rest") else "AFTERNOON_SIGHT")
                 )
                 r_start = _prospective_start(rec, r_role, cursor_m, prev_pt)
                 r_dur = min(60, _est_dur(rec))
@@ -482,6 +576,8 @@ def enforce_day_state_machine(
                     prev_heavy = False
                     if r_purpose == "food":
                         last_meal_end_m = cursor_m
+                        if _is_main_meal_food(rec):
+                            used_main_meal_slots.add(_effective_meal_slot(rec, r_role, r_start))
                     stamina_trace.append({"place_id": rpid, "energy_cost": r_ec, "stamina_after": stamina})
                     interventions.append({
                         "rule": "STAMINA_BAR",
@@ -503,25 +599,33 @@ def enforce_day_state_machine(
         ):
             target_meal_m = min(start_m - 15, last_meal_end_m + HUNGER_MAX_ELAPSED_MINS - 15)
             target_meal_m = max(cursor_m + 10, target_meal_m)
-            food_stop = _pick_recovery_candidate(
-                all_candidates=all_candidates,
-                used_ids=local_used,
-                target_zone_id=zone,
-                anchor_pt=prev_pt,
-                target_time_m=target_meal_m,
-                required_purpose="food",
-                post_lunch_only=False,
-                rain_risk=af_rain_risk and (target_meal_m >= 12 * 60 + 30),
-                block_early_morning=block_early,
-                travel_group=travel_group,
-                profile_ctx=profile_ctx,
+            f_role = _meal_slot_for_time(target_meal_m)
+            # Never auto-insert a duplicate main meal if this meal slot was already eaten or is already scheduled ahead
+            meal_slot_taken = (
+                f_role in used_main_meal_slots
+                or _has_upcoming_main_meal_for_slot(idx + 1, f_role)
+            )
+            food_stop = (
+                None
+                if meal_slot_taken
+                else _pick_recovery_candidate(
+                    all_candidates=all_candidates,
+                    used_ids=local_used,
+                    target_zone_id=zone,
+                    anchor_pt=prev_pt,
+                    target_time_m=target_meal_m,
+                    required_purpose="food",
+                    target_meal_role=f_role,
+                    avoid_snacks=True,
+                    post_lunch_only=False,
+                    rain_risk=af_rain_risk and (target_meal_m >= 12 * 60 + 30),
+                    block_early_morning=block_early,
+                    travel_group=travel_group,
+                    profile_ctx=profile_ctx,
+                )
             )
             if food_stop is not None:
                 fpid = str(food_stop["place_id"])
-                f_role = (
-                    "BREAKFAST" if target_meal_m < 10 * 60
-                    else ("LUNCH" if target_meal_m < 14 * 60 + 30 else "DINNER")
-                )
                 f_start = max(target_meal_m, _open_close_m(food_stop)[0])
                 f_dur = min(60, _est_dur(food_stop))
                 if f_start + f_dur <= min(_open_close_m(food_stop)[1], day_end_m - 35):
@@ -534,6 +638,7 @@ def enforce_day_state_machine(
                     min_stamina = min(min_stamina, stamina)
                     cursor_m = f_start + f_dur
                     last_meal_end_m = cursor_m
+                    used_main_meal_slots.add(f_role)
                     prev_pt = (float(food_stop["lat"]), float(food_stop["lng"]))
                     prev_heavy = False
                     stamina_trace.append({"place_id": fpid, "energy_cost": f_ec, "stamina_after": stamina})
@@ -563,7 +668,12 @@ def enforce_day_state_machine(
                 1 for x in working[idx + 1:] if _is_non_bar_cafe(x)
             )
             r3_avoid_cafe = r3_adjacent_cafe or r3_other_cafes >= 1
-            r3_avoid_food = prev_is_food or next_is_food
+            r3_avoid_food = (
+                prev_is_food
+                or next_is_food
+                or ("LUNCH" in used_main_meal_slots)
+                or _has_upcoming_main_meal_for_slot(idx + 1, "LUNCH")
+            )
             r3_allow_gentle = (stamina >= STAMINA_BREAK_THRESHOLD) and (not prev_heavy)
             dip_rep = _pick_recovery_candidate(
                 all_candidates=all_candidates,
@@ -572,6 +682,7 @@ def enforce_day_state_machine(
                 anchor_pt=prev_pt,
                 target_time_m=start_m,
                 required_purpose=None,
+                avoid_snacks=True,
                 post_lunch_only=True,
                 rain_risk=af_rain_risk,
                 block_early_morning=block_early,
@@ -610,6 +721,8 @@ def enforce_day_state_machine(
         prev_heavy = is_heavy_energy_drain(chosen_p)
         if c_purpose == "food":
             last_meal_end_m = cursor_m
+            if _is_main_meal_food(chosen_p):
+                used_main_meal_slots.add(_effective_meal_slot(chosen_p, roles.get(chosen_pid, ""), c_start))
         stamina_trace.append({"place_id": chosen_pid, "energy_cost": c_ec, "stamina_after": stamina})
 
     return out_places, roles, {
@@ -639,6 +752,11 @@ def audit_scheduled_day(
     consecutive_heavy_drains = 0
     max_hunger_gap = 0
     last_meal_end = day_start_m
+    last_main_meal_end: int | None = None
+    min_main_meal_gap: int | None = None
+    seen_meal_slots: set[str] = set()
+    duplicate_meal_slots = 0
+    snack_count = 0
     prev_heavy = False
     trace: list[dict[str, Any]] = []
 
@@ -664,6 +782,18 @@ def audit_scheduled_day(
             max_hunger_gap = max(max_hunger_gap, max(0, sm - last_meal_end))
         else:
             last_meal_end = em
+            if _is_snack_only(pl):
+                snack_count += 1
+            else:
+                mslot = _meal_slot_for_time(sm)
+                if mslot in seen_meal_slots:
+                    duplicate_meal_slots += 1
+                else:
+                    seen_meal_slots.add(mslot)
+                if last_main_meal_end is not None:
+                    gap = max(0, sm - last_main_meal_end)
+                    min_main_meal_gap = gap if min_main_meal_gap is None else min(min_main_meal_gap, gap)
+                last_main_meal_end = em
 
         stamina = max(STAMINA_MIN, min(STAMINA_MAX, stamina + ec))
         min_stamina = min(min_stamina, stamina)
@@ -684,5 +814,8 @@ def audit_scheduled_day(
         "stamina_break_violations": stamina_break_violations,
         "consecutive_heavy_drains": consecutive_heavy_drains,
         "max_hunger_gap_mins": max_hunger_gap,
+        "duplicate_meal_slots": duplicate_meal_slots,
+        "min_main_meal_gap_mins": min_main_meal_gap,
+        "snack_count": snack_count,
         **carryover,
     }

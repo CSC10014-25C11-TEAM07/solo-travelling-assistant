@@ -468,6 +468,9 @@ def _build_slot_schedule(
 
     scheduled: list[dict[str, Any]] = []
     scheduled_nightlife_bars = 0
+    scheduled_main_meals: set[str] = set()
+    last_main_meal_end_m: int | None = None
+    scheduled_snacks = 0
     cursor = effective_day_start
     prev_idx = 0
     prev_lat, prev_lng = anchor_lat, anchor_lng
@@ -525,20 +528,33 @@ def _build_slot_schedule(
         rest_buf = 0 if (pos == 0 or (force_pinned and is_pinned)) else max(0, min(20, int(min_rest_buffer_min)))
         leg_lead = t_min + rest_buf
 
-        if not role and place["category"] == "FOOD" and not _is_dessert_or_snack(place):
+        is_snack = _is_dessert_or_snack(place)
+        is_main_meal = place["category"] == "FOOD" and not is_snack
+        if is_snack and not is_pinned and scheduled_snacks >= 1:
+            continue
+
+        if not role and is_main_meal:
             roles = ai_planner.infer_meal_roles(place)
-            if "BREAKFAST" in roles and cursor + leg_lead <= to_min("09:00"):
+            if "BREAKFAST" in roles and "BREAKFAST" not in scheduled_main_meals and cursor + leg_lead <= to_min("09:00"):
                 role = "BREAKFAST"
-            elif "LUNCH" in roles and cursor + leg_lead <= to_min("12:30"):
+            elif "LUNCH" in roles and "LUNCH" not in scheduled_main_meals and cursor + leg_lead <= to_min("12:30"):
                 role = "LUNCH"
-            elif "DINNER" in roles and day_end_m >= to_min("19:00"):
+            elif "DINNER" in roles and "DINNER" not in scheduled_main_meals and day_end_m >= to_min("19:00"):
                 role = "DINNER"
-            elif "LUNCH" in roles:
+            elif "LUNCH" in roles and "LUNCH" not in scheduled_main_meals:
                 role = "LUNCH"
+            elif "DINNER" in roles and "DINNER" not in scheduled_main_meals:
+                role = "DINNER"
+            elif "BREAKFAST" in roles and "BREAKFAST" not in scheduled_main_meals:
+                role = "BREAKFAST"
         elif not role and ai_planner.is_night_spot(place) and day_end_m >= to_min("19:00"):
             role = "EVENING"
         elif not role and ai_planner.is_sunset_spot(place) and day_end_m >= to_min("16:30"):
             role = "SUNSET"
+
+        # Hard guard: never schedule duplicate unpinned main-meal slots (e.g. two lunches) on the same day
+        if is_main_meal and not is_pinned and role in ("BREAKFAST", "LUNCH", "DINNER") and role in scheduled_main_meals:
+            continue
 
         # Set contextual start floors honoring standard biological meal times, peak-heat avoidance, and night markets
         meal_windows = {"BREAKFAST": ("07:00", "09:30"), "LUNCH": ("11:15", "13:30"), "DINNER": ("18:00", "20:15")}
@@ -586,16 +602,29 @@ def _build_slot_schedule(
             natural_floor = max(open_m, min(to_min("13:15"), max(to_min("11:45"), cursor + leg_lead)))
         elif role == "LUNCH" or (
             not role
-            and place["category"] == "FOOD"
+            and is_main_meal
             and _is_savory_lunch(place)
             and to_min("10:00") <= cursor <= to_min("13:15")
         ):
             # Standard biological lunch window: >= 11:30 on normal days (>= 11:15 on tight early departures)
             lunch_floor = to_min("11:30") if day_end_m >= to_min("13:30") else to_min("11:15")
+            if last_main_meal_end_m is not None and "BREAKFAST" in scheduled_main_meals:
+                # Keep natural digestion gap (>= 2.5h) after breakfast before lunch
+                lunch_floor = max(lunch_floor, min(to_min("13:00"), last_main_meal_end_m + 150))
             natural_floor = max(open_m, lunch_floor)
             role = "LUNCH"
-        elif _is_dessert_or_snack(place):
-            natural_floor = max(open_m, to_min("14:30"))
+        elif is_snack:
+            if scheduled_snacks == 0:
+                snack_floor = to_min("15:00")
+                if last_main_meal_end_m is not None:
+                    snack_floor = max(to_min("14:30"), last_main_meal_end_m + 90)
+                natural_floor = max(open_m, snack_floor)
+            else:
+                # Separate a 2nd user-pinned snack into late evening (>= 20:00) when open & within day window
+                if close_m >= to_min("20:45") and day_end_m >= to_min("20:45"):
+                    natural_floor = max(open_m, to_min("20:00"))
+                else:
+                    natural_floor = max(open_m, cursor + leg_lead)
         elif role == "AFTERNOON_SIGHT":
             # Avoid 11:30-14:30 peak heat for sun-exposed outdoor sights & early-afternoon dip for HIGH-exertion hikes
             if (
@@ -664,6 +693,20 @@ def _build_slot_schedule(
             if not is_pinned:
                 continue
 
+        # Final clock-based duplicate-meal & minimum-gap guard for unpinned main meals
+        if is_main_meal and not is_pinned:
+            eff_meal_role = (
+                role
+                if role in ("BREAKFAST", "LUNCH", "DINNER")
+                else ("BREAKFAST" if prospective_start < to_min("10:00") else ("LUNCH" if prospective_start < to_min("14:30") else "DINNER"))
+            )
+            if eff_meal_role in scheduled_main_meals:
+                continue
+            if last_main_meal_end_m is not None:
+                min_gap = 120 if eff_meal_role == "LUNCH" and "BREAKFAST" in scheduled_main_meals else 180
+                if (prospective_start - last_main_meal_end_m) < min_gap:
+                    continue
+
         is_quick_stop = int(dur_prof["default_min"]) <= 40
         min_fit = (
             min(dur, 20) if is_quick_stop
@@ -723,6 +766,16 @@ def _build_slot_schedule(
         )
         if is_bar:
             scheduled_nightlife_bars += 1
+        if is_main_meal:
+            committed_meal = (
+                role
+                if role in ("BREAKFAST", "LUNCH", "DINNER")
+                else ("BREAKFAST" if prospective_start < to_min("10:00") else ("LUNCH" if prospective_start < to_min("14:30") else "DINNER"))
+            )
+            scheduled_main_meals.add(committed_meal)
+            last_main_meal_end_m = end_m
+        elif is_snack:
+            scheduled_snacks += 1
         cursor = end_m
         prev_idx = p_idx
         prev_lat, prev_lng = float(place["lat"]), float(place["lng"])
@@ -1040,9 +1093,14 @@ def _pick_day_places(
             1 for p in day_so_far if ai_planner.classify_exertion_level(p) == "HIGH"
         )
         arch_counts: dict[str, int] = {}
+        seen_cuisines: set[str] = set()
         for p_done in day_so_far:
             a_done = ai_planner.classify_activity_archetype(p_done)
             arch_counts[a_done] = arch_counts.get(a_done, 0) + 1
+            if ai_planner.is_main_meal_food(p_done):
+                cf_done = ai_planner.classify_cuisine_family(p_done)
+                if cf_done not in ("OTHER", "SNACK"):
+                    seen_cuisines.add(cf_done)
         last_arch = ai_planner.classify_activity_archetype(day_so_far[-1]) if day_so_far else ""
 
         def score(p: dict[str, Any]) -> tuple[int, int, int, float]:
@@ -1072,7 +1130,7 @@ def _pick_day_places(
             elif slot == "EVENING" and ai_planner.is_night_spot(p):
                 visit_bonus += 0.9
 
-            # Activity Variation: reward fresh archetypes & penalize repeating the same experience type in one day
+            # Activity Variation: reward fresh archetypes & penalize repeating the same experience type or cuisine in one day
             p_arch = ai_planner.classify_activity_archetype(p)
             diversity_delta = 0.0
             if p_arch != "DINING":
@@ -1085,6 +1143,13 @@ def _pick_day_places(
                     diversity_delta -= 3.20
                 if last_arch and p_arch == last_arch:
                     diversity_delta -= 0.85
+            elif ai_planner.is_main_meal_food(p):
+                p_cuisine = ai_planner.classify_cuisine_family(p)
+                if p_cuisine not in ("OTHER", "SNACK"):
+                    if p_cuisine in seen_cuisines:
+                        diversity_delta -= 2.40
+                    else:
+                        diversity_delta += 0.40
 
             # Human Biological Rhythms & State Machine Rules (Post-Lunch Dip + Social Battery Balance)
             p_exert = ai_planner.classify_exertion_level(p)
@@ -1704,6 +1769,208 @@ def estimate_trip_schedule_window(
     }
 
 
+def analyze_pinned_places_warnings(
+    *,
+    resolved_places: list[dict[str, Any]],
+    days_count: int,
+    must_visit_days: dict[str, int] | None = None,
+    interests: list[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Evaluate soft pre-flight balance warnings for user-selected must-visit places.
+
+    Never blocks itinerary creation; gives early, human-friendly warnings when the user
+    pre-selects an unusually dense set of snacks, main meals, cafes, or nightlife bars
+    relative to trip length or per-day pin locks.
+    """
+    if not resolved_places:
+        return []
+
+    num_days = max(1, int(days_count))
+    nights = max(1, num_days - 1) if num_days > 1 else 1
+    day_locks = must_visit_days or {}
+    norm_interests = {str(x).strip().lower() for x in (interests or []) if x}
+    wants_cafe = bool(norm_interests & {"cafe", "coffee"})
+
+    snacks: list[dict[str, Any]] = []
+    main_meals: list[dict[str, Any]] = []
+    cafes: list[dict[str, Any]] = []
+    bars: list[dict[str, Any]] = []
+
+    snacks_by_day: dict[int, list[dict[str, Any]]] = {}
+    meals_by_day: dict[int, list[dict[str, Any]]] = {}
+    cafes_by_day: dict[int, list[dict[str, Any]]] = {}
+    bars_by_day: dict[int, list[dict[str, Any]]] = {}
+
+    for p in resolved_places:
+        pid = str(p.get("place_id") or "")
+        locked_day = day_locks.get(pid)
+        if not isinstance(locked_day, int) or not (1 <= locked_day <= num_days):
+            locked_day = None
+
+        if ai_planner.is_nightlife_bar(p):
+            bars.append(p)
+            if locked_day is not None:
+                bars_by_day.setdefault(locked_day, []).append(p)
+        elif ai_planner.is_dessert_or_snack(p):
+            snacks.append(p)
+            if locked_day is not None:
+                snacks_by_day.setdefault(locked_day, []).append(p)
+        elif ai_planner.is_main_meal_food(p):
+            main_meals.append(p)
+            if locked_day is not None:
+                meals_by_day.setdefault(locked_day, []).append(p)
+        elif str(p.get("category") or "").upper() in ("CAFE", "COFFEE"):
+            cafes.append(p)
+            if locked_day is not None:
+                cafes_by_day.setdefault(locked_day, []).append(p)
+
+    out: list[dict[str, Any]] = []
+
+    # 1. Snack spots warning (> 1/day overall OR >= 2 locked into the same day)
+    snack_over_days = [d for d, arr in sorted(snacks_by_day.items()) if len(arr) >= 2]
+    if snack_over_days:
+        d0 = snack_over_days[0]
+        cnt = len(snacks_by_day[d0])
+        out.append({
+            "code": "TOO_MANY_SNACKS",
+            "severity": "MEDIUM",
+            "category_group": "SNACK",
+            "count": cnt,
+            "recommended_max": 1,
+            "day_number": d0,
+            "title": f"Ngày {d0}: Đang chọn {cnt} điểm ăn vặt",
+            "detail": (
+                f"Bạn đang ghim {cnt} điểm ăn vặt vào cùng Ngày {d0} (gợi ý tối đa 1 điểm/ngày). "
+                "Đi nhiều quán ăn vặt trong cùng ngày dễ no ngang — bạn có thể bỏ bớt hoặc để 'Tự xếp ngày' để AI dàn đều sang xế chiều & tối."
+            ),
+        })
+    elif len(snacks) > num_days:
+        out.append({
+            "code": "TOO_MANY_SNACKS",
+            "severity": "MEDIUM",
+            "category_group": "SNACK",
+            "count": len(snacks),
+            "recommended_max": num_days,
+            "day_number": None,
+            "title": f"Chọn khá nhiều điểm ăn vặt ({len(snacks)} điểm / {num_days} ngày)",
+            "detail": (
+                f"Gợi ý tối đa 1 điểm ăn vặt/ngày (tối đa {num_days} điểm). Nếu giữ nguyên để đi food tour, "
+                "AI sẽ tự tách đều sang khung xế chiều (15:00+) và tối muộn (20:00+) để không bị no ngay sau bữa chính."
+            ),
+        })
+
+    # 2. Main-meal restaurants warning (> 2/day overall OR > 2 / same-slot conflict locked in 1 day)
+    meal_day_issue: tuple[int, int, str] | None = None
+    for d, arr in sorted(meals_by_day.items()):
+        if len(arr) > 2:
+            meal_day_issue = (d, len(arr), "quán ăn chính")
+            break
+        if len(arr) == 2:
+            r0 = set(ai_planner.infer_meal_roles(arr[0]))
+            r1 = set(ai_planner.infer_meal_roles(arr[1]))
+            if r0 and r1 and r0 == r1 and len(r0) == 1:
+                slot_vi = {"BREAKFAST": "bữa sáng", "LUNCH": "bữa trưa", "DINNER": "bữa tối"}.get(next(iter(r0)), "cùng buổi")
+                meal_day_issue = (d, 2, f"quán chuyên {slot_vi}")
+                break
+    if meal_day_issue:
+        d0, cnt, desc = meal_day_issue
+        out.append({
+            "code": "TOO_MANY_MAIN_MEALS",
+            "severity": "MEDIUM",
+            "category_group": "MAIN_MEAL",
+            "count": cnt,
+            "recommended_max": 2,
+            "day_number": d0,
+            "title": f"Ngày {d0}: Chọn {cnt} {desc} trong cùng 1 ngày",
+            "detail": (
+                f"Ghim {cnt} {desc} vào cùng Ngày {d0} dễ bị trùng bữa hoặc ăn sát giờ nhau. "
+                "Bạn nên tách bớt sang ngày khác hoặc để 'Tự xếp ngày'."
+            ),
+        })
+    elif len(main_meals) > num_days * 2:
+        out.append({
+            "code": "TOO_MANY_MAIN_MEALS",
+            "severity": "MEDIUM",
+            "category_group": "MAIN_MEAL",
+            "count": len(main_meals),
+            "recommended_max": num_days * 2,
+            "day_number": None,
+            "title": f"Chọn nhiều quán ăn chính ({len(main_meals)} quán / {num_days} ngày)",
+            "detail": (
+                f"Chuyến {num_days} ngày thường hợp lý nhất khoảng {num_days * 2} quán ăn chính (trưa & tối). "
+                "Bạn vẫn có thể giữ nguyên nếu đi theo kiểu food tour, AI sẽ cố gắng giãn cách giờ hợp lý nhất."
+            ),
+        })
+
+    # 3. Cafes warning (> 1/day when user didn't choose cafe interest, or >= 2 locked on the same day)
+    cafe_over_days = [d for d, arr in sorted(cafes_by_day.items()) if len(arr) >= 2]
+    if cafe_over_days:
+        d0 = cafe_over_days[0]
+        cnt = len(cafes_by_day[d0])
+        out.append({
+            "code": "TOO_MANY_CAFES",
+            "severity": "LOW",
+            "category_group": "CAFE",
+            "count": cnt,
+            "recommended_max": 1,
+            "day_number": d0,
+            "title": f"Ngày {d0}: Đang chọn {cnt} quán cà phê",
+            "detail": (
+                f"Bạn đang ghim {cnt} quán cà phê vào cùng Ngày {d0}, có thể làm giảm thời gian tham quan. "
+                "Bạn có thể tách sang ngày khác hoặc giữ nguyên nếu muốn chill cà phê."
+            ),
+        })
+    elif not wants_cafe and len(cafes) > num_days:
+        out.append({
+            "code": "TOO_MANY_CAFES",
+            "severity": "LOW",
+            "category_group": "CAFE",
+            "count": len(cafes),
+            "recommended_max": num_days,
+            "day_number": None,
+            "title": f"Chọn khá nhiều quán cà phê ({len(cafes)} quán / {num_days} ngày)",
+            "detail": (
+                f"Gợi ý tối đa 1 quán cà phê/ngày (tối đa {num_days} quán) để cân bằng với điểm tham quan. "
+                "Nếu bạn thích săn quán cà phê đẹp thì cứ giữ nguyên để AI dàn đều sang các ngày."
+            ),
+        })
+
+    # 4. Nightlife bars warning (> nights OR >= 2 locked on the same night)
+    bar_over_days = [d for d, arr in sorted(bars_by_day.items()) if len(arr) >= 2]
+    if bar_over_days:
+        d0 = bar_over_days[0]
+        cnt = len(bars_by_day[d0])
+        out.append({
+            "code": "TOO_MANY_BARS",
+            "severity": "HIGH",
+            "category_group": "NIGHTLIFE_BAR",
+            "count": cnt,
+            "recommended_max": 1,
+            "day_number": d0,
+            "title": f"Đêm Ngày {d0}: Chọn {cnt} quán bar (giới hạn 1 bar/đêm)",
+            "detail": (
+                "Hệ thống giới hạn tối đa 1 cocktail bar/pub mỗi đêm để đảm bảo an toàn và sức khỏe. "
+                "Hãy tách mỗi quán sang một đêm khác nhau hoặc bỏ bớt."
+            ),
+        })
+    elif len(bars) > nights:
+        out.append({
+            "code": "TOO_MANY_BARS",
+            "severity": "HIGH",
+            "category_group": "NIGHTLIFE_BAR",
+            "count": len(bars),
+            "recommended_max": nights,
+            "day_number": None,
+            "title": f"Chọn {len(bars)} quán bar cho chuyến {nights} đêm",
+            "detail": (
+                f"Mỗi đêm chỉ xếp tối đa 1 quán bar (chuyến này có {nights} đêm). "
+                "Các quán bar vượt quá số đêm có thể không được xếp đủ nếu bạn không bỏ bớt hoặc tăng số ngày."
+            ),
+        })
+
+    return out
+
+
 def estimate_trip_budget(
     *,
     user_id: str,
@@ -1719,6 +1986,7 @@ def estimate_trip_budget(
     custom_stay: dict[str, Any] | None = None,
     must_include_place_ids: list[str] | None = None,
     must_include_places: list[dict[str, Any]] | None = None,
+    must_visit_days: dict[str, int] | None = None,
     origin: dict[str, Any] | None = None,
     origin_departure_time: str | None = None,
     return_departure_time: str | None = None,
@@ -1823,6 +2091,7 @@ def estimate_trip_budget(
     pinned_food_count = 0
     pinned_act_sum = 0
     pinned_names: list[dict[str, Any]] = []
+    resolved_pin_places: list[dict[str, Any]] = []
     if must_include_place_ids or must_include_places:
         cat_map = tstore.catalog_by_id(user_id, include_en_route=True)
         snap_map: dict[str, dict[str, Any]] = {}
@@ -1838,6 +2107,7 @@ def estimate_trip_budget(
             if not place:
                 continue
             seen_pins.add(pid)
+            resolved_pin_places.append(place)
             p_cost = avg_price(place)
             pinned_names.append({"name": place["name"], "category": place.get("category"), "avg_price_vnd": p_cost})
             if place.get("category") in ("FOOD", "CAFE"):
@@ -1845,6 +2115,13 @@ def estimate_trip_budget(
                 pinned_food_count += 1
             elif place.get("category") in ("SIGHTSEEING", "EXPERIENCE", "ACTIVITY"):
                 pinned_act_sum += p_cost
+
+    pin_warnings = analyze_pinned_places_warnings(
+        resolved_places=resolved_pin_places,
+        days_count=days_count,
+        must_visit_days=must_visit_days,
+        interests=raw_interests,
+    )
 
     # Blend pinned costs cleanly so choosing pricey restaurants/tickets visibly adjusts the preview
     # Only subtract food/cafe pins from remaining daily meal allowance (never sightseeing pins).
@@ -2005,6 +2282,7 @@ def estimate_trip_budget(
         },
         "recommended_stay": recommended_stay,
         "estimated_schedule": estimated_schedule,
+        "pin_warnings": pin_warnings,
         "explanation": explanation,
         "source": ai_source,
         "ai_engine": ai_engine,
@@ -2174,15 +2452,21 @@ def _places_distance_km(a: dict[str, Any], b: dict[str, Any]) -> float:
 
 
 def _pins_share_exclusive_slot(a: dict[str, Any], b: dict[str, Any]) -> bool:
-    """Prevent forcing two mutually-exclusive circadian anchors (e.g. 2 cocktail bars, 2 sunrises or 2 dinners) into one cluster."""
+    """Prevent forcing two mutually-exclusive circadian anchors (e.g. 2 cocktail bars, 2 sunrises,
+    2 lunches, 2 dinners, 2 breakfasts, or 2 snack spots) into one cluster on the same day.
+    """
     if ai_planner.is_nightlife_bar(a) and ai_planner.is_nightlife_bar(b):
         return True
     if ai_planner.is_sunrise_spot(a) and ai_planner.is_sunrise_spot(b):
         return True
     if ai_planner.is_night_spot(a) and ai_planner.is_night_spot(b):
         return True
+    if _is_dessert_or_snack(a) and _is_dessert_or_snack(b):
+        return True
     if a.get("category") == "FOOD" and b.get("category") == "FOOD":
         if _is_evening_dinner(a) and _is_evening_dinner(b):
+            return True
+        if _is_savory_lunch(a) and _is_savory_lunch(b):
             return True
         if _is_morning_breakfast(a) and _is_morning_breakfast(b):
             return True
@@ -2642,6 +2926,115 @@ def _enforce_activity_variation_in_staged_days(
                             day_frame=df,
                         )
                         stage["place_notes"][rpid] = "Bổ sung điểm trải nghiệm đa dạng giúp lịch trình cân bằng nhịp độ."
+
+        # 1b. Cap unpinned main meals to <= 1 per meal slot (BREAKFAST / LUNCH / DINNER) & unpinned snacks to <= 1/day
+        def _stage_meal_slot(pl: dict[str, Any]) -> str:
+            r = stage["slot_roles"].get(pl["place_id"], "")
+            if r in ("BREAKFAST", "LUNCH", "DINNER"):
+                return r
+            m_roles = ai_planner.infer_meal_roles(pl)
+            if "LUNCH" in m_roles:
+                return "LUNCH"
+            if "DINNER" in m_roles:
+                return "DINNER"
+            if "BREAKFAST" in m_roles:
+                return "BREAKFAST"
+            return "LUNCH"
+
+        def _find_diverse_sight_replacement(existing_archs_set: set[str]) -> dict[str, Any] | None:
+            return next(
+                (
+                    c for c in all_candidates
+                    if c["place_id"] not in used_ids
+                    and c.get("category") in ("SIGHTSEEING", "EXPERIENCE")
+                    and not ai_planner.is_nightlife_bar(c)
+                    and not ai_planner.is_night_spot(c)
+                    and not ai_planner.is_sunrise_spot(c)
+                    and ai_planner.classify_activity_archetype(c) not in existing_archs_set
+                    and not _zones_conflict(df["zone_key"], _place_zone_key(c, center_coords[0], center_coords[1]))
+                    and _place_fits_day_window(c, df)
+                    and (not (profile_ctx and profile_ctx.get("avoid_high_exertion")) or ai_planner.classify_exertion_level(c) != "HIGH")
+                ),
+                None,
+            )
+
+        day_main_meals = [p for p in stage["picks"] if ai_planner.is_main_meal_food(p)]
+        if len(day_main_meals) > 1:
+            by_meal_slot: dict[str, list[dict[str, Any]]] = {"BREAKFAST": [], "LUNCH": [], "DINNER": []}
+            for mp in day_main_meals:
+                by_meal_slot[_stage_meal_slot(mp)].append(mp)
+
+            for mslot in ("LUNCH", "DINNER", "BREAKFAST"):
+                group_m = by_meal_slot[mslot]
+                if len(group_m) <= 1:
+                    continue
+                pinned_m = [p for p in group_m if p["place_id"] in pinned_ids]
+                unpinned_m = [p for p in group_m if p["place_id"] not in pinned_ids]
+                keep_unpinned_m = max(0, 1 - len(pinned_m))
+                kept_m = [*pinned_m, *unpinned_m[:keep_unpinned_m]]
+                excess_m = unpinned_m[keep_unpinned_m:]
+                kept_cuisines = {ai_planner.classify_cuisine_family(k) for k in kept_m}
+                existing_archs_m = {ai_planner.classify_activity_archetype(p) for p in stage["picks"]}
+
+                for exc in excess_m:
+                    epid = exc["place_id"]
+                    exc_cuisine = ai_planner.classify_cuisine_family(exc)
+                    # Try reassigning an excess unpinned LUNCH to DINNER (or vice-versa) if that slot is empty & cuisine differs
+                    reassigned = False
+                    if (
+                        mslot == "LUNCH"
+                        and not by_meal_slot["DINNER"]
+                        and df["day_end_m"] >= to_min("19:00")
+                        and _is_evening_dinner(exc)
+                        and (exc_cuisine == "OTHER" or exc_cuisine not in kept_cuisines)
+                    ):
+                        stage["slot_roles"][epid] = "DINNER"
+                        by_meal_slot["DINNER"].append(exc)
+                        reassigned = True
+                    elif (
+                        mslot == "DINNER"
+                        and not by_meal_slot["LUNCH"]
+                        and df["day_start_m"] <= to_min("13:00")
+                        and _is_savory_lunch(exc)
+                        and (exc_cuisine == "OTHER" or exc_cuisine not in kept_cuisines)
+                    ):
+                        stage["slot_roles"][epid] = "LUNCH"
+                        by_meal_slot["LUNCH"].append(exc)
+                        reassigned = True
+
+                    if reassigned:
+                        continue
+
+                    stage["picks"] = [p for p in stage["picks"] if p["place_id"] != epid]
+                    stage["slot_roles"].pop(epid, None)
+                    stage["place_notes"].pop(epid, None)
+                    stage["suggested_durations"].pop(epid, None)
+                    rep = _find_diverse_sight_replacement(existing_archs_m)
+                    if rep is not None:
+                        rpid = rep["place_id"]
+                        used_ids.add(rpid)
+                        existing_archs_m.add(ai_planner.classify_activity_archetype(rep))
+                        stage["picks"].append(rep)
+                        stage["slot_roles"][rpid] = _infer_default_slot_role(
+                            rep,
+                            temp_max_c=float(df.get("temp_max_c") or 26.0),
+                            rain_prob_pct=int(df.get("rain_prob_pct") or 20),
+                            day_frame=df,
+                        )
+                        stage["place_notes"][rpid] = "Bổ sung điểm tham quan để tránh trùng bữa ăn chính trong ngày."
+
+        # Cap unpinned SNACK stops to <= 1 per day (pinned snacks always preserved)
+        day_snacks = [p for p in stage["picks"] if _is_dessert_or_snack(p)]
+        if len(day_snacks) > 1:
+            pinned_sn = [p for p in day_snacks if p["place_id"] in pinned_ids]
+            unpinned_sn = [p for p in day_snacks if p["place_id"] not in pinned_ids]
+            keep_unpinned_sn = max(0, 1 - len(pinned_sn))
+            for exc in unpinned_sn[keep_unpinned_sn:]:
+                epid = exc["place_id"]
+                stage["picks"] = [p for p in stage["picks"] if p["place_id"] != epid]
+                stage["slot_roles"].pop(epid, None)
+                stage["place_notes"].pop(epid, None)
+                stage["suggested_durations"].pop(epid, None)
 
         # 2. Prevent 3+ unpinned stops of the exact same sightseeing archetype on one day
         by_arch: dict[str, list[dict[str, Any]]] = {}
@@ -3310,16 +3703,28 @@ def _order_day_places_contextually(
     raw_roles = dict(explicit_roles or {})
     resolved_roles: dict[str, str] = {}
 
-    needs_lunch = day_kind in ("FULL", "SINGLE", "DEPARTURE") or (
-        day_kind == "ARRIVAL" and day_start_m <= to_min("12:00")
+    needs_lunch = (
+        day_kind in ("FULL", "SINGLE")
+        or (day_kind == "DEPARTURE" and day_end_m >= to_min("12:00"))
+        or (day_kind == "ARRIVAL" and day_start_m <= to_min("13:00"))
     )
     needs_dinner = day_end_m >= to_min("19:00")
+    has_breakfast_assigned = False
     has_lunch_assigned = False
     has_dinner_assigned = False
+    assigned_snack_count = 0
+
+    # Reserve pinned places' roles before unpinned places so duplicate unpinned meals are reliably deduplicated
+    prioritized_places = sorted(
+        places,
+        key=lambda p: (0 if p["place_id"] in pinned_ids else 1),
+    )
+    kept_places: list[dict[str, Any]] = []
 
     # First pass: honor unmistakable circadian anchors (Nightlife bars, Night markets, Sunrise, Meals)
-    for p in places:
+    for p in prioritized_places:
         pid = p["place_id"]
+        is_pin = pid in pinned_ids
         role = raw_roles.get(pid, "")
         if role not in _SLOT_ROLE_RANK:
             role = ""
@@ -3328,34 +3733,70 @@ def _order_day_places_contextually(
             role = "LATE_NIGHT"
         elif ai_planner.is_night_spot(p) and day_end_m >= to_min("18:30"):
             role = "EVENING"
-        elif ai_planner.is_sunrise_spot(p) and (allow_sunrise or pid in pinned_ids) and day_kind in ("FULL", "SINGLE") and day_start_m <= to_min("09:30"):
+        elif ai_planner.is_sunrise_spot(p) and (allow_sunrise or is_pin) and day_kind in ("FULL", "SINGLE") and day_start_m <= to_min("09:30"):
             role = "SUNRISE"
         elif p["category"] == "FOOD":
-            if not role:
-                if _is_dessert_or_snack(p):
+            if _is_dessert_or_snack(p):
+                if not is_pin and assigned_snack_count >= 1:
+                    continue
+                if assigned_snack_count == 0:
                     role = "AFTERNOON_SIGHT" if day_end_m >= to_min("14:30") else "MORNING_SIGHT"
                 else:
+                    role = "EVENING" if day_end_m >= to_min("20:00") else "AFTERNOON_SIGHT"
+                assigned_snack_count += 1
+            else:
+                if not role or role not in ("BREAKFAST", "LUNCH", "DINNER"):
                     m_roles = ai_planner.infer_meal_roles(p)
-                    if m_roles == ["DINNER"] and needs_dinner:
+                    if m_roles == ["DINNER"] and needs_dinner and not has_dinner_assigned:
                         role = "DINNER"
-                    elif m_roles == ["BREAKFAST"] and day_start_m <= to_min("09:30"):
+                    elif m_roles == ["BREAKFAST"] and day_start_m <= to_min("09:30") and not has_breakfast_assigned:
                         role = "BREAKFAST"
                     elif needs_lunch and not has_lunch_assigned and _is_savory_lunch(p):
                         role = "LUNCH"
                     elif needs_dinner and not has_dinner_assigned and _is_evening_dinner(p):
                         role = "DINNER"
-                    elif day_start_m <= to_min("09:30") and _is_morning_breakfast(p):
+                    elif day_start_m <= to_min("09:30") and not has_breakfast_assigned and _is_morning_breakfast(p):
                         role = "BREAKFAST"
                     else:
                         role = _infer_default_slot_role(p, temp_max_c=temp_max_c, rain_prob_pct=rain_prob_pct, day_frame=day_frame)
-            if role == "DINNER" and not needs_dinner:
-                role = "LUNCH" if day_end_m >= to_min("11:30") else "BREAKFAST"
-            if role == "BREAKFAST" and day_start_m > to_min("10:00"):
-                role = "LUNCH" if day_start_m <= to_min("13:00") else "AFTERNOON_SIGHT"
-            if role == "LUNCH":
-                has_lunch_assigned = True
-            elif role == "DINNER":
-                has_dinner_assigned = True
+
+                if role == "DINNER" and not needs_dinner:
+                    role = "LUNCH" if (needs_lunch and day_end_m >= to_min("11:30")) else "BREAKFAST"
+                if role == "BREAKFAST" and day_start_m > to_min("10:00"):
+                    role = "LUNCH" if (needs_lunch and day_start_m <= to_min("13:00")) else ("DINNER" if needs_dinner else "AFTERNOON_SIGHT")
+                if role == "LUNCH" and not needs_lunch and not is_pin:
+                    if needs_dinner and not has_dinner_assigned and _is_evening_dinner(p):
+                        role = "DINNER"
+                    else:
+                        continue
+
+                # Hard deduplication of meal slots across ALL main-meal FOOD stops (even those with LLM raw_roles)
+                if role == "LUNCH" and has_lunch_assigned:
+                    if needs_dinner and not has_dinner_assigned and _is_evening_dinner(p):
+                        role = "DINNER"
+                    elif day_start_m <= to_min("09:30") and not has_breakfast_assigned and _is_morning_breakfast(p):
+                        role = "BREAKFAST"
+                    elif not is_pin:
+                        continue
+                elif role == "DINNER" and has_dinner_assigned:
+                    if needs_lunch and not has_lunch_assigned and _is_savory_lunch(p):
+                        role = "LUNCH"
+                    elif not is_pin:
+                        continue
+                elif role == "BREAKFAST" and has_breakfast_assigned:
+                    if needs_lunch and not has_lunch_assigned and _is_savory_lunch(p):
+                        role = "LUNCH"
+                    elif needs_dinner and not has_dinner_assigned and _is_evening_dinner(p):
+                        role = "DINNER"
+                    elif not is_pin:
+                        continue
+
+                if role == "BREAKFAST":
+                    has_breakfast_assigned = True
+                elif role == "LUNCH":
+                    has_lunch_assigned = True
+                elif role == "DINNER":
+                    has_dinner_assigned = True
         elif not role:
             role = _infer_default_slot_role(
                 p,
@@ -3385,6 +3826,9 @@ def _order_day_places_contextually(
                 role = "MORNING_SIGHT" if day_start_m <= to_min("10:30") else "AFTERNOON_SIGHT"
 
         resolved_roles[pid] = role
+        kept_places.append(p)
+
+    places = kept_places
 
     # Partition hard start/end anchors from the flexible daytime/evening core so holistic optimization
     # optimizes across ALL adjacent daytime stops (including Lunch, Sights, Cafes, Sunset & Dinner!)
@@ -5156,6 +5600,11 @@ def enrich_trip(trip: dict[str, Any], *, include_weather: bool = True) -> dict[s
 
         day_zones: set[str] = set()
         prev_end_m: int | None = None
+        day_snack_titles: list[str] = []
+        day_meal_slot_titles: dict[str, list[str]] = {"BREAKFAST": [], "LUNCH": [], "DINNER": []}
+        catalog_lookup = tstore.catalog_by_id(enriched.get("user_id"), include_en_route=True) if any(
+            it.get("item_type") == "FOOD" for it in active_items
+        ) else {}
 
         for it in items:
             is_ret = is_return_to_stay_item(it)
@@ -5170,6 +5619,16 @@ def enrich_trip(trip: dict[str, Any], *, include_weather: bool = True) -> dict[s
                 food_est += int(it.get("estimated_cost_vnd") or 0)
             elif it["item_type"] in ("SIGHTSEEING", "ACTIVITY"):
                 activities_est += int(it.get("estimated_cost_vnd") or 0)
+
+            if it["item_type"] == "FOOD" and not is_ret:
+                pid_it = str(it.get("place_id") or "")
+                ref_place = catalog_lookup.get(pid_it) or {"name": it.get("title") or "", "category": "FOOD"}
+                if ai_planner.is_dessert_or_snack(ref_place):
+                    day_snack_titles.append(str(it.get("title") or ""))
+                else:
+                    sm_food = to_min(it["start_time"])
+                    mslot_food = "BREAKFAST" if sm_food < to_min("10:00") else ("LUNCH" if sm_food < to_min("14:30") else "DINNER")
+                    day_meal_slot_titles[mslot_food].append(str(it.get("title") or ""))
 
             lat, lng = it.get("lat"), it.get("lng")
             if lat is not None and lng is not None:
@@ -5247,6 +5706,34 @@ def enrich_trip(trip: dict[str, Any], *, include_weather: bool = True) -> dict[s
                 "detail": "Bạn có thể bấm 'Tối ưu tuyến' để rút ngắn quãng đường giữa các điểm.",
                 "can_auto_fix": True,
             })
+
+        if len(day_snack_titles) >= 2:
+            warnings.append({
+                "code": "PINNED_SNACK_HEAVY",
+                "severity": "LOW",
+                "day_number": day["day_number"],
+                "title": f"Ngày {day['day_number']}: Có {len(day_snack_titles)} điểm ăn vặt",
+                "detail": (
+                    f"Các điểm ăn vặt ({', '.join(day_snack_titles[:3])}) được xếp cùng ngày. "
+                    "Bạn có thể đổi bớt hoặc chuyển sang ngày khác nếu thấy no ngang."
+                ),
+                "can_auto_fix": False,
+            })
+
+        for mslot_key, mslot_vi in (("BREAKFAST", "bữa sáng"), ("LUNCH", "bữa trưa"), ("DINNER", "bữa tối")):
+            titles_in_slot = day_meal_slot_titles[mslot_key]
+            if len(titles_in_slot) >= 2:
+                warnings.append({
+                    "code": "DUPLICATE_MEAL_SLOT",
+                    "severity": "MEDIUM",
+                    "day_number": day["day_number"],
+                    "title": f"Ngày {day['day_number']}: Có {len(titles_in_slot)} quán ăn chính vào khung {mslot_vi}",
+                    "detail": (
+                        f"Gồm: {', '.join(titles_in_slot[:3])}. "
+                        "Bạn có thể bỏ bớt hoặc dời 1 quán sang ngày khác cho nhẹ bụng hơn."
+                    ),
+                    "can_auto_fix": False,
+                })
 
     quantities = budget_quantities(enriched["travel_group"], enriched.get("party"), mode)
     food_est = int(round(food_est * quantities["food_units"]))
