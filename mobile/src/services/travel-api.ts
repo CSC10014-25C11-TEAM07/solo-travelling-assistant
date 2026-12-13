@@ -4,6 +4,7 @@
 
 import { request, saveToken } from '@/features/plan/api';
 import { rememberPlaceSnapshots } from '@/services/place-cache';
+import type { EstimatedTripSchedule } from '@/utils/trip-schedule-calc';
 
 export async function quickGuestLogin(staySignedIn = true): Promise<{
   access_token: string;
@@ -645,6 +646,7 @@ export type TripBudgetEstimateV3 = {
     buffer_vnd: number;
   };
   recommended_stay: TripStay | null;
+  estimated_schedule?: EstimatedTripSchedule;
   explanation: string;
   source: string;
   ai_engine?: string | null;
@@ -667,6 +669,11 @@ export async function estimateTripBudgetV3(input: {
   must_include_place_ids?: string[];
   must_include_places?: PlaceV3[];
   origin?: TripOrigin | null;
+  origin_departure_time?: string;
+  return_departure_time?: string;
+  include_road_trip_leg?: boolean;
+  prefer_ev_charging?: boolean;
+  stay_hours?: TripStayHours;
 }): Promise<TripBudgetEstimateV3> {
   const res = await request(
     '/api/v3/trips/estimate-budget',

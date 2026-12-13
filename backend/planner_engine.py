@@ -1433,6 +1433,259 @@ def _catalog_price_medians(user_id: str, dest_id: str) -> dict[str, int]:
     return medians
 
 
+def _format_duration_vi(minutes: int) -> str:
+    mins = max(0, int(round(minutes)))
+    if mins < 60:
+        return f"{mins}p"
+    h, m = divmod(mins, 60)
+    return f"{h}g" if m == 0 else f"{h}g{m:02d}p"
+
+
+def estimate_trip_schedule_window(
+    *,
+    destination: dict[str, Any],
+    days_count: int,
+    transport_mode: str = "LOCAL_ONLY",
+    origin: dict[str, Any] | None = None,
+    origin_departure_time: str | None = None,
+    return_departure_time: str | None = None,
+    include_road_trip_leg: bool = False,
+    prefer_ev_charging: bool = False,
+    stay_hours: dict[str, str | None] | None = None,
+) -> dict[str, Any]:
+    """Compute realistic arrival & return schedule outputs purely from user inputs + geography."""
+    mode = (transport_mode or "LOCAL_ONLY").upper()
+    dest_name = str(destination.get("name") or "Điểm đến")
+    dest_lat = float(destination.get("center_lat") or destination["lat"])
+    dest_lng = float(destination.get("center_lng") or destination["lng"])
+    origin_name = str((origin or {}).get("name") or "Điểm xuất phát").strip()
+    has_origin_coords = bool(
+        mode != "LOCAL_ONLY"
+        and origin
+        and origin.get("lat") is not None
+        and origin.get("lng") is not None
+    )
+    direct_km = (
+        tstore.haversine_km(float(origin["lat"]), float(origin["lng"]), dest_lat, dest_lng)
+        if has_origin_coords
+        else 0.0
+    )
+    winding = 1.28 if direct_km < 15.0 else 1.32
+    road_km = round(direct_km * winding, 1) if direct_km >= 0.15 else round(direct_km, 2)
+
+    default_out = "08:00" if mode == "FLIGHT" else ("08:30" if mode == "LOCAL_ONLY" else "06:00")
+    default_ret = "15:00" if mode == "FLIGHT" else ("18:00" if mode == "LOCAL_ONLY" else "13:30")
+    dep_str = (origin_departure_time or default_out).strip() or default_out
+    ret_str = (return_departure_time or default_ret).strip() or default_ret
+    dep_m = to_min(dep_str)
+    ret_dep_m = to_min(ret_str)
+
+    check_in_str = (stay_hours or {}).get("check_in") or ("14:00" if days_count > 1 else None)
+    check_out_str = (stay_hours or {}).get("check_out") or ("12:00" if days_count > 1 else None)
+
+    outbound_travel_min = 0
+    return_travel_min = 0
+    outbound_stops_count = 0
+    return_stops_count = 0
+    planner_departure_m = ret_dep_m
+    estimated_arrival_total_m = dep_m
+    estimated_return_home_total_m = ret_dep_m
+    outbound_breakdown = ""
+    return_breakdown = ""
+    warnings: list[str] = []
+
+    if mode == "LOCAL_ONLY":
+        outbound_breakdown = f"Tự túc tại {dest_name} · Bắt đầu khám phá từ {to_clock(dep_m)}"
+        return_breakdown = f"Kết thúc lịch trình ngày cuối tại {dest_name} lúc {to_clock(ret_dep_m)}"
+    elif mode == "FLIGHT":
+        flight_min = (
+            max(50, int(round((direct_km / 750.0) * 60.0 + 25.0)))
+            if has_origin_coords
+            else 75
+        )
+        airport_arrival_transfer = 45
+        airport_dep_buffer = 105
+        outbound_travel_min = flight_min + airport_arrival_transfer
+        estimated_arrival_total_m = round_up_5(dep_m + outbound_travel_min)
+        planner_departure_m = max(to_min("05:00"), ret_dep_m - airport_dep_buffer)
+        return_travel_min = airport_dep_buffer + flight_min + 25
+        estimated_return_home_total_m = round_up_5(ret_dep_m + flight_min + 25)
+        dist_label = f" (~{int(round(direct_km))} km đường bay)" if has_origin_coords else ""
+        outbound_breakdown = (
+            f"Bay từ {origin_name} lúc {to_clock(dep_m)} + ~{_format_duration_vi(flight_min)} bay{dist_label} "
+            f"+ ~{airport_arrival_transfer}p hành lý & vào trung tâm"
+        )
+        return_breakdown = (
+            f"Rời trung tâm {dest_name} lúc {to_clock(planner_departure_m)} ra sân bay (trước 1g45p) · "
+            f"Bay {to_clock(ret_dep_m)} → Hạ cánh {origin_name}"
+        )
+    elif mode in ("CAR", "MOTORBIKE"):
+        if has_origin_coords:
+            _, drive_min = tstore.estimate_travel_minutes(
+                float(origin["lat"]), float(origin["lng"]), dest_lat, dest_lng, mode
+            )
+        else:
+            drive_min = 180
+        use_road_stops = bool(include_road_trip_leg and has_origin_coords and direct_km >= 60.0)
+        ev_extra = 10 if prefer_ev_charging else 0
+        if use_road_stops:
+            if direct_km >= 180.0:
+                outbound_stops_count = 3
+                out_rest_min = 15 + 80 + ev_extra
+            elif direct_km >= 100.0:
+                outbound_stops_count = 2
+                out_rest_min = 15 + 55 + ev_extra
+            else:
+                outbound_stops_count = 1
+                out_rest_min = 15 + 25 + ev_extra
+            if direct_km >= 100.0:
+                return_stops_count = 2
+                ret_rest_min = 15 + 50 + ev_extra
+            else:
+                return_stops_count = 1
+                ret_rest_min = 15 + 25 + ev_extra
+        else:
+            out_rest_min = 25 if road_km >= 150.0 else (15 if road_km >= 80.0 else 0)
+            ret_rest_min = out_rest_min
+        outbound_travel_min = drive_min + out_rest_min
+        return_travel_min = drive_min + ret_rest_min
+        estimated_arrival_total_m = round_up_5(dep_m + outbound_travel_min)
+        planner_departure_m = ret_dep_m
+        estimated_return_home_total_m = round_up_5(ret_dep_m + return_travel_min)
+        dist_label = f" (~{int(round(road_km))} km)" if has_origin_coords else ""
+        stop_label = (
+            f" + {outbound_stops_count} trạm dừng nghỉ (~{_format_duration_vi(out_rest_min)})"
+            if use_road_stops
+            else (f" + nghỉ ngắn ~{out_rest_min}p" if out_rest_min > 0 else "")
+        )
+        outbound_breakdown = (
+            f"Xuất phát từ {origin_name} lúc {to_clock(dep_m)} + ~{_format_duration_vi(drive_min)} lái xe{dist_label}{stop_label}"
+        )
+        ret_stop_label = (
+            f" + {return_stops_count} trạm dừng nghỉ" if use_road_stops else ""
+        )
+        return_breakdown = (
+            f"Rời {dest_name} lúc {to_clock(ret_dep_m)} + ~{_format_duration_vi(drive_min)} lái xe{ret_stop_label} về {origin_name}"
+        )
+    elif mode == "BUS":
+        if has_origin_coords:
+            _, drive_min = tstore.estimate_travel_minutes(
+                float(origin["lat"]), float(origin["lng"]), dest_lat, dest_lng, "BUS"
+            )
+        else:
+            drive_min = 240
+        rest_min = 25 if road_km >= 120.0 else 0
+        station_min = 20
+        outbound_travel_min = drive_min + rest_min + station_min
+        return_travel_min = drive_min + rest_min + station_min
+        estimated_arrival_total_m = round_up_5(dep_m + outbound_travel_min)
+        planner_departure_m = ret_dep_m
+        estimated_return_home_total_m = round_up_5(ret_dep_m + drive_min + rest_min)
+        dist_label = f" (~{int(round(road_km))} km)" if has_origin_coords else ""
+        outbound_breakdown = (
+            f"Xe khởi hành từ {origin_name} lúc {to_clock(dep_m)} + ~{_format_duration_vi(drive_min + rest_min)}{dist_label} "
+            f"+ ~{station_min}p từ bến vào trung tâm"
+        )
+        return_breakdown = (
+            f"Lên xe rời {dest_name} lúc {to_clock(ret_dep_m)} + ~{_format_duration_vi(drive_min + rest_min)} về {origin_name}"
+        )
+    else:  # TRAIN
+        rail_min = (
+            max(20, int(round((road_km / 52.0) * 60.0)))
+            if has_origin_coords
+            else 240
+        )
+        station_min = 25
+        outbound_travel_min = rail_min + station_min
+        return_travel_min = rail_min + station_min
+        estimated_arrival_total_m = round_up_5(dep_m + outbound_travel_min)
+        planner_departure_m = ret_dep_m
+        estimated_return_home_total_m = round_up_5(ret_dep_m + rail_min)
+        dist_label = f" (~{int(round(road_km))} km)" if has_origin_coords else ""
+        outbound_breakdown = (
+            f"Tàu xuất phát từ {origin_name} lúc {to_clock(dep_m)} + ~{_format_duration_vi(rail_min)}{dist_label} "
+            f"+ ~{station_min}p từ ga vào trung tâm"
+        )
+        return_breakdown = (
+            f"Lên tàu rời {dest_name} lúc {to_clock(ret_dep_m)} + ~{_format_duration_vi(rail_min)} về {origin_name}"
+        )
+
+    arrival_day_offset = estimated_arrival_total_m // (24 * 60)
+    return_day_offset = estimated_return_home_total_m // (24 * 60)
+    effective_arrival_m = estimated_arrival_total_m % (24 * 60)
+    effective_return_home_m = estimated_return_home_total_m % (24 * 60)
+
+    is_overnight_transit = arrival_day_offset > 0 and mode in ("BUS", "TRAIN") and dep_m >= to_min("18:00")
+    if arrival_day_offset > 0 and not is_overnight_transit:
+        warnings.append(
+            f"Dự kiến đến {dest_name} sau nửa đêm (~{to_clock(effective_arrival_m)} hôm sau). Nên chọn giờ khởi hành sớm hơn."
+        )
+    elif is_overnight_transit:
+        outbound_breakdown += f" (chuyến đêm, đến sáng sớm {to_clock(effective_arrival_m)})"
+
+    if return_day_offset > 0 and mode in ("CAR", "MOTORBIKE"):
+        warnings.append(
+            f"Dự kiến về đến {origin_name} qua nửa đêm (~{to_clock(effective_return_home_m)} hôm sau). Nên rời {dest_name} sớm hơn."
+        )
+
+    stay_hint = ""
+    effective_check_in = check_in_str
+    effective_check_out = check_out_str
+    if days_count > 1 and check_in_str:
+        ci_m = to_min(check_in_str)
+        if effective_arrival_m < ci_m - 20:
+            early_gap = _format_duration_vi(ci_m - effective_arrival_m)
+            stay_hint = (
+                f"Đến sớm ~{early_gap} trước giờ nhận phòng ({check_in_str}) — "
+                "AI sẽ xếp tham quan / ăn uống nhẹ trước khi check-in."
+            )
+        elif effective_arrival_m > ci_m:
+            adj_ci = min(to_min("23:25"), round_up_5(effective_arrival_m))
+            effective_check_in = to_clock(adj_ci)
+            stay_hint = (
+                f"Đến sau giờ nhận phòng chuẩn ({check_in_str}) — "
+                f"lịch sẽ xếp nhận phòng ngay khi đến ({effective_check_in})."
+            )
+        else:
+            stay_hint = f"Vừa khớp giờ nhận phòng khách sạn ({check_in_str})."
+
+    if days_count > 1 and check_out_str:
+        co_m = to_min(check_out_str)
+        if planner_departure_m < co_m + 30:
+            adj_co = max(to_min("06:00"), planner_departure_m - 45)
+            effective_check_out = to_clock(adj_co)
+            if planner_departure_m < to_min("06:45"):
+                warnings.append("Giờ khởi hành về khá sớm so với giờ trả phòng, hãy kiểm tra lại giờ đi.")
+            else:
+                checkout_note = f"Rời đi sớm hơn giờ trả phòng chuẩn ({check_out_str}) — lịch sẽ xếp trả phòng sớm lúc {effective_check_out}."
+                stay_hint = f"{stay_hint} {checkout_note}".strip()
+
+    return {
+        "transport_mode": mode,
+        "origin_name": origin_name if mode != "LOCAL_ONLY" else dest_name,
+        "destination_name": dest_name,
+        "road_distance_km": round(road_km, 1) if has_origin_coords else None,
+        "direct_distance_km": round(direct_km, 1) if has_origin_coords else None,
+        "origin_departure_time": to_clock(dep_m),
+        "return_departure_time": to_clock(ret_dep_m),
+        "estimated_arrival_time": to_clock(effective_arrival_m),
+        "estimated_arrival_day_offset": arrival_day_offset,
+        "planner_departure_time": to_clock(planner_departure_m),
+        "estimated_return_home_time": to_clock(effective_return_home_m),
+        "estimated_return_day_offset": return_day_offset,
+        "outbound_travel_minutes": outbound_travel_min,
+        "return_travel_minutes": return_travel_min,
+        "outbound_stops_count": outbound_stops_count,
+        "return_stops_count": return_stops_count,
+        "effective_check_in": effective_check_in,
+        "effective_check_out": effective_check_out,
+        "outbound_breakdown": outbound_breakdown,
+        "return_breakdown": return_breakdown,
+        "stay_hint": stay_hint,
+        "warnings": warnings,
+    }
+
+
 def estimate_trip_budget(
     *,
     user_id: str,
@@ -1449,6 +1702,11 @@ def estimate_trip_budget(
     must_include_place_ids: list[str] | None = None,
     must_include_places: list[dict[str, Any]] | None = None,
     origin: dict[str, Any] | None = None,
+    origin_departure_time: str | None = None,
+    return_departure_time: str | None = None,
+    include_road_trip_leg: bool = False,
+    prefer_ev_charging: bool = False,
+    stay_hours: dict[str, str | None] | None = None,
     allow_llm_call: bool = True,
 ) -> dict[str, Any]:
     """Compute a grounded, responsive, optionally LLM-calibrated trip budget preview strictly
@@ -1693,6 +1951,18 @@ def estimate_trip_budget(
     if has_user_stay and recommended_stay and recommended_stay["name"] not in explanation:
         explanation = f"{explanation} (Đã giữ nguyên giá lưu trú tại {recommended_stay['name']}.)"
 
+    estimated_schedule = estimate_trip_schedule_window(
+        destination=destination,
+        days_count=days_count,
+        transport_mode=transport_mode,
+        origin=origin,
+        origin_departure_time=origin_departure_time,
+        return_departure_time=return_departure_time,
+        include_road_trip_leg=include_road_trip_leg,
+        prefer_ev_charging=prefer_ev_charging,
+        stay_hours=stay_hours,
+    )
+
     return {
         "destination_id": destination["destination_id"],
         "destination_name": destination["name"],
@@ -1716,6 +1986,7 @@ def estimate_trip_budget(
             "buffer_vnd": buffer_vnd,
         },
         "recommended_stay": recommended_stay,
+        "estimated_schedule": estimated_schedule,
         "explanation": explanation,
         "source": ai_source,
         "ai_engine": ai_engine,
@@ -4147,9 +4418,9 @@ def generate_realistic_trip(
                 effective_arr = arrival_m
 
             check_in = (stay_hours or {}).get("check_in")
-            checkin_m = to_min(check_in) if check_in else max(to_min("14:00"), round_to_5(effective_arr))
-            if stay and check_in and (checkin_m < effective_arr or checkin_m + 30 > to_min("23:59")):
-                raise ScheduleConflict("Giờ nhận phòng phải sau giờ đến và đủ 30 phút trước khi hết ngày.")
+            checkin_m = max(to_min(check_in), round_up_5(effective_arr)) if check_in else max(to_min("14:00"), round_to_5(effective_arr))
+            if stay and check_in and checkin_m + 30 > to_min("23:59"):
+                raise ScheduleConflict("Giờ nhận phòng phải đủ 30 phút trước khi hết ngày.")
             if stay and (check_in or checkin_m <= to_min("21:00")):
                 milestones.append(
                     _milestone_item(
@@ -4177,12 +4448,17 @@ def generate_realistic_trip(
             day_kind = "DEPARTURE"
             zone_key = center_zone
             milestones = []
-            checkout_m = min(to_min("11:30"), max(to_min("08:00"), departure_m - 60))
+            checkout_m = min(to_min("12:00"), max(to_min("06:00"), departure_m - 45))
             check_out = (stay_hours or {}).get("check_out")
             if stay and check_out:
-                checkout_m = to_min(check_out)
-                if checkout_m + 30 > departure_m:
-                    raise ScheduleConflict("Hãy dành ít nhất 30 phút trả phòng trước giờ rời điểm đến.")
+                requested_co = to_min(check_out)
+                if requested_co + 30 > departure_m:
+                    if departure_m >= to_min("06:30"):
+                        checkout_m = max(to_min("06:00"), departure_m - 45)
+                    else:
+                        raise ScheduleConflict("Hãy dành ít nhất 30 phút trả phòng trước giờ rời điểm đến.")
+                else:
+                    checkout_m = requested_co
             if stay:
                 milestones.append(
                     _milestone_item(

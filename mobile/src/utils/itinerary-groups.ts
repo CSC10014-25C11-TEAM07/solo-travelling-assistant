@@ -22,6 +22,24 @@ export type TimeOfDayPeriod = 'MORNING' | 'NOON' | 'AFTERNOON' | 'EVENING';
 
 export type TimeOfDayIcon = 'sun' | 'cloudSun' | 'moon';
 
+export type TransitLegLike = {
+  distance_km: number;
+  duration_minutes: number;
+  source?: string;
+  mode?: string;
+  google_maps_url?: string;
+};
+
+export type TransitConnectorMeta = {
+  clockSpan: string;
+  travelMinutes: number;
+  distanceKm: number;
+  modeActionLabel: string;
+  flexibleGapMinutes: number;
+  isEstimated: boolean;
+  primaryText: string;
+};
+
 export type LinearItineraryEntry<T extends ItineraryItemLike> = {
   item: T;
   originalIndex: number;
@@ -36,6 +54,8 @@ export type LinearItineraryEntry<T extends ItineraryItemLike> = {
   hasNextNode: boolean;
   prevWasVisited: boolean;
   showTransitFromPrev: boolean;
+  prevEndTime: string | null;
+  stopDurationMinutes: number;
 };
 
 export type LinearDayStats = {
@@ -222,6 +242,70 @@ export function formatDurationBadge(minutes?: number | null): string {
   return m === 0 ? `${h}g` : `${h}g${m}p`;
 }
 
+export function computeStopDurationMinutes(
+  startTime?: string | null,
+  endTime?: string | null,
+  fallbackMinutes?: number | null
+): number {
+  const s = parseClockMinutes(startTime || undefined);
+  const e = parseClockMinutes(endTime || undefined);
+  if (s !== null && e !== null && e > s) {
+    return e - s;
+  }
+  if (fallbackMinutes && Number.isFinite(fallbackMinutes) && fallbackMinutes > 0) {
+    return Math.round(fallbackMinutes);
+  }
+  return 0;
+}
+
+export function computeInterStopGapMinutes(
+  prevEndTime?: string | null,
+  nextStartTime?: string | null
+): number | null {
+  const prevEnd = parseClockMinutes(prevEndTime || undefined);
+  const nextStart = parseClockMinutes(nextStartTime || undefined);
+  if (prevEnd === null || nextStart === null || nextStart < prevEnd) return null;
+  return nextStart - prevEnd;
+}
+
+export function buildTransitConnectorMeta(params: {
+  prevEndTime?: string | null;
+  nextStartTime?: string | null;
+  transit: TransitLegLike;
+}): TransitConnectorMeta {
+  const { prevEndTime, nextStartTime, transit } = params;
+  const travelMinutes = Math.max(1, Math.round(transit.duration_minutes || 0));
+  const distanceKm = Number.isFinite(transit.distance_km) ? transit.distance_km : 0;
+  const modeActionLabel = transit.mode === 'WALK' ? 'Đi bộ' : 'Di chuyển';
+  const isEstimated = Boolean(transit.source && transit.source !== 'OSRM_LIVE');
+  const gapMinutes = computeInterStopGapMinutes(prevEndTime, nextStartTime);
+  const flexibleGapMinutes =
+    gapMinutes !== null && gapMinutes - travelMinutes >= 5 ? gapMinutes - travelMinutes : 0;
+  const clockSpan =
+    prevEndTime && nextStartTime ? `${prevEndTime} → ${nextStartTime}` : '';
+
+  const parts: string[] = [
+    `${modeActionLabel} ${formatDurationBadge(travelMinutes) || `${travelMinutes}p`}`,
+    `${distanceKm} km`,
+  ];
+  if (flexibleGapMinutes >= 5) {
+    parts.push(`Nghỉ/linh hoạt ${formatDurationBadge(flexibleGapMinutes)}`);
+  }
+  if (isEstimated) {
+    parts.push('ước tính');
+  }
+
+  return {
+    clockSpan,
+    travelMinutes,
+    distanceKm,
+    modeActionLabel,
+    flexibleGapMinutes,
+    isEstimated,
+    primaryText: parts.join(' · '),
+  };
+}
+
 export function buildLinearItinerary<T extends ItineraryItemLike>(
   items: T[]
 ): {
@@ -256,6 +340,18 @@ export function buildLinearItinerary<T extends ItineraryItemLike>(
     prevPeriod = period;
 
     const isLastScheduled = idx === scheduled.length - 1;
+    let prevEndTime: string | null = null;
+    for (let j = idx - 1; j >= 0; j -= 1) {
+      if (scheduled[j].item.status !== 'SKIPPED') {
+        prevEndTime = scheduled[j].item.end_time || scheduled[j].item.start_time || null;
+        break;
+      }
+    }
+    const stopDurationMinutes = computeStopDurationMinutes(
+      item.start_time,
+      item.end_time,
+      item.duration_minutes
+    );
     return {
       item,
       originalIndex,
@@ -270,6 +366,8 @@ export function buildLinearItinerary<T extends ItineraryItemLike>(
       hasNextNode: !isLastScheduled || Boolean(returnToStayItem),
       prevWasVisited: idx > 0 && scheduled[idx - 1].item.status === 'VISITED',
       showTransitFromPrev: idx > 0,
+      prevEndTime,
+      stopDurationMinutes,
     };
   });
 

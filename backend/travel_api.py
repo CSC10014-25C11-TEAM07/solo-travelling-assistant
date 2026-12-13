@@ -143,6 +143,11 @@ class EstimateBudgetInput(BaseModel):
     must_include_place_ids: list[str] = Field(default_factory=list, max_length=15)
     must_include_places: list[dict[str, Any]] = Field(default_factory=list, max_length=15)
     origin: OriginPayload | None = None
+    origin_departure_time: str | None = Field(default=None, pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
+    return_departure_time: str | None = Field(default=None, pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
+    include_road_trip_leg: bool = False
+    prefer_ev_charging: bool = False
+    stay_hours: StayHoursPayload | None = None
 
     @field_validator("start_date", "end_date", mode="before")
     @classmethod
@@ -739,6 +744,11 @@ def estimate_trip_budget_v3(
         must_include_place_ids=payload.must_include_place_ids,
         must_include_places=payload.must_include_places,
         origin=payload.origin.model_dump() if payload.origin else None,
+        origin_departure_time=payload.origin_departure_time,
+        return_departure_time=payload.return_departure_time,
+        include_road_trip_leg=payload.include_road_trip_leg,
+        prefer_ev_charging=payload.prefer_ev_charging,
+        stay_hours=payload.stay_hours.model_dump() if payload.stay_hours else None,
     )
     stay = estimate.get("recommended_stay")
     if isinstance(stay, dict) and isinstance(stay.get("image_url"), str) and stay["image_url"].startswith("/"):
