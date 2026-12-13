@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -14,6 +14,7 @@ import { useTravel } from '@/features/travel/context';
 import {
   addItemToDayV3,
   fetchTripDetailV3,
+  formatCurrencyVnd,
   type PlaceV3,
   type TripDetailV3,
 } from '@/services/travel-api';
@@ -90,6 +91,20 @@ export function AddToTripSheet({
     }
   }
 
+  const estimatedPlaceCost = useMemo(() => {
+    if (!place || place.category === 'STAY') return 0;
+    const min = Number(place.price_min_vnd || 0);
+    const max = Number(place.price_max_vnd || min);
+    const avg = Math.round((min + Math.max(min, max)) / 2);
+    if (avg > 0) return avg;
+    if (place.estimated_cost_vnd && place.estimated_cost_vnd > 0) {
+      return Math.round(place.estimated_cost_vnd);
+    }
+    if (place.category === 'FOOD') return 80_000;
+    if (place.category === 'CAFE') return 55_000;
+    return 0;
+  }, [place]);
+
   async function handleConfirm() {
     if (!place || !selectedTripId) return;
     setBusy(true);
@@ -101,9 +116,18 @@ export function AddToTripSheet({
       });
       setActiveTrip(res.trip);
       void refreshTrips(res.trip.trip_id);
+      const addedCost =
+        typeof res.added_estimated_cost_vnd === 'number'
+          ? res.added_estimated_cost_vnd
+          : estimatedPlaceCost;
+      const totalEstimated = res.trip.budget_summary?.total_estimated_vnd ?? 0;
+      const costSuffix =
+        !res.stay_updated && addedCost > 0
+          ? ` (+${formatCurrencyVnd(addedCost)} · Dự kiến mới: ${formatCurrencyVnd(totalEstimated, '0 VND')})`
+          : '';
       const msg = res.stay_updated
         ? `Đã cập nhật "${place.name}" làm nơi lưu trú cho chuyến đi "${res.trip.title}".`
-        : `Đã thêm "${place.name}" vào Ngày ${dayNumber} của "${res.trip.title}".`;
+        : `Đã thêm "${place.name}" vào Ngày ${dayNumber} của "${res.trip.title}"${costSuffix}.`;
       onAdded?.(res.trip, msg);
       onClose();
     } catch (e) {
@@ -131,6 +155,9 @@ export function AddToTripSheet({
               </Text>
               <Text numberOfLines={1} style={[styles.subtitle, { color: theme.muted }]}>
                 {place.name}
+                {!isStay && estimatedPlaceCost > 0
+                  ? ` · Dự kiến ~${formatCurrencyVnd(estimatedPlaceCost)}`
+                  : ''}
               </Text>
             </View>
             <Pressable

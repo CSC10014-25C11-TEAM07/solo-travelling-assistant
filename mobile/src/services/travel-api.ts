@@ -3,12 +3,13 @@
  */
 
 import { request, saveToken } from '@/features/plan/api';
+import { rememberPlaceSnapshots } from '@/services/place-cache';
 
 export async function quickGuestLogin(staySignedIn = true): Promise<{
   access_token: string;
-  user: { user_id: string; username: string };
+  user: { user_id: string; username: string; is_guest?: boolean };
 }> {
-  const data = await request('/api/v1/auth/demo-login', { method: 'POST' }, false);
+  const data = await request('/api/v1/auth/guest-login', { method: 'POST' }, false);
   await saveToken(data.access_token, staySignedIn);
   return data;
 }
@@ -505,11 +506,19 @@ export async function explorePlacesV3(params: {
     qs.set(k, String(v));
   });
   const suffix = qs.toString() ? `?${qs.toString()}` : '';
-  return request(`/api/v3/explore/places${suffix}`);
+  const data = await request(`/api/v3/explore/places${suffix}`);
+  if (Array.isArray(data?.places)) {
+    rememberPlaceSnapshots(data.places);
+  }
+  return data;
 }
 
 export async function fetchPlaceDetailV3(placeId: string): Promise<{ place: PlaceV3; nearby: PlaceV3[] }> {
-  return request(`/api/v3/explore/places/${encodeURIComponent(placeId)}`);
+  const data = await request(`/api/v3/explore/places/${encodeURIComponent(placeId)}`);
+  if (data?.place) {
+    rememberPlaceSnapshots([data.place, ...(Array.isArray(data?.nearby) ? data.nearby : [])]);
+  }
+  return data;
 }
 
 export async function fetchNearbyEssentialsV3(
@@ -519,9 +528,13 @@ export async function fetchNearbyEssentialsV3(
   destinationId = 'dalat',
   roadDistance = false
 ): Promise<{ kind: string; places: PlaceV3[] }> {
-  return request(
+  const data = await request(
     `/api/v3/explore/nearby-essentials?lat=${lat}&lng=${lng}&kind=${kind}&destination_id=${encodeURIComponent(destinationId)}&road_distance=${roadDistance}&curated_only=${!roadDistance}`
   );
+  if (Array.isArray(data?.places)) {
+    rememberPlaceSnapshots(data.places);
+  }
+  return data;
 }
 
 export async function fetchWeatherV3(params: {
@@ -765,7 +778,7 @@ export async function addItemToDayV3(
     booking_code?: string;
     notes?: string;
   }
-): Promise<{ trip: TripDetailV3; stay_updated?: boolean }> {
+): Promise<{ trip: TripDetailV3; stay_updated?: boolean; added_item_id?: string; added_estimated_cost_vnd?: number }> {
   return request(`/api/v3/trips/${encodeURIComponent(tripId)}/days/${dayNumber}/items`, {
     method: 'POST',
     body: JSON.stringify(payload),
@@ -952,7 +965,15 @@ export async function deleteChecklistV3(tripId: string, itemId: string): Promise
 
 export async function fetchAssistantHistoryV3(): Promise<AssistantMessageV3[]> {
   const res = await request('/api/v3/assistant/history');
-  return res.messages;
+  const messages: AssistantMessageV3[] = Array.isArray(res?.messages) ? res.messages : [];
+  for (const msg of messages) {
+    for (const card of msg.rich_cards || []) {
+      if (card.type === 'PLACE_LIST' && Array.isArray(card.places)) {
+        rememberPlaceSnapshots(card.places);
+      }
+    }
+  }
+  return messages;
 }
 
 export async function sendAssistantChatV3(payload: {
@@ -962,7 +983,13 @@ export async function sendAssistantChatV3(payload: {
   current_lat?: number | null;
   current_lng?: number | null;
 }): Promise<{ message: AssistantMessageV3; intent: string }> {
-  return request('/api/v3/assistant/chat', { method: 'POST', body: JSON.stringify(payload) }, true, 40000);
+  const res = await request('/api/v3/assistant/chat', { method: 'POST', body: JSON.stringify(payload) }, true, 40000);
+  for (const card of res?.message?.rich_cards || []) {
+    if (card?.type === 'PLACE_LIST' && Array.isArray(card.places)) {
+      rememberPlaceSnapshots(card.places);
+    }
+  }
+  return res;
 }
 
 export async function clearAssistantHistoryV3(): Promise<void> {

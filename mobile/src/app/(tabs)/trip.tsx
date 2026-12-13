@@ -1,5 +1,5 @@
 import * as Location from 'expo-location';
-import { router } from 'expo-router';
+import { router, useIsFocused } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -71,14 +71,19 @@ const ESSENTIAL_BUTTONS: { id: TripEssentialKind; label: string }[] = [
 ];
 
 export default function TripWorkspaceScreen() {
+  const isFocused = useIsFocused();
   const { theme } = useAppTheme();
   const { isDesktop, contentMaxWidth, floatingDockClearance } = useDesktopLayout();
   const {
     trips,
     activeTrip,
+    hydrated,
+    loading: travelLoading,
+    loadError,
     setActiveTrip,
     selectTrip,
     renameTrip,
+    refreshAll,
     refreshTrips,
     activeDestination,
   } = useTravel();
@@ -435,6 +440,45 @@ export default function TripWorkspaceScreen() {
   const catMap = getCategoryMeta(theme);
 
   if (!activeTrip) {
+    if (!hydrated || travelLoading) {
+      return (
+        <SafeAreaView edges={['top']} style={[styles.screen, { backgroundColor: theme.bg }]}>
+          <View style={styles.emptyHost}>
+            <ActivityIndicator size="large" color={theme.primary} />
+            <Text style={[styles.emptyHeading, { color: theme.ink, marginTop: 8 }]}>
+              Đang đồng bộ hành trình...
+            </Text>
+            <Text style={[styles.emptySub, { color: theme.muted }]}>
+              Đang tải dữ liệu chuyến đi và ngân sách mới nhất của bạn.
+            </Text>
+          </View>
+        </SafeAreaView>
+      );
+    }
+
+    if (loadError) {
+      return (
+        <SafeAreaView edges={['top']} style={[styles.screen, { backgroundColor: theme.bg }]}>
+          <View style={styles.emptyHost}>
+            <View style={[styles.emptyIconBox, { backgroundColor: theme.dangerSoft }]}>
+              <AppIcon name="warning" size={38} color={theme.danger} weight="fill" />
+            </View>
+            <Text style={[styles.emptyHeading, { color: theme.ink }]}>
+              Chưa đồng bộ được chuyến đi
+            </Text>
+            <Text style={[styles.emptySub, { color: theme.muted }]}>{loadError}</Text>
+            <View style={{ width: '100%', maxWidth: 320, gap: 10, marginTop: 8 }}>
+              <ActionButton
+                label="Thử tải lại"
+                icon="sparkle"
+                onPress={() => void refreshAll()}
+              />
+            </View>
+          </View>
+        </SafeAreaView>
+      );
+    }
+
     return (
       <SafeAreaView edges={['top']} style={[styles.screen, { backgroundColor: theme.bg }]}>
         <View style={styles.emptyHost}>
@@ -599,6 +643,7 @@ export default function TripWorkspaceScreen() {
       )}
 
       <ScrollView
+        style={styles.mainScroll}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           styles.content,
@@ -1419,7 +1464,7 @@ export default function TripWorkspaceScreen() {
               ))}
             </View>
 
-            {loadingMap ? (
+            {loadingMap || !isFocused ? (
               <View style={styles.mapLoader}>
                 <ActivityIndicator size="small" color={theme.primary} />
                 <Text style={[styles.emptyDaySub, { color: theme.muted }]}>Đang dựng tuyến đường Ngày {selectedDay}...</Text>
@@ -1817,39 +1862,56 @@ export default function TripWorkspaceScreen() {
                 <View style={[styles.kpiBox, { backgroundColor: theme.bg }]}>
                   <Text style={[styles.kpiLabel, { color: theme.muted }]}>Ngân sách đặt ra</Text>
                   <Text style={[styles.kpiValue, { color: theme.ink }]}>
-                    {budget.budget_vnd ? formatCompactVnd(budget.budget_vnd, '0 VND') : 'Chưa đặt'}
+                    {budget.budget_vnd ? formatCurrencyVnd(budget.budget_vnd, '0 VND') : 'Chưa đặt'}
                   </Text>
                 </View>
                 <View style={[styles.kpiBox, { backgroundColor: theme.bg }]}>
                   <Text style={[styles.kpiLabel, { color: theme.muted }]}>Ước tính lịch trình</Text>
                   <Text style={[styles.kpiValue, { color: theme.primary }]}>
-                    {formatCompactVnd(budget.total_estimated_vnd, '0 VND')}
+                    {formatCurrencyVnd(budget.total_estimated_vnd, '0 VND')}
                   </Text>
                 </View>
                 <View style={[styles.kpiBox, { backgroundColor: theme.bg }]}>
                   <Text style={[styles.kpiLabel, { color: theme.muted }]}>Thực tế đã chi</Text>
                   <Text style={[styles.kpiValue, { color: theme.accent }]}>
-                    {formatCompactVnd(budget.actual_spent_vnd, '0 VND')}
+                    {formatCurrencyVnd(budget.actual_spent_vnd, '0 VND')}
                   </Text>
                 </View>
                 <View style={[styles.kpiBox, { backgroundColor: theme.bg }]}>
-                  <Text style={[styles.kpiLabel, { color: theme.muted }]}>Còn lại</Text>
-                  <Text style={[styles.kpiValue, { color: theme.success }]}>
-                    {budget.remaining_budget_vnd !== null
-                      ? formatCompactVnd(Math.max(0, budget.remaining_budget_vnd), '0 VND')
+                  <Text style={[styles.kpiLabel, { color: theme.muted }]}>Dự kiến còn lại</Text>
+                  <Text
+                    style={[
+                      styles.kpiValue,
+                      {
+                        color:
+                          budget.estimated_remaining_vnd !== null && budget.estimated_remaining_vnd < 0
+                            ? theme.danger
+                            : theme.success,
+                      },
+                    ]}
+                  >
+                    {budget.estimated_remaining_vnd !== null
+                      ? budget.estimated_remaining_vnd < 0
+                        ? `-${formatCurrencyVnd(Math.abs(budget.estimated_remaining_vnd), '0 VND')}`
+                        : formatCurrencyVnd(budget.estimated_remaining_vnd, '0 VND')
                       : '—'}
                   </Text>
                 </View>
               </View>
 
               {/* Estimated Breakdown */}
-              <View style={{ gap: 6, marginTop: 4 }}>
+              <View style={{ gap: 4, marginTop: 4 }}>
                 <Text style={[styles.miniHead, { color: theme.muted }]}>
-                  Dự toán: Lưu trú {formatCompactVnd(budget.stay_estimated_vnd, '0 VND')} · Di chuyển{' '}
-                  {formatCompactVnd(budget.transport_estimated_vnd, '0 VND')} · Ăn uống{' '}
-                  {formatCompactVnd(budget.food_estimated_vnd, '0 VND')} · Hoạt động{' '}
-                  {formatCompactVnd(budget.activities_estimated_vnd, '0 VND')}
+                  Dự toán: Lưu trú {formatCurrencyVnd(budget.stay_estimated_vnd, '0 VND')} · Di chuyển{' '}
+                  {formatCurrencyVnd(budget.transport_estimated_vnd, '0 VND')} · Ăn uống{' '}
+                  {formatCurrencyVnd(budget.food_estimated_vnd, '0 VND')} · Hoạt động{' '}
+                  {formatCurrencyVnd(budget.activities_estimated_vnd, '0 VND')}
                 </Text>
+                {budget.remaining_budget_vnd !== null && budget.actual_spent_vnd > 0 && (
+                  <Text style={[styles.miniHead, { color: theme.inkSecondary }]}>
+                    Còn lại theo thực chi: {formatCurrencyVnd(Math.max(0, budget.remaining_budget_vnd), '0 VND')}
+                  </Text>
+                )}
               </View>
             </View>
 
@@ -2170,7 +2232,8 @@ export default function TripWorkspaceScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
+  screen: { flex: 1, minHeight: 0, overflow: 'hidden' },
+  mainScroll: { flex: 1, minHeight: 0 },
   emptyHost: {
     flex: 1,
     alignItems: 'center',

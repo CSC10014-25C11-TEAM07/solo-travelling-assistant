@@ -1,0 +1,117 @@
+name: Web Cloudflare Workers release
+
+on:
+  push:
+    branches: [main]
+    paths: ['mobile/**', '.github/workflows/web-main-release.yml']
+  pull_request:
+    branches: [main]
+    paths: ['mobile/**', '.github/workflows/web-main-release.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: web-cloudflare-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  verify-and-build:
+    name: Verify & Build Expo Web
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CI: '1'
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_PUBLIC_SOURCED_DEMO: 'true'
+      EXPO_PUBLIC_ADAPT_MOCK_ENABLED: 'false'
+      EXPO_PUBLIC_API_URL: https://solo-travelling-assistant.up.railway.app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Install mobile dependencies
+        working-directory: mobile
+        run: npm ci
+
+      - name: Typecheck & unit tests
+        working-directory: mobile
+        run: |
+          npx tsc --noEmit
+          node --experimental-strip-types --test tests/*.test.mjs
+
+      - name: Export Expo Web bundle for Cloudflare Workers
+        working-directory: mobile
+        run: npm run build:web
+
+      - name: Validate Cloudflare Workers packaging (dry run)
+        working-directory: mobile
+        run: npx --yes wrangler@4 deploy --dry-run
+
+      - name: Upload verified web bundle
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: expo-web-dist
+          path: mobile/dist
+          if-no-files-found: error
+          retention-days: 3
+
+  deploy:
+    name: Deploy to Cloudflare Workers
+    needs: verify-and-build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      EXPO_PUBLIC_API_URL: https://solo-travelling-assistant.up.railway.app
+      WEB_URL: https://travelling-assistant.solotrip.workers.dev
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Download verified web bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: expo-web-dist
+          path: mobile/dist
+
+      - name: Verify Railway backend health
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --max-time 15 "$EXPO_PUBLIC_API_URL/health"
+          echo ""
+
+      - name: Ensure CLOUDFLARE_API_TOKEN secret is configured
+        env:
+          CF_TOKEN_SET: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+        run: |
+          if [ "$CF_TOKEN_SET" != "true" ]; then
+            echo "::error::Missing repository secret CLOUDFLARE_API_TOKEN. Add a scoped 'Edit Cloudflare Workers' API token in Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+
+      - name: Deploy static assets to Cloudflare Workers
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ vars.CLOUDFLARE_ACCOUNT_ID || '88da23fc8e584b96f6cc064596223cbd' }}
+          workingDirectory: mobile
+          wranglerVersion: '4'
+          command: deploy
+
+      - name: Smoke-test deployed Cloudflare Web app
+        run: |
+          set -euo pipefail
+          html="$(curl --fail --silent --show-error --max-time 20 "$WEB_URL")"
+          grep -q 'id="root"' <<< "$html"
+          echo "Verified live Cloudflare Web deployment at $WEB_URL"

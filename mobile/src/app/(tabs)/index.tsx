@@ -34,6 +34,7 @@ import {
   explorePlacesV3,
   fetchWeatherV3,
   formatCompactVnd,
+  formatCurrencyVnd,
   GROUP_LABELS,
   TRANSPORT_LABELS,
   type DestinationWeather,
@@ -136,6 +137,7 @@ export default function HomeDiscoveryScreen() {
   return (
     <View style={[styles.screen, { backgroundColor: theme.bg }]}>
       <ScrollView
+        style={styles.mainScroll}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
@@ -563,7 +565,7 @@ export default function HomeDiscoveryScreen() {
                 <View style={[styles.tripStatPill, { backgroundColor: theme.primarySoft }]}>
                   <Text style={[styles.tripStatLabel, { color: theme.inkSecondary }]}>Dự kiến</Text>
                   <Text style={[styles.tripStatVal, { color: theme.primary }]}>
-                    {formatCompactVnd(activeTrip.budget_summary.total_estimated_vnd, '0 VND')}
+                    {formatCurrencyVnd(activeTrip.budget_summary.total_estimated_vnd, '0 VND')}
                   </Text>
                 </View>
                 <View style={[styles.tripStatPill, { backgroundColor: theme.primarySoft }]}>
@@ -780,7 +782,8 @@ function PlaceCarouselSection({
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
+  screen: { flex: 1, minHeight: 0, overflow: 'hidden' },
+  mainScroll: { flex: 1, minHeight: 0 },
   scrollOuter: {
     position: 'relative',
     paddingBottom: 34,

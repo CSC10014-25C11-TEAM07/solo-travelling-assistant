@@ -1060,7 +1060,10 @@ def chat_with_concierge(
             if p.get("subcategory") == "MEDICAL"
         ]
         if len(hospitals) < 2:
-            hospitals.extend(ext.fetch_overpass_pois(ref_lat, ref_lng, kind="HOSPITAL", destination_id=dest["destination_id"], radius_m=8000, limit=3))
+            live_hosp = ext.fetch_overpass_pois(ref_lat, ref_lng, kind="HOSPITAL", destination_id=dest["destination_id"], radius_m=8000, limit=3)
+            if live_hosp:
+                tstore.cache_discovered_places(live_hosp)
+            hospitals.extend(live_hosp)
         lines = [
             "Ưu tiên an toàn ngay lúc này:",
             "- Gọi ngay **115** (Cấp cứu y tế) hoặc **113** (Cảnh sát) nếu có chấn thương hoặc tình huống khẩn cấp.",
@@ -1334,6 +1337,8 @@ def chat_with_concierge(
                 radius_m=6000,
                 limit=8,
             )
+            if candidates:
+                tstore.cache_discovered_places(candidates)
             if allowed_cats:
                 candidates = [p for p in candidates if p.get("category") in allowed_cats]
 

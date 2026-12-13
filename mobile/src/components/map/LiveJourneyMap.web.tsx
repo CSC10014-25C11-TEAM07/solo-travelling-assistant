@@ -7,6 +7,7 @@ import { radius } from '@/theme/highland';
 
 export type LiveJourneyMapProps = LeafletMapInput & {
   height?: number;
+  fillContainer?: boolean;
   onSelectMarker?: (id: string, name: string) => void;
   onSelectPoint?: (point: { lat: number; lng: number }) => void;
   onInteractChange?: (interacting: boolean) => void;
@@ -14,6 +15,7 @@ export type LiveJourneyMapProps = LeafletMapInput & {
 
 export function LiveJourneyMap({
   height = 340,
+  fillContainer = false,
   onSelectMarker,
   onSelectPoint,
   onInteractChange,
@@ -51,8 +53,8 @@ export function LiveJourneyMap({
     <View
       style={[
         styles.wrap,
+        fillContainer ? styles.fillWrap : { height },
         {
-          height,
           borderColor: theme.border,
           backgroundColor: theme.surfaceMuted,
         },
@@ -62,7 +64,7 @@ export function LiveJourneyMap({
         ref={iframe}
         title="Solo Travelling Map"
         srcDoc={html}
-        style={{ width: '100%', height: '100%', border: 'none' }}
+        style={{ width: '100%', height: '100%', display: 'block', border: 'none' }}
       />
     </View>
   );
@@ -74,5 +76,10 @@ const styles = StyleSheet.create({
     borderRadius: radius.xl,
     overflow: 'hidden',
     borderWidth: 1,
+  },
+  fillWrap: {
+    flex: 1,
+    minHeight: 0,
+    height: '100%',
   },
 });

@@ -157,7 +157,7 @@ node --experimental-strip-types --test tests/*.test.mjs
 
 ## Kiến trúc triển khai & Tài liệu liên quan
 
-- **Frontend Web:** Expo Web xuất bản tự động lên **Cloudflare Workers** (`travelling-assistant.solotrip.workers.dev`).
+- **Frontend Web:** Expo Web xuất bản tự động lên **Cloudflare Workers** (`travelling-assistant.solotrip.workers.dev`) qua GitHub Actions ([`.github/workflows/web-main-release.yml`](.github/workflows/web-main-release.yml) & [`mobile/wrangler.jsonc`](mobile/wrangler.jsonc), yêu cầu secret `CLOUDFLARE_API_TOKEN` quyền *Edit Cloudflare Workers* và biến `CLOUDFLARE_ACCOUNT_ID`).
 - **Mobile Android:** Tự động kiểm thử, phát hành OTA kênh Expo `main` và cập nhật APK tại GitHub Release `android-main` qua GitHub Actions ([chi tiết quy trình phát hành](docs/testing/android-release-channels.md)).
 - **Backend API:** FastAPI + SQLite triển khai tự động trên **Railway** (`https://solo-travelling-assistant.up.railway.app/health`).
 - **Tài liệu khác:**

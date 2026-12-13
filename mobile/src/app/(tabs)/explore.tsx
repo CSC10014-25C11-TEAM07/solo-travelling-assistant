@@ -1,4 +1,4 @@
-import { router, useLocalSearchParams, type RelativePathString } from 'expo-router';
+import { router, useIsFocused, useLocalSearchParams, type RelativePathString } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -59,9 +59,9 @@ function parseSortParam(raw?: string): SortKey {
 
 export default function ExploreMapScreen() {
   const params = useLocalSearchParams<{ category?: string; q?: string; sort?: string }>();
+  const isFocused = useIsFocused();
   const { theme } = useAppTheme();
   const {
-    height: winHeight,
     isDesktop,
     contentMaxWidth,
     exploreSidebarWidth,
@@ -177,8 +177,6 @@ export default function ExploreMapScreen() {
     setToast(msg);
     setTimeout(() => setToast(prev => (prev === msg ? '' : prev)), 3600);
   }
-
-  const mapHeight = isDesktop ? Math.max(460, winHeight - 166) : Math.max(380, winHeight - 285);
 
   return (
     <SafeAreaView edges={['top']} style={[styles.screen, { backgroundColor: theme.bg }]}>
@@ -368,6 +366,7 @@ export default function ExploreMapScreen() {
             ]}
           >
             <ScrollView
+              style={styles.scrollPane}
               showsVerticalScrollIndicator={false}
               contentContainerStyle={[
                 styles.desktopListContent,
@@ -415,17 +414,21 @@ export default function ExploreMapScreen() {
           </View>
 
           <View style={styles.desktopMapPane}>
-            <LiveJourneyMap
-              height={mapHeight}
-              center={{
-                lat: activeDestination.center_lat || activeDestination.lat,
-                lng: activeDestination.center_lng || activeDestination.lng,
-              }}
-              markers={mapMarkers}
-              showMarkerPopups={false}
-              selectedId={selectedPlaceId}
-              onSelectMarker={id => setSelectedPlaceId(id)}
-            />
+            {isFocused ? (
+              <LiveJourneyMap
+                fillContainer
+                center={{
+                  lat: activeDestination.center_lat || activeDestination.lat,
+                  lng: activeDestination.center_lng || activeDestination.lng,
+                }}
+                markers={mapMarkers}
+                showMarkerPopups={false}
+                selectedId={selectedPlaceId}
+                onSelectMarker={id => setSelectedPlaceId(id)}
+              />
+            ) : (
+              <View style={[styles.mapInactivePlaceholder, { backgroundColor: theme.surfaceMuted, borderColor: theme.border }]} />
+            )}
 
             <View style={[styles.mapCountPill, { backgroundColor: theme.surface, borderColor: theme.border }]}>
               {loading ? (
@@ -460,17 +463,21 @@ export default function ExploreMapScreen() {
         </View>
       ) : viewMode === 'MAP' ? (
         <View style={styles.mapContainer}>
-          <LiveJourneyMap
-            height={mapHeight}
-            center={{
-              lat: activeDestination.center_lat || activeDestination.lat,
-              lng: activeDestination.center_lng || activeDestination.lng,
-            }}
-            markers={mapMarkers}
-            showMarkerPopups={false}
-            selectedId={selectedPlaceId}
-            onSelectMarker={id => setSelectedPlaceId(id)}
-          />
+          {isFocused ? (
+            <LiveJourneyMap
+              fillContainer
+              center={{
+                lat: activeDestination.center_lat || activeDestination.lat,
+                lng: activeDestination.center_lng || activeDestination.lng,
+              }}
+              markers={mapMarkers}
+              showMarkerPopups={false}
+              selectedId={selectedPlaceId}
+              onSelectMarker={id => setSelectedPlaceId(id)}
+            />
+          ) : (
+            <View style={[styles.mapInactivePlaceholder, { backgroundColor: theme.surfaceMuted, borderColor: theme.border }]} />
+          )}
 
           {/* Floating Result Pill */}
           <View style={[styles.mapCountPill, { backgroundColor: theme.surface, borderColor: theme.border }]}>
@@ -506,6 +513,7 @@ export default function ExploreMapScreen() {
         </View>
       ) : (
         <ScrollView
+          style={styles.scrollPane}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.listContent}
         >
@@ -573,7 +581,8 @@ export default function ExploreMapScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
+  screen: { flex: 1, minHeight: 0, overflow: 'hidden' },
+  scrollPane: { flex: 1, minHeight: 0 },
   topControls: {
     borderBottomWidth: 1,
     paddingHorizontal: spacing.md,
@@ -630,11 +639,15 @@ const styles = StyleSheet.create({
   },
   desktopSplitWrap: {
     flex: 1,
+    minHeight: 0,
     flexDirection: 'row',
+    overflow: 'hidden',
   },
   desktopListPane: {
     borderRightWidth: 1,
     flexShrink: 0,
+    minHeight: 0,
+    overflow: 'hidden',
   },
   desktopListContent: {
     padding: 12,
@@ -642,8 +655,15 @@ const styles = StyleSheet.create({
   },
   desktopMapPane: {
     flex: 1,
+    minHeight: 0,
     padding: 10,
     position: 'relative',
+    overflow: 'hidden',
+  },
+  mapInactivePlaceholder: {
+    flex: 1,
+    borderRadius: 16,
+    borderWidth: 1,
   },
   destBtn: {
     height: 40,
@@ -740,8 +760,10 @@ const styles = StyleSheet.create({
   },
   mapContainer: {
     flex: 1,
+    minHeight: 0,
     padding: spacing.sm,
     position: 'relative',
+    overflow: 'hidden',
   },
   mapCountPill: {
     position: 'absolute',

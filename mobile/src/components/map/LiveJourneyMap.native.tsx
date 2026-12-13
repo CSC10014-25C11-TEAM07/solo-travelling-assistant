@@ -8,6 +8,7 @@ import { radius } from '@/theme/highland';
 
 export type LiveJourneyMapProps = LeafletMapInput & {
   height?: number;
+  fillContainer?: boolean;
   onSelectMarker?: (id: string, name: string) => void;
   onSelectPoint?: (point: { lat: number; lng: number }) => void;
   onInteractChange?: (interacting: boolean) => void;
@@ -15,6 +16,7 @@ export type LiveJourneyMapProps = LeafletMapInput & {
 
 export function LiveJourneyMap({
   height = 340,
+  fillContainer = false,
   onSelectMarker,
   onSelectPoint,
   onInteractChange,
@@ -33,8 +35,8 @@ export function LiveJourneyMap({
       onTouchCancel={() => onInteractChange?.(false)}
       style={[
         styles.wrap,
+        fillContainer ? styles.fillWrap : { height },
         {
-          height,
           borderColor: theme.border,
           backgroundColor: theme.surfaceMuted,
         },
@@ -77,6 +79,11 @@ const styles = StyleSheet.create({
     borderRadius: radius.xl,
     overflow: 'hidden',
     borderWidth: 1,
+  },
+  fillWrap: {
+    flex: 1,
+    minHeight: 0,
+    height: '100%',
   },
   webview: { flex: 1, backgroundColor: 'transparent' },
 });

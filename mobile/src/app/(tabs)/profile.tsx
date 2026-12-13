@@ -39,6 +39,7 @@ import {
 } from '@/services/travel-api';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { fonts, spacing, surfaceMetrics } from '@/theme/highland';
+import { formatAccountDisplayName, isGuestOrDemoUsername } from '@/utils/guest-account';
 import { evaluatePasswordRules, isValidRecoveryEmail } from '@/utils/password-recovery';
 
 const BUDGET_TIERS: { id: 'BUDGET' | 'MODERATE' | 'COMFORT' | 'LUXURY'; label: string }[] = [
@@ -339,6 +340,7 @@ export default function ProfileScreen() {
       )}
 
       <ScrollView
+        style={styles.mainScroll}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           styles.content,
@@ -357,12 +359,14 @@ export default function ProfileScreen() {
             </View>
             <View style={{ flex: 1, gap: 2 }}>
               <Text style={[styles.accountName, { color: theme.ink }]}>
-                {displayName || account || 'Du khách Solo Travelling'}
+                {formatAccountDisplayName(displayName, account)}
               </Text>
               <Text style={[styles.accountMeta, { color: theme.muted }]}>
-                {homeCity
-                  ? `Xuất phát thường xuyên từ ${homeCity}`
-                  : 'Cập nhật sở thích để gợi ý hành trình chuẩn xác hơn'}
+                {isDemoAccount || isGuestOrDemoUsername(account)
+                  ? 'Phiên Khách riêng tư trên trình duyệt này · Dữ liệu tách biệt hoàn toàn'
+                  : homeCity
+                    ? `Xuất phát thường xuyên từ ${homeCity}`
+                    : 'Cập nhật sở thích để gợi ý hành trình chuẩn xác hơn'}
               </Text>
             </View>
           </View>
@@ -1018,7 +1022,8 @@ export default function ProfileScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
+  screen: { flex: 1, minHeight: 0, overflow: 'hidden' },
+  mainScroll: { flex: 1, minHeight: 0 },
   header: {
     borderBottomWidth: 1,
     paddingHorizontal: spacing.md,

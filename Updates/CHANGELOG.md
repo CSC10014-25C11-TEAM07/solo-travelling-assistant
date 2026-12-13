@@ -4,6 +4,30 @@ Reverse-chronological log of product features, UI/UX improvements, backend APIs,
 
 ---
 
+## [2026-12-13] — Khắc phục 6 Lỗi Kiểm thử Người dùng trên Laptop / Web
+
+> Chi tiết đầy đủ: [2026-12-13-user-testing-bugfixes.md](./2026-12-13-user-testing-bugfixes.md)
+
+### Fixed
+- **Cô lập hoàn toàn tài khoản Khách (Bug #1)** (`backend/auth.py`, `backend/travel_store.py`, `mobile/src/services/travel-api.ts`, `mobile/src/utils/guest-account.ts`, `mobile/src/app/(tabs)/profile.tsx`, `mobile/src/app/(tabs)/assistant.tsx`): Thêm `POST /api/v1/auth/guest-login` cấp tài khoản ẩn danh cô lập `guest_<12-hex>` riêng cho mỗi phiên khách (token 30 ngày, tự dọn phiên hết hạn), xóa triệt để rò rỉ lịch sử chat AI, hồ sơ và chuyến đi giữa các khách dùng thử.
+- **Sửa lỗi 404 địa điểm tìm kiếm / AI gợi ý trực tuyến (Bug #2)** (`backend/travel_schema.sql`, `backend/travel_store.py`, `backend/external_services.py`, `backend/travel_api.py`, `backend/travel_ai.py`, `mobile/src/services/place-cache.ts`, `mobile/src/app/place/[id].tsx`): Thêm bảng cache SQLite `discovered_places` + fallback tra cứu trực tiếp Nominatim `/lookup` + bộ đệm snapshot phía client để mọi địa điểm OSM/AI ngoài Đà Lạt luôn mở được chi tiết HTTP 200.
+- **Chống mất / nhấp nháy dữ liệu khi nhấn F5 & gia cố SQLite (Bug #3)** (`backend/auth.py`, `mobile/src/features/travel/context.tsx`, `mobile/src/app/_layout.tsx`, `mobile/src/app/(tabs)/trip.tsx`): Bật SQLite `WAL` mode + tự tạo thư mục cha cho `STA_DATABASE_PATH`, bổ sung bộ đệm phiên theo token fingerprint trên Web, trạng thái `hydrated` + thẻ **Thử tải lại** khi mất kết nối, và sửa khóa chết `SessionGuard`.
+- **Tự động tính & hiển thị chi phí chính xác khi thêm ẩm thực từ Khám phá (Bug #4)** (`backend/travel_api.py`, `backend/planner_engine.py`, `mobile/src/components/travel/AddToTripSheet.tsx`, `mobile/src/app/(tabs)/trip.tsx`, `mobile/src/app/(tabs)/index.tsx`): Sửa fallback `place_snapshot` cho điểm OSM + mặc định giá ẩm thực hợp lý (`80.000đ`/`55.000đ`), trả về `added_estimated_cost_vnd`, hiển thị chi phí chính xác đến từng đồng (`formatCurrencyVnd`) cùng **Dự kiến còn lại** trên Ngân sách & toast sau khi thêm.
+- **Dứt điểm lỗi Bản đồ kẹt đáy màn hình & Header Chuyến đi bị cắt / kẹt cuộn (Bug #5 & #6)** (`mobile/src/components/map/LiveJourneyMap.web.tsx`, `LiveJourneyMap.native.tsx`, `mobile/src/app/(tabs)/explore.tsx`, `mobile/src/app/(tabs)/_layout.tsx`, `mobile/src/app/(tabs)/trip.tsx`, `mobile/src/global.css`): Thay chiều cao bản đồ cố định gây tràn bằng `fillContainer`, chỉ mount `LiveJourneyMap` khi tab đang focus (`useIsFocused()`), khóa `minHeight: 0; overflow: hidden` trên tất cả tab và reset `scrollTop` ẩn trên Web khi chuyển tab.
+
+---
+
+## [2026-12-12] — Tự động deploy bản Web lên Cloudflare Workers (GitHub Actions)
+
+> Chi tiết đầy đủ: [2026-12-12-web-cloudflare-auto-deploy.md](./2026-12-12-web-cloudflare-auto-deploy.md)
+
+### Added
+- **Auto-deploy Expo Web → Cloudflare Workers** (`.github/workflows/web-main-release.yml`, `mobile/wrangler.jsonc`, `mobile/scripts/prepare-cloudflare-dist.mjs`, `mobile/package.json`, `mobile/.gitignore`, `README.md`):
+  - Tự động chạy `tsc --noEmit`, unit tests, export Expo Web (`EXPO_PUBLIC_API_URL=https://solo-travelling-assistant.up.railway.app`) và `wrangler deploy --dry-run` trên mọi PR vào `main`, sau đó tự động deploy bản build đã kiểm định lên `https://travelling-assistant.solotrip.workers.dev` khi merge/push vào `main` (hoặc chạy tay qua `workflow_dispatch`).
+  - Bật sẵn `observability` logs & traces trong `mobile/wrangler.jsonc` và tự động lọc các file tĩnh vượt quá ngưỡng `24 MiB` khỏi `mobile/dist` (như `videos/183315-870892242_medium.mp4` 56.09 MiB, để `SequentialVideoBackdrop` phát qua Railway `/media/login-videos/` fallback) nhằm đáp ứng giới hạn `25 MiB`/file của Cloudflare Workers Static Assets.
+
+---
+
 ## [Unreleased · 2026-12-12] — Rename Trip Feature, Linear Plan Display, AI Chatbot Markdown Fix, Password Recovery & Unified Flat Blue UI (`vndt4-personal-dev`)
 
 > Detailed breakdown: [2026-12-12-unified-ui-style.md](./2026-12-12-unified-ui-style.md)
