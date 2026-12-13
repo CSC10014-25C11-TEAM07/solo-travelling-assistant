@@ -57462,7 +57462,11 @@
     "solo_rating": 4,
     "is_night_safe": true,
     "estimated_cost_vnd": 55000,
-    "review_count": 719
+    "review_count": 719,
+    "meal_roles": [
+      "LUNCH",
+      "DINNER"
+    ]
   },
   {
     "place_id": "EN-STOP-13",
@@ -57553,7 +57557,11 @@
     "solo_rating": 4,
     "is_night_safe": true,
     "estimated_cost_vnd": 55000,
-    "review_count": 1834
+    "review_count": 1834,
+    "meal_roles": [
+      "LUNCH",
+      "DINNER"
+    ]
   },
   {
     "place_id": "EN-STOP-14",
@@ -58281,7 +58289,11 @@
     "solo_rating": 4,
     "is_night_safe": true,
     "estimated_cost_vnd": 55000,
-    "review_count": 653
+    "review_count": 653,
+    "meal_roles": [
+      "LUNCH",
+      "DINNER"
+    ]
   },
   {
     "place_id": "EN-STOP-22",
@@ -58827,7 +58839,12 @@
     "solo_rating": 5,
     "is_night_safe": true,
     "estimated_cost_vnd": 55000,
-    "review_count": 73
+    "review_count": 73,
+    "meal_roles": [
+      "BREAKFAST",
+      "LUNCH",
+      "DINNER"
+    ]
   },
   {
     "place_id": "EN-STOP-28",

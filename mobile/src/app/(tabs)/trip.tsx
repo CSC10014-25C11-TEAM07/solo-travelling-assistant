@@ -18,6 +18,7 @@ import { LiveJourneyMap } from '@/components/map/LiveJourneyMap';
 import type { MapRenderMarker } from '@/components/map/leaflet-html';
 import { EditItemSheet } from '@/components/travel/EditItemSheet';
 import { RenameTripModal, type RenameTripTarget } from '@/components/travel/RenameTripModal';
+import { SmartAddStopModal } from '@/components/travel/SmartAddStopModal';
 import { SmartReplanSheet } from '@/components/travel/SmartReplanSheet';
 import { TripWizardModal } from '@/components/travel/TripWizardModal';
 import { AppIcon } from '@/components/ui/AppIcon';
@@ -99,13 +100,6 @@ export default function TripWorkspaceScreen() {
   const [editingItem, setEditingItem] = useState<TripItemV3 | null>(null);
   const [renamingTrip, setRenamingTrip] = useState<RenameTripTarget | null>(null);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
-
-  // Quick manual stop state
-  const [manualTitle, setManualTitle] = useState('');
-  const [manualStart, setManualStart] = useState('14:00');
-  const [manualDuration, setManualDuration] = useState('60');
-  const [manualCost, setManualCost] = useState('');
-  const [manualNote, setManualNote] = useState('');
 
   // Map tab state
   const [dayMap, setDayMap] = useState<DayRouteMapV3 | null>(null);
@@ -240,31 +234,6 @@ export default function TripWorkspaceScreen() {
       showToast('Đã thêm điểm ghé lại vào Ngày ' + day + '.');
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'Chưa thêm được điểm ghé lại.');
-    } finally {
-      setBusyAction(false);
-    }
-  }
-
-  async function handleQuickManualAdd() {
-    if (!activeTrip || !currentDay || !manualTitle.trim()) return;
-    setBusyAction(true);
-    try {
-      const res = await addItemToDayV3(activeTrip.trip_id, currentDay.day_number, {
-        title: manualTitle.trim(),
-        item_type: 'ACTIVITY',
-        start_time: manualStart.trim() || '14:00',
-        duration_minutes: Math.max(15, Number(manualDuration) || 60),
-        estimated_cost_vnd: Number(manualCost.replace(/[^\d]/g, '')) || 0,
-        notes: manualNote.trim(),
-      });
-      setActiveTrip(res.trip);
-      setManualTitle('');
-      setManualCost('');
-      setManualNote('');
-      setQuickAddOpen(false);
-      showToast(`Đã thêm điểm vào Ngày ${currentDay.day_number}.`);
-    } catch (e) {
-      showToast(e instanceof Error ? e.message : 'Chưa thể thêm điểm.');
     } finally {
       setBusyAction(false);
     }
@@ -2272,79 +2241,19 @@ export default function TripWorkspaceScreen() {
         </View>
       </Modal>
 
-      {/* Quick Manual Add Stop Modal */}
-      <Modal visible={quickAddOpen} animationType="slide" transparent onRequestClose={() => setQuickAddOpen(false)}>
-        <View style={[styles.backdrop, { backgroundColor: theme.scrim }]}>
-          <View style={[styles.sheet, { backgroundColor: theme.bg, borderColor: theme.border }]}>
-            <View style={[styles.handle, { backgroundColor: theme.borderStrong }]} />
-            <View style={styles.sheetHeader}>
-              <Text style={[styles.sheetTitle, { color: theme.ink }]}>
-                Thêm điểm vào Ngày {selectedDay}
-              </Text>
-              <Pressable onPress={() => setQuickAddOpen(false)}>
-                <AppIcon name="close" size={20} color={theme.ink} weight="bold" />
-              </Pressable>
-            </View>
-
-            <View style={{ gap: 10 }}>
-              <TextInput
-                value={manualTitle}
-                onChangeText={setManualTitle}
-                placeholder="Tên địa điểm hoặc hoạt động"
-                placeholderTextColor={theme.muted}
-                style={[styles.input, { backgroundColor: theme.surface, borderColor: theme.border, color: theme.ink }]}
-              />
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                <TextInput
-                  value={manualStart}
-                  onChangeText={setManualStart}
-                  placeholder="Giờ (vd: 14:30)"
-                  placeholderTextColor={theme.muted}
-                  style={[styles.input, { flex: 1, backgroundColor: theme.surface, borderColor: theme.border, color: theme.ink }]}
-                />
-                <TextInput
-                  value={manualDuration}
-                  onChangeText={setManualDuration}
-                  keyboardType="numeric"
-                  placeholder="Phút (vd: 60)"
-                  placeholderTextColor={theme.muted}
-                  style={[styles.input, { flex: 1, backgroundColor: theme.surface, borderColor: theme.border, color: theme.ink }]}
-                />
-                <TextInput
-                  value={manualCost}
-                  onChangeText={setManualCost}
-                  keyboardType="numeric"
-                  placeholder="Chi phí (VNĐ)"
-                  placeholderTextColor={theme.muted}
-                  style={[styles.input, { flex: 1.2, backgroundColor: theme.surface, borderColor: theme.border, color: theme.ink }]}
-                />
-              </View>
-              <TextInput
-                value={manualNote}
-                onChangeText={setManualNote}
-                placeholder="Ghi chú (không bắt buộc)"
-                placeholderTextColor={theme.muted}
-                style={[styles.input, { backgroundColor: theme.surface, borderColor: theme.border, color: theme.ink }]}
-              />
-              <ActionButton
-                label="Thêm vào lịch trình"
-                icon="plusCircle"
-                loading={busyAction}
-                onPress={() => void handleQuickManualAdd()}
-              />
-              <ActionButton
-                label="Hoặc chọn từ Bản đồ & Khám phá"
-                icon="search"
-                variant="secondary"
-                onPress={() => {
-                  setQuickAddOpen(false);
-                  router.push('/(tabs)/explore');
-                }}
-              />
-            </View>
-          </View>
-        </View>
-      </Modal>
+      {/* Smart In-Place Add Stop Modal (Search + Day Suggestions + AI Tradeoff Preview) */}
+      <SmartAddStopModal
+        visible={quickAddOpen}
+        trip={activeTrip}
+        initialDayNumber={selectedDay}
+        onClose={() => setQuickAddOpen(false)}
+        onAdded={(updatedTrip, dayNum, msg) => {
+          setActiveTrip(updatedTrip);
+          setSelectedDay(dayNum);
+          void refreshTrips(updatedTrip.trip_id);
+          showToast(msg);
+        }}
+      />
 
       <RenameTripModal
         visible={Boolean(renamingTrip)}
