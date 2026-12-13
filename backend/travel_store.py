@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+import auth
 import itinerary_store as store
 import location_metadata as loc_meta
 import upgrade_store as legacy_store
@@ -593,6 +594,109 @@ def load_curated_places(
     return out
 
 
+def cache_discovered_places(places: list[dict[str, Any]]) -> int:
+    """Persist live-discovered OSM/Nominatim/AI places so detail lookups & add-to-trip never 404."""
+    valid = [p for p in places if isinstance(p, dict) and p.get("place_id") and p.get("name")]
+    if not valid:
+        return 0
+    now = store.utc_now()
+    rows: list[tuple[str, str, str, str]] = []
+    for raw in valid:
+        pid = str(raw["place_id"]).strip()
+        if not pid:
+            continue
+        dest_id = str(raw.get("destination_id") or "").strip().lower()
+        if not dest_id and raw.get("lat") is not None and raw.get("lng") is not None:
+            dest_id = _infer_destination_from_coords(float(raw["lat"]), float(raw["lng"]))
+        dest_id = dest_id or "custom"
+        payload = dict(raw)
+        payload["place_id"] = pid
+        payload["destination_id"] = dest_id
+        rows.append((pid, dest_id, json.dumps(payload, ensure_ascii=False), now))
+    if not rows:
+        return 0
+    try:
+        with store.connect() as db, db:
+            db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS discovered_places (
+                    place_id TEXT PRIMARY KEY NOT NULL,
+                    destination_id TEXT NOT NULL DEFAULT 'custom',
+                    payload_json TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
+            db.executemany(
+                """
+                INSERT INTO discovered_places (place_id, destination_id, payload_json, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(place_id) DO UPDATE SET
+                    destination_id = excluded.destination_id,
+                    payload_json = excluded.payload_json,
+                    updated_at = excluded.updated_at
+                """,
+                rows,
+            )
+    except Exception:
+        return 0
+    return len(rows)
+
+
+def get_discovered_place(place_id: str) -> dict[str, Any] | None:
+    pid = (place_id or "").strip()
+    if not pid:
+        return None
+    try:
+        with store.connect() as db:
+            row = db.execute(
+                "SELECT payload_json, destination_id FROM discovered_places WHERE place_id = ?",
+                (pid,),
+            ).fetchone()
+    except Exception:
+        return None
+    if row is None:
+        return None
+    try:
+        raw = json.loads(row["payload_json"])
+        if not isinstance(raw, dict) or not raw.get("name"):
+            return None
+        dest_id = str(raw.get("destination_id") or row["destination_id"] or "custom")
+        if raw.get("lat") is not None and raw.get("lng") is not None:
+            return _normalize_place(raw, default_destination_id=dest_id)
+        return raw
+    except Exception:
+        return None
+
+
+def list_discovered_places(destination_id: str, *, limit: int = 20) -> list[dict[str, Any]]:
+    dest_key = (destination_id or "").strip().lower()
+    if not dest_key:
+        return []
+    try:
+        with store.connect() as db:
+            rows = db.execute(
+                """
+                SELECT payload_json, destination_id FROM discovered_places
+                WHERE destination_id = ?
+                ORDER BY updated_at DESC
+                LIMIT ?
+                """,
+                (dest_key, max(1, min(100, int(limit)))),
+            ).fetchall()
+    except Exception:
+        return []
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        try:
+            raw = json.loads(row["payload_json"])
+            if isinstance(raw, dict) and raw.get("name") and raw.get("lat") is not None and raw.get("lng") is not None:
+                out.append(_normalize_place(raw, default_destination_id=dest_key))
+        except Exception:
+            continue
+    return out
+
+
 def catalog_by_id(user_id: str | None = None, *, include_en_route: bool = True) -> dict[str, dict[str, Any]]:
     mapping = {
         p["place_id"]: p
@@ -804,7 +908,7 @@ def get_traveler_profile(user_id: str) -> dict[str, Any]:
                 is not None
             )
             user_row = db.execute("SELECT username FROM users WHERE user_id = ?", (user_id,)).fetchone()
-            is_demo_account = bool(user_row and str(user_row["username"]).lower() == "demo_rider")
+            is_demo_account = bool(user_row and auth.is_guest_or_demo_username(str(user_row["username"])))
     if row is not None:
         row_keys = set(row.keys())
         return {

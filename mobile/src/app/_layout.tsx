@@ -24,28 +24,47 @@ import { ThemeProvider, useAppTheme } from '@/theme/ThemeProvider';
 function SessionGuard() {
   const segments = useSegments();
   const { refreshAll, profile } = useTravel();
-  const hydratedRef = useRef(false);
+  const syncedTokenRef = useRef<string | null>(null);
+  const inflightRef = useRef(false);
 
   useEffect(() => {
     let active = true;
     const page = String(segments[0] || '');
     if (page === 'login' || page === 'register' || page === 'forgot-password') {
-      hydratedRef.current = false;
+      syncedTokenRef.current = null;
+      inflightRef.current = false;
       return;
     }
     token()
       .then(t => {
         if (!active) return;
         if (!t) {
+          syncedTokenRef.current = null;
           router.replace('/login');
-        } else if (!hydratedRef.current) {
-          hydratedRef.current = true;
-          void refreshAll().then(prof => {
-            if (!active) return;
-            if (prof && prof.onboarding_completed === false && page !== 'onboarding') {
-              router.replace('/onboarding');
-            }
-          });
+          return;
+        }
+        if (syncedTokenRef.current !== t && !inflightRef.current) {
+          inflightRef.current = true;
+          void refreshAll()
+            .then(prof => {
+              if (prof) {
+                syncedTokenRef.current = t;
+              }
+              if (!active) return;
+              if (prof && prof.onboarding_completed === false && page !== 'onboarding') {
+                router.replace('/onboarding');
+              }
+            })
+            .catch(err => {
+              if (!active) return;
+              if ((err as { status?: number })?.status === 401) {
+                syncedTokenRef.current = null;
+                router.replace('/login');
+              }
+            })
+            .finally(() => {
+              inflightRef.current = false;
+            });
         } else if (profile && profile.onboarding_completed === false && page !== 'onboarding') {
           router.replace('/onboarding');
         }

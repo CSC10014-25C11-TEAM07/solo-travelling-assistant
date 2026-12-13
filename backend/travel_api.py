@@ -487,30 +487,11 @@ def explore_places(
         if q and ref_lat is not None and ref_lng is not None:
             geo_hits = ext.search_places_global(f"{q}, {dest['name'] if dest else ''}", lat=ref_lat, lng=ref_lng, limit=8)
             places = [
-                {
-                    "place_id": g["place_id"],
-                    "destination_id": destination_id,
-                    "name": g["name"],
-                    "category": (category or "SIGHTSEEING").upper(),
-                    "area": "CENTER",
-                    "address": g["address"],
-                    "lat": g["lat"],
-                    "lng": g["lng"],
-                    "environment": "MIXED",
-                    "rating": 4.4,
-                    "price_min_vnd": 0,
-                    "price_max_vnd": 0,
-                    "price_level": 1,
-                    "interests": [],
-                    "opening_hours": {"open": "07:00", "close": "21:30"},
-                    "highlights": ["Kết quả tìm kiếm trực tiếp từ OpenStreetMap"],
-                    "tips": "",
-                    "warnings": [],
-                    "image_url": "https://images.unsplash.com/photo-1469474968028-56623f02e42e?auto=format&fit=crop&w=900&q=80",
-                    "google_maps_url": g["google_maps_url"],
-                    "source": "OSM_NOMINATIM",
-                    "is_open_now": True,
-                }
+                ext.build_nominatim_place(
+                    g,
+                    destination_id=destination_id,
+                    category_hint=category,
+                )
                 for g in geo_hits
             ]
             source_mode = "LIVE_OSM"
@@ -519,6 +500,8 @@ def explore_places(
                 ref_lat, ref_lng, kind=category or "SIGHTSEEING", destination_id=destination_id, radius_m=5500, limit=min(20, limit)
             )
             source_mode = "LIVE_OSM"
+        if places:
+            tstore.cache_discovered_places(places)
 
     out = []
     for p in places:
@@ -538,7 +521,12 @@ def get_place_detail_v3(
     origin = _request_origin(request)
     saved_ids = tstore.list_saved_place_ids(user_id)
     cat = tstore.catalog_by_id(user_id, include_en_route=True)
-    place = cat.get(place_id)
+    place = cat.get(place_id) or tstore.get_discovered_place(place_id)
+    if place is None:
+        live_lookup = ext.lookup_osm_place_by_id(place_id)
+        if live_lookup is not None:
+            tstore.cache_discovered_places([live_lookup])
+            place = tstore.get_discovered_place(place_id) or live_lookup
     if place is None:
         raise APIError(404, "NOT_FOUND", "Không tìm thấy địa điểm này.")
 
@@ -546,11 +534,12 @@ def get_place_detail_v3(
     resolved["is_saved"] = place_id in saved_ids
     resolved["is_open_now"] = tstore.is_place_open_at(resolved)
 
+    dest_for_nearby = resolved.get("destination_id") or "dalat"
     nearby = [
         {**_resolve_place_photos(p, origin), "is_saved": p["place_id"] in saved_ids}
         for p in tstore.query_places(
             user_id=user_id,
-            destination_id=resolved.get("destination_id") or "dalat",
+            destination_id=dest_for_nearby,
             lat=resolved["lat"],
             lng=resolved["lng"],
             radius_km=6.0,
@@ -559,6 +548,13 @@ def get_place_detail_v3(
         )
         if p["place_id"] != place_id and p["category"] != "UTILITY"
     ][:6]
+    if not nearby:
+        cached_siblings = tstore.list_discovered_places(dest_for_nearby, limit=12)
+        nearby = [
+            {**_resolve_place_photos(p, origin), "is_saved": p["place_id"] in saved_ids}
+            for p in cached_siblings
+            if p["place_id"] != place_id and p.get("category") != "UTILITY"
+        ][:6]
     return {"place": resolved, "nearby": nearby}
 
 
@@ -604,6 +600,8 @@ def nearby_essentials(
                 results.append(_resolve_place_photos(p, origin))
     if len(results) < 5 and not curated_only:
         live = ext.fetch_overpass_pois(lat, lng, kind=kind, destination_id=destination_id, radius_m=5000, limit=8)
+        if live:
+            tstore.cache_discovered_places(live)
         seen = {x["name"].lower() for x in results}
         results.extend([dict(p) for p in live if p["name"].lower() not in seen])
     for p in results:
@@ -961,7 +959,13 @@ def add_item_to_day(
         raise APIError(404, "DAY_NOT_FOUND", "Không tìm thấy ngày tương ứng trong chuyến đi.")
 
     cat = tstore.catalog_by_id(user_id, include_en_route=True)
-    place = cat.get(payload.place_id) if payload.place_id else payload.place_snapshot
+    place = (
+        (cat.get(payload.place_id) or tstore.get_discovered_place(payload.place_id) or payload.place_snapshot)
+        if payload.place_id
+        else payload.place_snapshot
+    )
+    if place and place.get("place_id") and place["place_id"] not in cat:
+        tstore.cache_discovered_places([place])
 
     if place and place.get("category") == "STAY":
         # Anchor stay cleanly on the trip instead of duplicating as sightseeing
@@ -1052,7 +1056,11 @@ def add_item_to_day(
     updated = tstore.replace_day_items(trip_id, user_id, day_number, reflowed, expected_version=trip["version"])
     assert updated is not None
     enriched = planner.enrich_trip(updated, include_weather=True)
-    return {"trip": _resolve_trip_photos(enriched, origin_url), "added_item_id": new_item["item_id"]}
+    return {
+        "trip": _resolve_trip_photos(enriched, origin_url),
+        "added_item_id": new_item["item_id"],
+        "added_estimated_cost_vnd": int(new_item.get("estimated_cost_vnd") or 0),
+    }
 
 
 @router.patch("/trips/{trip_id}/items/{item_id}")
@@ -1092,7 +1100,7 @@ def patch_trip_item(
 
     if payload.swap_place_id:
         cat = tstore.catalog_by_id(user_id, include_en_route=True)
-        rep = cat.get(payload.swap_place_id)
+        rep = cat.get(payload.swap_place_id) or tstore.get_discovered_place(payload.swap_place_id)
         if not rep:
             raise APIError(404, "PLACE_NOT_FOUND", "Không tìm thấy địa điểm thay thế.")
         sm = planner.to_min(payload.start_time or item["start_time"])

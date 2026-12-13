@@ -57,7 +57,18 @@ def round_to_5(minutes: int) -> int:
 def avg_price(place: dict[str, Any]) -> int:
     pmin = int(place.get("price_min_vnd") or 0)
     pmax = int(place.get("price_max_vnd") or pmin)
-    return int(round((pmin + max(pmin, pmax)) / 2))
+    avg = int(round((pmin + max(pmin, pmax)) / 2))
+    if avg > 0:
+        return avg
+    est = int(place.get("estimated_cost_vnd") or 0)
+    if est > 0:
+        return est
+    cat = str(place.get("category") or "").upper()
+    if cat == "FOOD":
+        return 80_000
+    if cat in ("CAFE", "COFFEE"):
+        return 55_000
+    return 0
 
 
 def open_close_minutes(place: dict[str, Any]) -> tuple[int, int]:
@@ -120,6 +131,12 @@ def _place_to_item(
         dur = max(1, min(360, int(duration_min)))
     else:
         dur = ai_planner.estimate_visit_duration_minutes(place)
+    est_cost = avg_price(place) if item_type != "STAY" else 0
+    if est_cost <= 0:
+        if item_type == "FOOD":
+            est_cost = 80_000
+        elif item_type == "CAFE":
+            est_cost = 55_000
     return {
         "item_id": str(uuid4()),
         "item_type": item_type,
@@ -131,7 +148,7 @@ def _place_to_item(
         "start_time": to_clock(start_m),
         "end_time": to_clock(start_m + dur),
         "duration_minutes": dur,
-        "estimated_cost_vnd": avg_price(place) if item_type != "STAY" else 0,
+        "estimated_cost_vnd": est_cost,
         "booking_code": "",
         "notes": notes or (place.get("tips") or ""),
         "status": "PLANNED",
@@ -240,6 +257,8 @@ def select_stay_for_trip(
             radius_m=4500,
             limit=8,
         )
+        if stays:
+            tstore.cache_discovered_places(stays)
     if not stays:
         return {
             "place_id": None,
@@ -5784,6 +5803,8 @@ def propose_smart_replan(
                 else ("FOOD" if (required_cats and "FOOD" in required_cats) else "CAFE")
             )
             indoor_pool = ext.fetch_overpass_pois(anchor_lat, anchor_lng, kind=fallback_kind, destination_id=dest_id, radius_m=4000, limit=6)
+            if indoor_pool:
+                tstore.cache_discovered_places(indoor_pool)
 
         for idx, rep in enumerate(indoor_pool[:3]):
             cand_items = copy.deepcopy(items)
@@ -5955,6 +5976,8 @@ def propose_smart_replan(
                     pool.append(p)
         if len(pool) < 3 and norm_kind in ("HOSPITAL", "PHARMACY", "ATM", "FUEL", "PARKING"):
             live = ext.fetch_overpass_pois(anchor_lat, anchor_lng, kind=norm_kind, destination_id=dest_id, radius_m=5000, limit=5)
+            if live:
+                tstore.cache_discovered_places(live)
             existing_names = {x["name"].lower() for x in pool}
             pool.extend([p for p in live if p["name"].lower() not in existing_names])
         if not pool:
@@ -6027,6 +6050,8 @@ def propose_smart_replan(
         alts.sort(key=lambda p: p.get("distance_km") or 99.0)
         if not alts:
             alts = ext.fetch_overpass_pois(t_lat, t_lng, kind=primary_kind, destination_id=dest_id, radius_m=5000, limit=5)
+            if alts:
+                tstore.cache_discovered_places(alts)
         if not alts:
             raise ValueError("Chưa tìm thấy điểm thay thế mở cửa gần khung giờ này.")
 

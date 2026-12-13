@@ -29,9 +29,21 @@ EMAIL_PATTERN = re.compile(r"^[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,63}$")
 OTP_PATTERN = re.compile(r"^\d{6}$")
 RECOVERY_KEY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 DEMO_USERNAME = "demo_rider"
+GUEST_USERNAME_PREFIX = "guest_"
+GUEST_USERNAME_PATTERN = re.compile(r"^guest_[0-9a-f]{12}$")
+GUEST_SESSION_DAYS = 30
 OTP_TTL_MINUTES = 10
 RESET_TOKEN_TTL_MINUTES = 10
 OTP_MAX_ATTEMPTS = 5
+
+
+def is_guest_username(username: str | None) -> bool:
+    return bool(GUEST_USERNAME_PATTERN.fullmatch((username or "").strip().lower()))
+
+
+def is_guest_or_demo_username(username: str | None) -> bool:
+    cleaned = (username or "").strip().lower()
+    return cleaned == DEMO_USERNAME or is_guest_username(cleaned)
 
 password_hasher = PasswordHasher(
     time_cost=2, memory_cost=19456, parallelism=1, type=Type.ID
@@ -76,8 +88,18 @@ class ChangePasswordInput(BaseModel):
 
 
 def connect():
-    db = sqlite3.connect(DB_PATH)
+    db_path = Path(DB_PATH)
+    if str(db_path) != ":memory:":
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(db_path, timeout=15.0)
     db.execute("PRAGMA foreign_keys = ON")
+    db.execute("PRAGMA busy_timeout = 15000")
+    if str(db_path) != ":memory:":
+        try:
+            db.execute("PRAGMA journal_mode = WAL")
+            db.execute("PRAGMA synchronous = NORMAL")
+        except sqlite3.Error:
+            pass
     return db
 
 
@@ -564,7 +586,7 @@ def request_password_recovery(payload: RecoveryRequestInput):
                 )
 
             user_id, username, _pw_hash, recovery_email, recovery_code_hash = user
-            if username == DEMO_USERNAME:
+            if is_guest_or_demo_username(username):
                 return error(
                     400,
                     "DEMO_ACCOUNT_LOCKED",
@@ -678,7 +700,7 @@ def verify_password_recovery(payload: RecoveryVerifyInput):
                 )
 
             user_id, username, _pw_hash, _recovery_email, recovery_code_hash = user
-            if username == DEMO_USERNAME:
+            if is_guest_or_demo_username(username):
                 return error(
                     400,
                     "DEMO_ACCOUNT_LOCKED",
@@ -906,7 +928,7 @@ def reset_password_with_token(payload: RecoveryResetInput):
                     "reset_token",
                 )
 
-            if username == DEMO_USERNAME:
+            if is_guest_or_demo_username(username):
                 return error(
                     400,
                     "DEMO_ACCOUNT_LOCKED",
@@ -983,7 +1005,7 @@ def get_recovery_settings(credentials=Depends(bearer)):
                 "recovery_email": recovery_email or "",
                 "masked_email": mask_email(recovery_email),
                 "has_recovery_key": bool(recovery_code_hash),
-                "is_demo_account": username == DEMO_USERNAME,
+                "is_demo_account": is_guest_or_demo_username(username),
             }
     except (sqlite3.Error, ValueError):
         return error(500, "SERVER_ERROR", "Hệ thống đang gặp lỗi. Vui lòng thử lại.")
@@ -1004,7 +1026,7 @@ def update_recovery_settings(payload: RecoverySettingsInput, credentials=Depends
 
             user_id = resolved["user_id"]
             username = resolved["username"]
-            if username == DEMO_USERNAME:
+            if is_guest_or_demo_username(username):
                 return error(
                     400,
                     "DEMO_ACCOUNT_LOCKED",
@@ -1091,7 +1113,7 @@ def change_password(payload: ChangePasswordInput, credentials=Depends(bearer)):
 
             user_id = resolved["user_id"]
             username = resolved["username"]
-            if username == DEMO_USERNAME:
+            if is_guest_or_demo_username(username):
                 return error(
                     400,
                     "DEMO_ACCOUNT_LOCKED",
@@ -1133,6 +1155,79 @@ def change_password(payload: ChangePasswordInput, credentials=Depends(bearer)):
             }
     except (HashingError, InvalidHashError, VerificationError, sqlite3.Error, ValueError):
         return error(500, "SERVER_ERROR", "Hệ thống đang gặp lỗi. Vui lòng thử lại.")
+
+
+def _prune_expired_guest_sessions(db: sqlite3.Connection, now_iso: str) -> None:
+    """Safely remove expired guest sessions and orphaned guest user rows without affecting active guests."""
+    try:
+        db.execute(
+            """
+            DELETE FROM sessions
+            WHERE expires_at <= ?
+              AND user_id IN (SELECT user_id FROM users WHERE username LIKE 'guest_%')
+            """,
+            (now_iso,),
+        )
+        orphan_rows = db.execute(
+            """
+            SELECT u.user_id
+            FROM users u
+            LEFT JOIN sessions s ON s.user_id = u.user_id
+            WHERE u.username LIKE 'guest_%' AND s.user_id IS NULL
+            LIMIT 50
+            """
+        ).fetchall()
+        for (uid,) in orphan_rows:
+            try:
+                db.execute("DELETE FROM users WHERE user_id = ?", (uid,))
+            except sqlite3.IntegrityError:
+                # Legacy tables without ON DELETE CASCADE may still reference this row; skip safely.
+                continue
+    except sqlite3.Error:
+        pass
+
+
+@router.post("/guest-login")
+def guest_login():
+    """Create a strictly isolated ephemeral guest account per browser/device session.
+
+    Prevents cross-user leakage of profile info, trips, saved places, and AI chat history.
+    """
+    try:
+        user_id = str(uuid4())
+        username = f"{GUEST_USERNAME_PREFIX}{uuid4().hex[:12]}"
+        random_secret = token_urlsafe(24).encode("ascii")
+        password_hash = password_hasher.hash(random_secret)
+        token = token_urlsafe(32)
+        created_at = datetime.now(timezone.utc)
+        expires_at = created_at + timedelta(days=GUEST_SESSION_DAYS)
+
+        with closing(connect()) as db, db:
+            _ensure_auth_tables(db)
+            _prune_expired_guest_sessions(db, created_at.isoformat())
+            db.execute(
+                "INSERT INTO users (user_id, username, password_hash) VALUES (?, ?, ?)",
+                (user_id, username, password_hash),
+            )
+            db.execute(
+                """
+                INSERT INTO sessions (token_hash, user_id, created_at, expires_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (
+                    sha256(token.encode("ascii")).hexdigest(),
+                    user_id,
+                    created_at.isoformat(),
+                    expires_at.isoformat(),
+                ),
+            )
+    except (HashingError, sqlite3.Error):
+        return error(500, "SERVER_ERROR", "Không thể khởi tạo phiên khách riêng.")
+
+    return {
+        "access_token": token,
+        "user": {"user_id": user_id, "username": username, "is_guest": True},
+    }
 
 
 @router.post("/demo-login")

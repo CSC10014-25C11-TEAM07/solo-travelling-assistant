@@ -271,3 +271,14 @@ CREATE INDEX IF NOT EXISTS idx_location_metadata_weather
 
 CREATE INDEX IF NOT EXISTS idx_location_metadata_solo
     ON location_metadata (destination_id, solo_vibe, safety_level_night);
+
+-- Server-side cache for live-discovered OSM/Nominatim/AI places so detail lookups & add-to-trip never 404
+CREATE TABLE IF NOT EXISTS discovered_places (
+    place_id TEXT PRIMARY KEY NOT NULL,
+    destination_id TEXT NOT NULL DEFAULT 'custom',
+    payload_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_discovered_places_dest_updated
+    ON discovered_places (destination_id, updated_at DESC);

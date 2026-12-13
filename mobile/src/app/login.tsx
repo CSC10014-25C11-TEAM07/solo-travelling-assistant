@@ -29,7 +29,7 @@ import { BLUE_PALETTE, fonts } from '@/theme/tokens';
 export default function Login() {
   const params = useLocalSearchParams<{ username?: string }>();
   const { setAccount } = usePlan();
-  const { refreshAll } = useTravel();
+  const { refreshAll, resetTravelState } = useTravel();
   const { width } = useWindowDimensions();
   const isWide = width >= 760;
 
@@ -65,6 +65,7 @@ export default function Login() {
     }
     setBusy(true);
     try {
+      resetTravelState();
       await login(account, password, staySignedIn);
       await enterApp(account);
     } catch (e) {
@@ -78,6 +79,7 @@ export default function Login() {
     setError('');
     setBusy(true);
     try {
+      resetTravelState();
       const res = await quickGuestLogin(staySignedIn);
       await enterApp(res.user.username, true);
     } catch (e) {

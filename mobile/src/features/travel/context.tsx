@@ -2,11 +2,15 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
   type ReactNode,
 } from 'react';
+import { Platform } from 'react-native';
 
+import { clearToken, token, type ApiError } from '@/features/plan/api';
+import { clearPlaceSnapshotCache } from '@/services/place-cache';
 import {
   fetchDestinations,
   fetchProfileV3,
@@ -23,6 +27,67 @@ import {
   type TripDetailV3,
   type TripSummaryV3,
 } from '@/services/travel-api';
+import { tokenCacheFingerprint } from '@/utils/guest-account';
+
+const WEB_SNAPSHOT_KEY = 'sta_travel_session_cache_v1';
+
+type TravelSessionSnapshot = {
+  fp: string;
+  profile: TravelerProfileV3 | null;
+  destinations: Destination[];
+  activeDestination: Destination;
+  trips: TripSummaryV3[];
+  activeTrip: TripDetailV3 | null;
+  savedPlaces: SavedPlaceRow[];
+};
+
+function readSyncWebToken(): string | null {
+  if (Platform.OS !== 'web') return null;
+  try {
+    const fromLocal = typeof localStorage === 'undefined' ? null : localStorage.getItem('access_token');
+    if (fromLocal !== null) return fromLocal;
+    return typeof sessionStorage === 'undefined' ? null : sessionStorage.getItem('access_token');
+  } catch {
+    return null;
+  }
+}
+
+function readWebSessionSnapshot(): TravelSessionSnapshot | null {
+  if (Platform.OS !== 'web') return null;
+  try {
+    const fp = tokenCacheFingerprint(readSyncWebToken());
+    if (!fp || typeof sessionStorage === 'undefined') return null;
+    const raw = sessionStorage.getItem(WEB_SNAPSHOT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as TravelSessionSnapshot;
+    if (!parsed || parsed.fp !== fp) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeWebSessionSnapshot(snapshot: Omit<TravelSessionSnapshot, 'fp'>): void {
+  if (Platform.OS !== 'web') return;
+  try {
+    const fp = tokenCacheFingerprint(readSyncWebToken());
+    if (!fp || typeof sessionStorage === 'undefined') return;
+    sessionStorage.setItem(WEB_SNAPSHOT_KEY, JSON.stringify({ fp, ...snapshot }));
+  } catch {
+    // ignore storage quota failures
+  }
+}
+
+function clearWebSessionSnapshot(): void {
+  if (Platform.OS !== 'web') return;
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.removeItem(WEB_SNAPSHOT_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
 
 const FALLBACK_DALAT: Destination = {
   destination_id: 'dalat',
@@ -48,6 +113,8 @@ type TravelContextValue = {
   savedPlaces: SavedPlaceRow[];
   savedPlaceIds: Set<string>;
   loading: boolean;
+  hydrated: boolean;
+  loadError: string | null;
   setProfile: (p: TravelerProfileV3 | null) => void;
   setActiveDestination: (d: Destination) => void;
   setActiveTrip: (t: TripDetailV3 | null) => void;
@@ -63,13 +130,33 @@ type TravelContextValue = {
 const TravelContext = createContext<TravelContextValue | null>(null);
 
 export function TravelProvider({ children }: { children: ReactNode }) {
-  const [profile, setProfile] = useState<TravelerProfileV3 | null>(null);
-  const [destinations, setDestinations] = useState<Destination[]>([FALLBACK_DALAT]);
-  const [activeDestination, setActiveDestination] = useState<Destination>(FALLBACK_DALAT);
-  const [trips, setTrips] = useState<TripSummaryV3[]>([]);
-  const [activeTrip, setActiveTrip] = useState<TripDetailV3 | null>(null);
-  const [savedPlaces, setSavedPlaces] = useState<SavedPlaceRow[]>([]);
+  const [initialSnap] = useState<TravelSessionSnapshot | null>(() => readWebSessionSnapshot());
+
+  const [profile, setProfile] = useState<TravelerProfileV3 | null>(() => initialSnap?.profile ?? null);
+  const [destinations, setDestinations] = useState<Destination[]>(
+    () => (initialSnap?.destinations?.length ? initialSnap.destinations : [FALLBACK_DALAT])
+  );
+  const [activeDestination, setActiveDestination] = useState<Destination>(
+    () => initialSnap?.activeDestination ?? FALLBACK_DALAT
+  );
+  const [trips, setTrips] = useState<TripSummaryV3[]>(() => initialSnap?.trips ?? []);
+  const [activeTrip, setActiveTrip] = useState<TripDetailV3 | null>(() => initialSnap?.activeTrip ?? null);
+  const [savedPlaces, setSavedPlaces] = useState<SavedPlaceRow[]>(() => initialSnap?.savedPlaces ?? []);
   const [loading, setLoading] = useState(false);
+  const [hydrated, setHydrated] = useState<boolean>(() => Boolean(initialSnap));
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!hydrated && !profile && trips.length === 0 && !activeTrip) return;
+    writeWebSessionSnapshot({
+      profile,
+      destinations,
+      activeDestination,
+      trips,
+      activeTrip,
+      savedPlaces,
+    });
+  }, [hydrated, profile, destinations, activeDestination, trips, activeTrip, savedPlaces]);
 
   const savedPlaceIds = useMemo(
     () => new Set(savedPlaces.map(r => r.place_id)),
@@ -124,13 +211,49 @@ export function TravelProvider({ children }: { children: ReactNode }) {
 
   const refreshAll = useCallback(async (): Promise<TravelerProfileV3 | null> => {
     setLoading(true);
+    setLoadError(null);
     try {
+      const currentToken = await token();
+      if (!currentToken) {
+        clearWebSessionSnapshot();
+        setHydrated(true);
+        return null;
+      }
+
+      let unauthorized = false;
+      let coreError: string | null = null;
+
+      const captureErr = (e: unknown, isCore = false) => {
+        const err = e as ApiError | undefined;
+        if (err?.status === 401) {
+          unauthorized = true;
+        } else if (isCore && !coreError) {
+          coreError = err?.message || 'Không thể kết nối máy chủ.';
+        }
+        return null;
+      };
+
       const [prof, dests, saved, tripList] = await Promise.all([
-        fetchProfileV3().catch(() => null),
-        fetchDestinations().catch(() => null),
-        fetchSavedPlaces().catch(() => null),
-        fetchTripsV3().catch(() => null),
+        fetchProfileV3().catch(e => captureErr(e, true)),
+        fetchDestinations().catch(e => captureErr(e, false)),
+        fetchSavedPlaces().catch(e => captureErr(e, false)),
+        fetchTripsV3().catch(e => captureErr(e, true)),
       ]);
+
+      if (unauthorized) {
+        await clearToken();
+        clearWebSessionSnapshot();
+        clearPlaceSnapshotCache();
+        setProfile(null);
+        setTrips([]);
+        setActiveTrip(null);
+        setSavedPlaces([]);
+        setHydrated(true);
+        const authErr = new Error('Phiên đăng nhập đã hết hạn.') as ApiError;
+        authErr.status = 401;
+        throw authErr;
+      }
+
       if (prof) setProfile(prof);
       if (dests && dests.length > 0) {
         setDestinations(dests);
@@ -144,14 +267,22 @@ export function TravelProvider({ children }: { children: ReactNode }) {
         setTrips(tripList);
         const activeId = tripList.find(t => t.is_active)?.trip_id || tripList[0]?.trip_id;
         if (activeId) {
-          const detail = await fetchTripDetailV3(activeId).catch(() => null);
-          if (detail) setActiveTrip(detail);
+          const detail = await fetchTripDetailV3(activeId).catch(e => captureErr(e, true));
+          if (detail) {
+            setActiveTrip(detail);
+          }
         } else {
           setActiveTrip(null);
         }
       }
+      if (coreError && !tripList) {
+        setLoadError(coreError);
+      } else {
+        setLoadError(null);
+      }
       return prof;
     } finally {
+      setHydrated(true);
       setLoading(false);
     }
   }, []);
@@ -187,11 +318,15 @@ export function TravelProvider({ children }: { children: ReactNode }) {
   );
 
   const resetTravelState = useCallback(() => {
+    clearWebSessionSnapshot();
+    clearPlaceSnapshotCache();
     setProfile(null);
     setTrips([]);
     setActiveTrip(null);
     setSavedPlaces([]);
     setActiveDestination(FALLBACK_DALAT);
+    setLoadError(null);
+    setHydrated(false);
   }, []);
 
   return (
@@ -205,6 +340,8 @@ export function TravelProvider({ children }: { children: ReactNode }) {
         savedPlaces,
         savedPlaceIds,
         loading,
+        hydrated,
+        loadError,
         setProfile,
         setActiveDestination,
         setActiveTrip,

@@ -18,9 +18,9 @@ async function saveAccessToken(tokenValue: string) {
 }
 
 export async function demoLogin() {
-  const data = await request('/api/v1/auth/demo-login', { method: 'POST' }, false);
+  const data = await request('/api/v1/auth/guest-login', { method: 'POST' }, false);
   await saveAccessToken(data.access_token);
-  return data as { access_token: string; user: { user_id: string; username: string } };
+  return data as { access_token: string; user: { user_id: string; username: string; is_guest?: boolean } };
 }
 
 export type RiderProfile = {

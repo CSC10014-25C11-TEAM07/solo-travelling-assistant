@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Linking,
@@ -22,6 +22,7 @@ import { ActionButton } from '@/components/ui/travel-primitives';
 import { resolveAssetUrl } from '@/features/plan/api';
 import { useTravel } from '@/features/travel/context';
 import { useDesktopLayout } from '@/hooks/use-desktop-layout';
+import { getCachedPlaceSnapshot } from '@/services/place-cache';
 import {
   fetchPlaceDetailV3,
   formatPriceRangeV3,
@@ -43,7 +44,7 @@ export default function PlaceDetailScreen() {
   const { isDesktop, detailMaxWidth, contentMaxWidth, height: winHeight } = useDesktopLayout();
   const { savedPlaceIds, toggleSavePlace } = useTravel();
 
-  const [place, setPlace] = useState<PlaceV3 | null>(null);
+  const [fetchedPlace, setFetchedPlace] = useState<PlaceV3 | null>(null);
   const [nearby, setNearby] = useState<PlaceV3[]>([]);
   const [loadedId, setLoadedId] = useState<string>('');
   const [error, setError] = useState('');
@@ -54,7 +55,12 @@ export default function PlaceDetailScreen() {
   const [toast, setToast] = useState('');
 
   const placeKey = id ? String(id) : '';
-  const loading = Boolean(placeKey) && loadedId !== placeKey;
+  const cachedPlace = useMemo(
+    () => (placeKey ? getCachedPlaceSnapshot(placeKey) : null),
+    [placeKey]
+  );
+  const resolvedPlace = (fetchedPlace && fetchedPlace.place_id === placeKey ? fetchedPlace : null) ?? cachedPlace;
+  const loading = Boolean(placeKey) && loadedId !== placeKey && !resolvedPlace;
 
   useEffect(() => {
     if (!placeKey) return;
@@ -62,20 +68,26 @@ export default function PlaceDetailScreen() {
     fetchPlaceDetailV3(placeKey)
       .then(res => {
         if (!mounted) return;
-        setPlace(res.place);
+        setFetchedPlace(res.place);
         setNearby(res.nearby);
         setError('');
         setLoadedId(placeKey);
       })
       .catch(e => {
         if (!mounted) return;
-        setError(e instanceof Error ? e.message : 'Không tải được thông tin địa điểm.');
+        if (cachedPlace) {
+          setFetchedPlace(cachedPlace);
+          setNearby([]);
+          setError('');
+        } else {
+          setError(e instanceof Error ? e.message : 'Không tải được thông tin địa điểm.');
+        }
         setLoadedId(placeKey);
       });
     return () => {
       mounted = false;
     };
-  }, [placeKey]);
+  }, [placeKey, cachedPlace]);
 
   useEffect(() => {
     if (!lightboxOpen || Platform.OS !== 'web' || typeof window === 'undefined') return;
@@ -94,7 +106,7 @@ export default function PlaceDetailScreen() {
     );
   }
 
-  if (error || !place) {
+  if (error || !resolvedPlace) {
     return (
       <SafeAreaView style={[styles.centerScreen, { backgroundColor: theme.bg }]}>
         <AppIcon name="warning" size={34} color={theme.danger} weight="fill" />
@@ -106,6 +118,7 @@ export default function PlaceDetailScreen() {
     );
   }
 
+  const place = resolvedPlace;
   const catMap = getCategoryMeta(theme);
   const cat = catMap[place.subcategory || place.category] ?? catMap[place.category] ?? catMap.SIGHTSEEING;
   const resolvedImage = optimizePreviewImageUrl(resolveAssetUrl(place.image_url), {

@@ -29,6 +29,34 @@ function CommercialTabBar({ state, descriptors, emitter, navigateToTab }: TabBar
   const [keyboardVisible, setKeyboardVisible] = useState(false);
 
   useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined' || typeof document === 'undefined') return;
+    const resetHiddenScrollTraps = () => {
+      try {
+        window.scrollTo(0, 0);
+        document.documentElement.scrollTop = 0;
+        document.body.scrollTop = 0;
+        const root = document.getElementById('root');
+        if (root) {
+          root.scrollTop = 0;
+          root.querySelectorAll<HTMLElement>('*').forEach(el => {
+            if (el.scrollTop !== 0) {
+              const ov = window.getComputedStyle(el).overflowY;
+              if (ov === 'hidden' || ov === 'clip') {
+                el.scrollTop = 0;
+              }
+            }
+          });
+        }
+      } catch {
+        // ignore
+      }
+    };
+    resetHiddenScrollTraps();
+    const raf = window.requestAnimationFrame(resetHiddenScrollTraps);
+    return () => window.cancelAnimationFrame(raf);
+  }, [state.index]);
+
+  useEffect(() => {
     if (Platform.OS === 'web') return;
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
     const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
@@ -197,7 +225,7 @@ export default function TabsLayout() {
       tabBar={props => <CommercialTabBar {...props} />}
       screenOptions={{
         headerShown: false,
-        sceneStyle: { backgroundColor: theme.bg },
+        sceneStyle: { backgroundColor: theme.bg, overflow: 'hidden' },
       }}
     >
       <Tabs.Screen name="index" options={{ title: 'Khám phá' }} />

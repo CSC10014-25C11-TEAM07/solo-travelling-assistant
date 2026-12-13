@@ -764,6 +764,167 @@ _CATEGORY_FALLBACK_IMAGE: dict[str, str] = {
 }
 
 
+_OSM_ID_RE = re.compile(r"^OSM-([NWR])(\d+)$", re.IGNORECASE)
+
+_OSM_TYPE_CATEGORY_MAP: dict[str, str] = {
+    "restaurant": "FOOD",
+    "fast_food": "FOOD",
+    "food_court": "FOOD",
+    "bakery": "FOOD",
+    "seafood": "FOOD",
+    "street_food": "FOOD",
+    "cafe": "CAFE",
+    "coffee_shop": "CAFE",
+    "tea": "CAFE",
+    "bar": "CAFE",
+    "pub": "CAFE",
+    "hotel": "STAY",
+    "hostel": "STAY",
+    "guest_house": "STAY",
+    "motel": "STAY",
+    "resort": "STAY",
+    "apartment": "STAY",
+    "chalet": "STAY",
+    "camp_site": "STAY",
+    "hospital": "UTILITY",
+    "clinic": "UTILITY",
+    "pharmacy": "UTILITY",
+    "fuel": "UTILITY",
+    "charging_station": "UTILITY",
+    "atm": "UTILITY",
+    "bank": "UTILITY",
+    "parking": "UTILITY",
+    "car_repair": "UTILITY",
+    "motorcycle_repair": "UTILITY",
+}
+
+
+def default_price_range_for_category(category: str) -> tuple[int, int]:
+    cat = (category or "SIGHTSEEING").upper()
+    if cat == "STAY":
+        return 450_000, 1_100_000
+    if cat == "FOOD":
+        return 50_000, 180_000
+    if cat in ("CAFE", "COFFEE"):
+        return 35_000, 75_000
+    if cat in ("SIGHTSEEING", "EXPERIENCE", "ACTIVITY"):
+        return 0, 80_000
+    return 0, 0
+
+
+def infer_osm_category(osm_type: str | None, category_hint: str | None = None, name: str = "") -> str:
+    hint = (category_hint or "").strip().upper()
+    if hint in ("STAY", "FOOD", "CAFE", "SIGHTSEEING", "EXPERIENCE", "UTILITY"):
+        return hint
+    if hint == "COFFEE":
+        return "CAFE"
+    raw_type = (osm_type or "").strip().lower()
+    if raw_type in _OSM_TYPE_CATEGORY_MAP:
+        return _OSM_TYPE_CATEGORY_MAP[raw_type]
+    low_name = _norm_ascii(name)
+    if any(k in low_name for k in ("khach san", "hotel", "homestay", "resort", "villa", "hostel")):
+        return "STAY"
+    if any(k in low_name for k in ("ca phe", "cafe", "coffee", "tra sua", "tiem tra")):
+        return "CAFE"
+    if any(k in low_name for k in ("nha hang", "quan an", "com ", "pho ", "bun ", "mi quang", "cao lau", "banh mi", "banh xeo", "hai san", "lau ", "nuong", "bbq", "bistro", "kitchen", "restaurant")):
+        return "FOOD"
+    return "SIGHTSEEING"
+
+
+def build_nominatim_place(
+    geo: dict[str, Any],
+    *,
+    destination_id: str = "custom",
+    category_hint: str | None = None,
+) -> dict[str, Any]:
+    cat = infer_osm_category(geo.get("osm_type"), category_hint=category_hint, name=str(geo.get("name") or ""))
+    pmin, pmax = default_price_range_for_category(cat)
+    lat = float(geo["lat"])
+    lng = float(geo["lng"])
+    return {
+        "place_id": str(geo["place_id"]),
+        "destination_id": destination_id,
+        "name": str(geo["name"]),
+        "category": cat,
+        "subcategory": cat,
+        "area": "CENTER",
+        "address": str(geo.get("address") or "Vị trí trên bản đồ OpenStreetMap"),
+        "lat": lat,
+        "lng": lng,
+        "environment": "INDOOR" if cat in ("STAY", "CAFE", "FOOD", "UTILITY") else "MIXED",
+        "road_difficulty": "EASY",
+        "rating": 4.4,
+        "price_min_vnd": pmin,
+        "price_max_vnd": pmax,
+        "estimated_cost_vnd": int(round((pmin + pmax) / 2)) if cat != "STAY" else 0,
+        "price_level": 2 if cat in ("STAY", "FOOD") else 1,
+        "interests": [cat.lower()],
+        "best_time_of_day": ["MORNING", "AFTERNOON", "EVENING"],
+        "visit_duration_minutes": 60 if cat in ("FOOD", "CAFE") else 75,
+        "opening_hours": {"open": "07:00", "close": "21:30"},
+        "highlights": ["Địa điểm thực tế từ OpenStreetMap"],
+        "tips": "",
+        "warnings": [],
+        "image_url": _CATEGORY_FALLBACK_IMAGE.get(cat, _CATEGORY_FALLBACK_IMAGE["SIGHTSEEING"]),
+        "google_maps_url": str(
+            geo.get("google_maps_url")
+            or f"https://www.google.com/maps/search/?api=1&query={lat:.5f},{lng:.5f}"
+        ),
+        "website_url": "",
+        "fanpage_url": "",
+        "phone": "",
+        "source": str(geo.get("source") or "OSM_NOMINATIM"),
+        "is_custom": False,
+        "is_open_now": True,
+    }
+
+
+def lookup_osm_place_by_id(place_id: str, *, destination_id: str | None = None) -> dict[str, Any] | None:
+    """Resolve an `OSM-N123` / `OSM-W123` / `OSM-R123` ID via Nominatim `/lookup` (cached 60 min)."""
+    m = _OSM_ID_RE.fullmatch((place_id or "").strip())
+    if not m:
+        return None
+    osm_key = f"{m.group(1).upper()}{m.group(2)}"
+    cache_key = f"lookup:{osm_key}"
+    cached = _GEO_CACHE.get(cache_key)
+    if cached and (time.monotonic() - cached[0]) < GEO_TTL_SECONDS:
+        return dict(cached[1][0]) if cached[1] else None
+
+    if _external_network_disabled():
+        return None
+
+    try:
+        with httpx.Client(timeout=4.5, headers={"User-Agent": HTTP_USER_AGENT}) as client:
+            resp = client.get(
+                "https://nominatim.openstreetmap.org/lookup",
+                params={
+                    "osm_ids": osm_key,
+                    "format": "json",
+                    "addressdetails": 1,
+                    "accept-language": "vi",
+                },
+            )
+            resp.raise_for_status()
+            rows = resp.json()
+            if isinstance(rows, list) and rows:
+                formatted = _format_nominatim_row(rows[0], place_id)
+                formatted["place_id"] = f"OSM-{osm_key}"
+                dest_id = destination_id or "custom"
+                if dest_id == "custom":
+                    import travel_store as tstore
+
+                    dest_id = tstore._infer_destination_from_coords(
+                        float(formatted["lat"]), float(formatted["lng"])
+                    )
+                place = build_nominatim_place(formatted, destination_id=dest_id)
+                _GEO_CACHE[cache_key] = (time.monotonic(), [place])
+                return dict(place)
+    except Exception:
+        pass
+    _GEO_CACHE[cache_key] = (time.monotonic(), [])
+    return None
+
+
 def fetch_overpass_pois(
     lat: float,
     lng: float,

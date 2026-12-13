@@ -193,7 +193,7 @@ function TypingDotsBubble({ dotColor }: { dotColor: string }) {
 
 export default function AssistantConciergeScreen() {
   const { theme } = useAppTheme();
-  const { activeDestination, activeTrip, refreshTrips, selectTrip, setActiveTrip } = useTravel();
+  const { profile, activeDestination, activeTrip, refreshTrips, selectTrip, setActiveTrip } = useTravel();
   const { isDesktop, chatMaxWidth } = useDesktopLayout();
 
   const [messages, setMessages] = useState<AssistantMessageV3[]>([]);
@@ -226,18 +226,28 @@ export default function AssistantConciergeScreen() {
     }, 60);
   }, []);
 
+  const activeUserId = profile?.user_id || '';
+
   useEffect(() => {
+    let active = true;
     fetchAssistantHistoryV3()
       .then(list => {
+        if (!active) return;
         setMessages(list);
         setNowRefMs(Date.now());
       })
-      .catch(() => setMessages([]))
+      .catch(() => {
+        if (active) setMessages([]);
+      })
       .finally(() => {
+        if (!active) return;
         setLoading(false);
         scrollToBottom(false);
       });
-  }, [scrollToBottom]);
+    return () => {
+      active = false;
+    };
+  }, [scrollToBottom, activeUserId]);
 
   // Keep newest messages visible smoothly whenever the virtual keyboard appears
   useEffect(() => {
@@ -1190,9 +1200,10 @@ export default function AssistantConciergeScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
+  screen: { flex: 1, minHeight: 0, overflow: 'hidden' },
   chatShell: {
     flex: 1,
+    minHeight: 0,
     width: '100%',
   },
   chatShellDesktop: {
