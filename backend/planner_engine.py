@@ -5936,26 +5936,31 @@ def propose_smart_replan(
                     ai_cands.append(p)
                     seen_ids.add(p["place_id"])
         if eff_scenario == "WEATHER_RAIN" or required_env == "INDOOR":
-            indoor_cats: list[str | None] = sorted(required_cats) if required_cats else [None]
-            for ic in indoor_cats:
-                for p in tstore.query_places(
-                    user_id=user_id,
-                    destination_id=dest_id,
-                    category=ic,
-                    environment="INDOOR",
-                    lat=anchor_lat,
-                    lng=anchor_lng,
-                    radius_km=14.0,
-                    sort="distance",
-                    limit=60,
-                ):
-                    if (
-                        p["category"] in ("SIGHTSEEING", "FOOD", "CAFE", "EXPERIENCE")
-                        and p["place_id"] not in used_place_ids
-                        and p["place_id"] not in seen_ids
+            indoor_cats: list[str | None] = sorted(required_cats) if required_cats else ["CAFE", "SIGHTSEEING", "FOOD"]
+            for radius in (14.0, 28.0):
+                added_indoor = 0
+                for ic in indoor_cats:
+                    for p in tstore.query_places(
+                        user_id=user_id,
+                        destination_id=dest_id,
+                        category=ic,
+                        environment="INDOOR",
+                        lat=anchor_lat,
+                        lng=anchor_lng,
+                        radius_km=radius,
+                        sort="distance",
+                        limit=60,
                     ):
-                        ai_cands.append(p)
-                        seen_ids.add(p["place_id"])
+                        if (
+                            p["category"] in ("SIGHTSEEING", "FOOD", "CAFE", "EXPERIENCE")
+                            and p["place_id"] not in used_place_ids
+                            and p["place_id"] not in seen_ids
+                        ):
+                            ai_cands.append(p)
+                            seen_ids.add(p["place_id"])
+                            added_indoor += 1
+                if added_indoor >= 8:
+                    break
 
         target_obj = (
             next((it for it in planned if it["item_id"] == target_item_id), None)

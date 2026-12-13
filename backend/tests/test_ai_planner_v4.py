@@ -354,25 +354,52 @@ class TestHybridAIPlannerAndAdapt(unittest.TestCase):
         visited_item["status"] = "VISITED"
 
         used_ids = {it.get("place_id") for it in day_items if it.get("place_id")}
-        replacement = next(
-            p for p in self.tstore.query_places(
+        candidate_indoor = [
+            p
+            for cat in ("CAFE", "SIGHTSEEING")
+            for p in self.tstore.query_places(
                 user_id=self.user_id,
                 destination_id="dalat",
+                category=cat,
                 environment="INDOOR",
                 lat=float(visited_item["lat"]),
                 lng=float(visited_item["lng"]),
                 radius_km=14.0,
                 sort="distance",
-                limit=40,
+                limit=60,
             )
-            if p["category"] in ("CAFE", "SIGHTSEEING")
+            if p["category"] in ("CAFE", "SIGHTSEEING", "EXPERIENCE")
             and p["place_id"] not in used_ids
             and self.planner.is_open_for_window(
                 p,
                 self.planner.to_min(planned_item["start_time"]),
-                self.planner.to_min(planned_item["start_time"]) + 45,
+                self.planner.to_min(planned_item["start_time"]) + 60,
             )
-        )
+        ]
+        if not candidate_indoor:
+            candidate_indoor = [
+                p
+                for cat in ("CAFE", "SIGHTSEEING")
+                for p in self.tstore.query_places(
+                    user_id=self.user_id,
+                    destination_id="dalat",
+                    category=cat,
+                    environment="INDOOR",
+                    lat=float(visited_item["lat"]),
+                    lng=float(visited_item["lng"]),
+                    radius_km=28.0,
+                    sort="distance",
+                    limit=60,
+                )
+                if p["category"] in ("CAFE", "SIGHTSEEING", "EXPERIENCE")
+                and p["place_id"] not in used_ids
+                and self.planner.is_open_for_window(
+                    p,
+                    self.planner.to_min(planned_item["start_time"]),
+                    self.planner.to_min(planned_item["start_time"]) + 60,
+                )
+            ]
+        replacement = candidate_indoor[0]
 
         mock_replan = {
             "headline": "Đổi sang quán cà phê trong nhà tránh mưa",

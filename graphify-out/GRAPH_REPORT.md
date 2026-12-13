@@ -1,7 +1,7 @@
 # Graph Report - solo-travelling-assistant  (2026-12-13)
 
 ## Corpus Check
-- 333 files · ~627,358 words
+- 333 files · ~627,432 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 25 file(s) not represented in the graph (top: .xml 11, (none) 4, .example 2)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `875f4c21`
+- Built from commit: `0b9a4bb7`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -178,16 +178,16 @@
 10. `TripWizardModal()` - 53 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `1. Tự động tính "Giờ đến dự kiến" & "Giờ về dự kiến" từ dữ liệu đầu vào` --references--> `TripWizardModal()`  [INFERRED]
-  Updates/2026-12-13-ba-ux-logic-upgrades.md → mobile/src/components/travel/TripWizardModal.tsx
-- `1.1 Standard Sorting System for Search Engine (`Công cụ tìm kiếm`)` --references--> `explorePlacesV3()`  [INFERRED]
-  Updates/2026-12-09-search-engine-sorting.md → mobile/src/services/travel-api.ts
 - `4. Verification (`backend/tests/test_database_metadata.py`)` --references--> `elevation_level()`  [INFERRED]
   Updates/2026-12-11-nightlife-time-scheduling.md → backend/ai_planner.py
+- `1. Tự động tính "Giờ đến dự kiến" & "Giờ về dự kiến" từ dữ liệu đầu vào` --references--> `TripWizardModal()`  [INFERRED]
+  Updates/2026-12-13-ba-ux-logic-upgrades.md → mobile/src/components/travel/TripWizardModal.tsx
 - `Part E — Local `backend/.env` Template & Placeholder API Key Sanitization` --references--> `sanitize_api_key()`  [INFERRED]
   Updates/2026-12-11-nightlife-time-scheduling.md → backend/llm_client.py
 - `3. Tích hợp `location_metadata.py`, `scheduling_state_machine.py` & Ma trận sẵn sàng 5 quy tắc` --references--> `_pick_recovery_candidate()`  [INFERRED]
   Updates/2026-12-12-dalat-outer-zones-and-scheduling-tags.md → backend/scheduling_state_machine.py
+- `1. Làm sạch catalog gốc & Nâng cấp chống trùng (`backend/catalog_import_utils.py`, `backend/data/dalat_rich_catalog.json`)` --references--> `find_duplicate_place()`  [INFERRED]
+  Updates/2026-12-12-dalat-outer-zones-and-scheduling-tags.md → backend/catalog_import_utils.py
 
 ## Import Cycles
 - None detected.
@@ -689,17 +689,17 @@ Nodes (3): concurrency, cancel-in-progress, group
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `4. Tự động tính toán và hiển thị chi phí chính xác khi thêm ẩm thực từ Khám phá` connect `planner_engine.py` to `Travel V3 & Itinerary API`, `auth.py`, `Mobile Travel API & Trip`, `Mobile Home, Search & Detail`?**
-  _High betweenness centrality (0.150) - this node is a cross-community bridge._
+- **Why does `TripWizardModal()` connect `Trip Wizard & Date Picker` to `Theme Tokens & Glass UI`, `travel/context.tsx`, `trip-schedule-calc.ts`, `Mobile Travel API & Trip`, `Mobile Home, Search & Detail`, `PreferredLocationPickerModal`, `Theme Tokens & Glass UI`, `_materialize_ai_trip_days`, `Mobile Root Layout & Auth`?**
+  _High betweenness centrality (0.141) - this node is a cross-community bridge._
 - **What connects `expo/tsconfig.base`, `Backend Integration Requirements (backend/requirements-integration.txt)`, `In-Flight Recommendations Loading State (Đang tải gợi ý...)` to the rest of the system?**
   _21 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `nhat_ai_check.py` be split into smaller, more focused modules?**
   _Cohesion score 0.07928118393234672 - nodes in this community are weakly interconnected._
-- **Why does `TripWizardModal()` connect `Trip Wizard & Date Picker` to `Theme Tokens & Glass UI`, `travel/context.tsx`, `trip-schedule-calc.ts`, `Mobile Travel API & Trip`, `Mobile Home, Search & Detail`, `PreferredLocationPickerModal`, `Theme Tokens & Glass UI`, `_materialize_ai_trip_days`, `Mobile Root Layout & Auth`?**
-  _High betweenness centrality (0.146) - this node is a cross-community bridge._
+- **Why does `4. Tự động tính toán và hiển thị chi phí chính xác khi thêm ẩm thực từ Khám phá` connect `planner_engine.py` to `Travel V3 & Itinerary API`, `auth.py`, `Mobile Travel API & Trip`, `Mobile Home, Search & Detail`?**
+  _High betweenness centrality (0.139) - this node is a cross-community bridge._
 - **Should `Theme Tokens & Glass UI` be split into smaller, more focused modules?**
   _Cohesion score 0.05261261261261261 - nodes in this community are weakly interconnected._
 - **Why does `Missing Desired Locations Bug Fix (`backend/planner_engine.py`, `backend/travel_api.py`, `mobile/src/services/travel-api.ts`, `mobile/src/components/travel/TripWizardModal.tsx`)` connect `_materialize_ai_trip_days` to `ai_planner.py`, `planner_engine.py`, `Trip Wizard & Date Picker`, `to_min()`, `Update 2026-12-10 — 6-Shade Blue Palette, Flat Solid Icons, Button Re-Alignment, Full-Landscape Desktop Previews & Nested `<button>` Fix`?**
-  _High betweenness centrality (0.141) - this node is a cross-community bridge._
+  _High betweenness centrality (0.135) - this node is a cross-community bridge._
 - **Should `FastAPI Entry & Hosting` be split into smaller, more focused modules?**
   _Cohesion score 0.0898021308980213 - nodes in this community are weakly interconnected._
