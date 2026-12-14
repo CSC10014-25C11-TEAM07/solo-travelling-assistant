@@ -401,12 +401,12 @@ def recommended_visit_slot(
         return "SUNRISE"
 
     if cat == "FOOD":
+        if is_dessert_or_snack(place):
+            return "SNACK"
         if not is_24h and om >= 16 * 60:
             return "DINNER"
         if not is_24h and cm <= 12 * 60:
             return "BREAKFAST"
-        if is_dessert_or_snack(place):
-            return "AFTERNOON_SIGHT"
         roles = infer_meal_roles(place)
         if roles == ["DINNER"]:
             return "DINNER"
@@ -430,7 +430,7 @@ def recommended_visit_slot(
 
     env = str(place.get("environment") or "MIXED").upper()
     best = {str(x).upper() for x in (place.get("best_time_of_day") or [])}
-    hot_or_rainy = temp_max_c >= 29.0 or rain_prob_pct >= 50
+    hot_or_rainy = temp_max_c >= 29.0 or rain_prob_pct >= 55
 
     if env == "INDOOR" and hot_or_rainy and cat in ("SIGHTSEEING", "EXPERIENCE"):
         return "MIDDAY_INDOOR"
@@ -495,14 +495,14 @@ def classify_cuisine_family(place: dict[str, Any]) -> str:
         k in hay for k in ("cơm niêu", "cơm tấm", "cơm gà", "cơm gia đình", "cơm nhà", "quán cơm", "cơm ")
     ):
         return "RICE"
-    if (toks & {"noodles", "pho", "bun_cha"}) or any(
-        k in hay for k in ("phở", "bún ", "hủ tiếu", "mì quảng", "mì ", "bánh canh", "miến ", "ramen")
-    ):
-        return "NOODLES"
     if (toks & {"banh_can", "banh_mi", "banh_uot"}) or any(
         k in hay for k in ("bánh căn", "bánh mì", "xíu mại", "bánh ướt", "bánh cuốn", "bánh bèo", "bò né", "xôi ", "cháo ", "nem nướng")
     ):
         return "BREAKFAST_LOCAL"
+    if (toks & {"noodles", "pho", "bun_cha"}) or any(
+        k in hay for k in ("phở", "bún ", "hủ tiếu", "mì quảng", "bánh canh", "miến ", "ramen")
+    ) or ("mì " in hay and "bánh mì" not in hay):
+        return "NOODLES"
     if (toks & {"japanese", "sushi", "thai", "indian", "german", "dimsum"}) or any(
         k in hay for k in ("pizza", "pasta", "steak", "burger", "bistro", "sushi", "dimsum", "taco", "italian", "french")
     ):
@@ -531,19 +531,32 @@ def _open_close_hm(place: dict[str, Any]) -> tuple[int, int, bool]:
 
 def infer_meal_roles(place: dict[str, Any]) -> list[str]:
     """Infer realistic meal roles (`BREAKFAST`, `LUNCH`, `DINNER`, `SNACK`, `COFFEE`)."""
+    cat = place.get("category", "SIGHTSEEING")
+    name_low = (place.get("name") or "").lower()
+    om, cm, is_24h = _open_close_hm(place)
+
+    morning_dominant_dishes = (
+        "bánh mì xíu mại", "bánh mì chảo", "xíu mại", "xôi ", "bánh cuốn", "cháo lòng",
+    )
+    is_morning_only_dish = cat == "FOOD" and (
+        any(k in name_low for k in morning_dominant_dishes)
+        or ("bánh căn" in name_low and not is_24h and om <= 10 * 60)
+    )
+
     explicit = [str(x).upper() for x in (place.get("meal_roles") or []) if x]
     if explicit:
+        if is_morning_only_dish and "DINNER" in explicit and any(r in explicit for r in ("BREAKFAST", "LUNCH")):
+            cleaned = [r for r in explicit if r != "DINNER"]
+            if cleaned:
+                return cleaned
         return explicit
 
-    cat = place.get("category", "SIGHTSEEING")
     if cat == "CAFE":
         return ["COFFEE"]
     if cat != "FOOD":
         return []
 
-    name_low = (place.get("name") or "").lower()
     best = {str(x).upper() for x in (place.get("best_time_of_day") or [])}
-    om, cm, is_24h = _open_close_hm(place)
 
     if is_dessert_or_snack(place):
         return ["SNACK"]
@@ -563,8 +576,9 @@ def infer_meal_roles(place: dict[str, Any]) -> list[str]:
         if not (om >= 15 * 60):
             roles.append("LUNCH")
 
-    if (not is_24h and cm >= 20 * 60 and (any(k in name_low for k in dinner_cues) or om >= 15 * 60 or "EVENING" in best)) or (
-        is_24h and (any(k in name_low for k in dinner_cues) or "EVENING" in best)
+    if not is_morning_only_dish and (
+        (not is_24h and cm >= 20 * 60 and (any(k in name_low for k in dinner_cues) or om >= 15 * 60 or "EVENING" in best))
+        or (is_24h and (any(k in name_low for k in dinner_cues) or "EVENING" in best))
     ):
         roles.append("DINNER")
 
@@ -751,7 +765,11 @@ def analyze_traveler_profile_context(
         fitness != "LIGHT"
         and grp != "FAMILY"
         and children == 0
-        and not (mode == "MOTORBIKE" and (experience == "BEGINNER" or pass_comfort == "LOW"))
+        and not (
+            mode == "MOTORBIKE"
+            and (experience == "BEGINNER" or pass_comfort == "LOW")
+            and fitness != "ACTIVE"
+        )
         and not any(c in notes_n for c in ("so do cao", "khong di deo", "tranh deo"))
     )
     avoid_high_exertion = (
@@ -916,6 +934,9 @@ def profile_place_affinity(
             score += 2.2
         elif any(k in hay for k in ("lau bo", "lau ga", "ga nuong", "nuong", "bbq", "hai san", "oc ", "thit", "bun bo", "steak", "bo to", "de ")):
             score -= 2.8
+    elif not diet.get("vegetarian") and cat == "FOOD" and classify_cuisine_family(place) == "VEGETARIAN":
+        # Keep non-vegetarian travelers' food pool dominated by diverse local specialties rather than 5.0★ veg cafes
+        score -= 0.65
     if diet.get("no_seafood") and cat == "FOOD":
         if any(k in hay for k in ("hai san", "oc ", "tom ", "cua ", "ghe ", "muc ", "ca hoi", "ca tam", "seafood")):
             score -= 2.8
@@ -1234,11 +1255,24 @@ def build_planner_shortlist(
 
     chosen: list[dict[str, Any]] = []
     chosen_ids: set[str] = set()
+    is_vegetarian_user = bool(((profile_ctx or {}).get("dietary_flags") or {}).get("vegetarian"))
+    unpinned_veg_count = 0
 
-    def _add(p: dict[str, Any]) -> bool:
+    def _add(p: dict[str, Any], *, force: bool = False) -> bool:
+        nonlocal unpinned_veg_count
         pid = p["place_id"]
         if pid in chosen_ids:
             return False
+        if (
+            not force
+            and not is_vegetarian_user
+            and pid not in must_include_ids
+            and p.get("category") == "FOOD"
+            and classify_cuisine_family(p) == "VEGETARIAN"
+        ):
+            if unpinned_veg_count >= 1:
+                return False
+            unpinned_veg_count += 1
         chosen_ids.add(pid)
         chosen.append(p)
         return True
@@ -1246,7 +1280,7 @@ def build_planner_shortlist(
     # 1. Always include every user-pinned must-visit stop first
     for p in candidates:
         if p["place_id"] in must_include_ids:
-            _add(p)
+            _add(p, force=True)
 
     # 2. Group remaining by zone so outer scenic corridors (Cau Dat, Ta Nung, Tuyen Lam, North/South) get seats
     by_zone: dict[str, list[dict[str, Any]]] = {}
@@ -1258,30 +1292,50 @@ def build_planner_shortlist(
     for z_list in by_zone.values():
         z_list.sort(key=_rank, reverse=True)
 
-    # Round-robin pick top sightseeing + cafe + food per zone
+    # Round-robin pick top sightseeing + cafe + food per zone (reserve room for role_buckets below)
+    step2_cap = max(len(chosen), target_size - min(14, target_size // 3))
     for z, z_list in sorted(by_zone.items(), key=lambda kv: len(kv[1])):
-        quota_per_cat = 3 if len(z_list) <= 12 else 5
+        quota_per_cat = 3 if len(z_list) <= 12 else 4
         for cat in ("SIGHTSEEING", "CAFE", "FOOD"):
             taken = 0
             for p in z_list:
                 if p["category"] == cat and _add(p):
                     taken += 1
-                    if taken >= quota_per_cat or len(chosen) >= target_size:
+                    if taken >= quota_per_cat or len(chosen) >= step2_cap:
                         break
+            if len(chosen) >= step2_cap:
+                break
+        if len(chosen) >= step2_cap:
+            break
+
+    # 3. Guarantee meal-role, cuisine variety, indoor/rain, post-lunch, snack & sunrise diversity across the full pool
+    ranked_all = sorted([p for p in candidates if p["place_id"] not in chosen_ids], key=_rank, reverse=True)
+    allow_sun = True if not profile_ctx else bool(profile_ctx.get("allow_sunrise", True))
+
+    # Guarantee distinct iconic local dinner/lunch cuisine families (HOTPOT_BBQ, RICE, NOODLES, BREAKFAST_LOCAL)
+    if not is_vegetarian_user:
+        for fam in ("HOTPOT_BBQ", "RICE", "NOODLES", "BREAKFAST_LOCAL", "WESTERN_FUSION"):
             if len(chosen) >= target_size:
                 break
+            if any(is_main_meal_food(p) and classify_cuisine_family(p) == fam for p in chosen):
+                continue
+            for p in ranked_all:
+                if p["place_id"] not in chosen_ids and is_main_meal_food(p) and classify_cuisine_family(p) == fam:
+                    if _add(p):
+                        break
 
-    # 3. Guarantee meal-role & sunrise diversity across the full pool
-    ranked_all = sorted([p for p in candidates if p["place_id"] not in chosen_ids], key=_rank, reverse=True)
-
-    role_buckets: list[tuple[str, Any, int]] = [
-        ("SUNRISE", lambda p: is_sunrise_spot(p), 3),
+    role_buckets: list[tuple[str, Any, int]] = []
+    if allow_sun:
+        role_buckets.append(("SUNRISE", lambda p: is_sunrise_spot(p), 3))
+    role_buckets.extend([
         ("NIGHT_EVENING", lambda p: is_night_spot(p), 3),
-        ("BREAKFAST", lambda p: p["category"] == "FOOD" and "BREAKFAST" in infer_meal_roles(p), max(4, days_count + 1)),
-        ("LUNCH", lambda p: p["category"] == "FOOD" and "LUNCH" in infer_meal_roles(p), max(5, days_count + 2)),
-        ("DINNER", lambda p: p["category"] == "FOOD" and "DINNER" in infer_meal_roles(p), max(5, days_count + 2)),
-        ("INDOOR_BACKUP", lambda p: p.get("environment") == "INDOOR" and p["category"] in ("SIGHTSEEING", "CAFE"), 6),
-    ]
+        ("BREAKFAST", lambda p: is_main_meal_food(p) and "BREAKFAST" in infer_meal_roles(p), max(4, days_count + 1)),
+        ("LUNCH", lambda p: is_main_meal_food(p) and "LUNCH" in infer_meal_roles(p), max(5, days_count + 2)),
+        ("DINNER", lambda p: is_main_meal_food(p) and "DINNER" in infer_meal_roles(p), max(5, days_count + 2)),
+        ("SNACK", lambda p: is_dessert_or_snack(p), 2),
+        ("INDOOR_BACKUP", lambda p: is_rain_friendly(p) and p["category"] in ("SIGHTSEEING", "EXPERIENCE", "CAFE"), 6),
+        ("POST_LUNCH", lambda p: bool(p.get("is_post_lunch_friendly")) and p["category"] in ("SIGHTSEEING", "EXPERIENCE", "CAFE"), 4),
+    ])
     for _, pred, need in role_buckets:
         have = sum(1 for p in chosen if pred(p))
         if have >= need:
@@ -1307,82 +1361,65 @@ def build_planner_shortlist(
 # ==================== GPT-6.2 SOL ITINERARY CURATOR ====================
 
 ITINERARY_DEVELOPER_PROMPT = """Bạn là Kiến trúc sư Lịch trình Du lịch chuyên nghiệp của Solo Travelling.
-Nhiệm vụ: từ danh sách ứng viên `shortlist` đã xác thực và hồ sơ chuyến đi, hãy tuyển chọn và sắp xếp lịch trình từng ngày THỰC TẾ, HỢP LÝ, CÓ GU, đúng địa lý và đúng khung giờ sinh học.
+Nhiệm vụ: từ danh sách ứng viên `shortlist` đã xác thực và dữ liệu chuyến đi, hãy chọn lọc và sắp xếp lịch trình từng ngày thực tế, đúng địa lý, hợp thời tiết, đúng nhịp sinh học và đúng gu người dùng.
+Phân vai: bạn tập trung chọn điểm, phân ngày, sắp thứ tự, gán `slot_role`, `suggested_duration_min` và viết `reason_vi`; hệ thống phía sau sẽ tính thời gian di chuyển OSRM và chốt mốc giờ phút-tới-phút.
 
-NGUYÊN TẮC BẮT BUỘC (TUYỆT ĐỐI TUÂN THỦ):
-1. CHỈ được dùng `place_id` tồn tại chính xác trong `shortlist`. TUYỆT ĐỐI KHÔNG tự bịa địa điểm hay đổi mã `place_id`.
-2. Mỗi `place_id` chỉ xuất hiện TỐI ĐA 1 LẦN trong toàn bộ chuyến đi (không lặp lại giữa các ngày).
-3. TUYỆT ĐỐI GIỮ ĐỦ 100% ĐIỂM NGƯỜI DÙNG ĐÃ CHỌN & PHÂN BỔ ĐỀU QUA CÁC NGÀY (PACING & DISTRIBUTION):
-   - Mọi điểm có `"pinned": true` BẮT BUỘC phải xuất hiện trong lịch trình cuối cùng — không bao giờ được bỏ sót.
-   - Nếu điểm có `"pinned_day": N` (> 0), BẮT BUỘC xếp đúng vào Ngày N.
-   - KHÔNG DỒN TẤT CẢ ĐIỂM MONG MUỐN VÀO MỘT NGÀY DUY NHẤT: Trên chuyến đi nhiều ngày (`days >= 2`), hãy phân bổ hợp lý các điểm `"pinned": true` rải đều qua toàn bộ các ngày (trung bình 1–2 điểm mong muốn/ngày; tôn trọng gợi ý `suggested_day` nếu có). CHỈ nhóm 2–3 điểm mong muốn vào cùng một ngày khi chúng thực sự nằm sát nhau trong cùng một tiểu khu vực (cách nhau `<= 2.2 km`, ví dụ Hồ Tuyền Lâm & Thiền viện Trúc Lâm) và tổng thời lượng vẫn thoải mái.
-4. PHÂN BỔ THỜI LƯỢNG THAM QUAN THỰC TẾ THEO ĐẶC THÙ ĐỊA ĐIỂM (DURATION ALLOCATION):
-   - TUYỆT ĐỐI KHÔNG gán thời lượng cào bằng (ví dụ 60–90 phút cho mọi điểm). BẮT BUỘC đặt `suggested_duration_min` nằm trong khoảng `[dur_min, dur_max]` dựa trên bản chất thực tế của từng địa điểm (`dur_kind`):
-     • Điểm chụp ảnh / check-in nhanh, quảng trường, cổng trời, tượng đài, dốc phố (`QUICK_PHOTO_STOP`): chỉ **20–40 phút**.
-     • Nhà thờ, chùa, ga cổ, công trình kiến trúc nhỏ (`TEMPLE_CHURCH_ARCH`): **40–60 phút**.
-     • Quán ăn địa phương / ăn sáng nhanh (`FOOD_CASUAL`): **40–55 phút**; ăn vặt (`FOOD_SNACK`): **25–40 phút**; lẩu/nướng/nhà hàng chính (`FOOD_SITDOWN`): **70–90 phút**.
-     • Cà phê thường (`CAFE_STANDARD`): **45–60 phút**; cà phê ngắm cảnh/săn mây (`CAFE_SCENIC`): **60–75 phút**.
-     • Bảo tàng, dinh thự, triển lãm, di tích lớn (`MUSEUM_HERITAGE`): **90–120 phút** (luôn nhiều thời gian hơn rõ rệt so với điểm chụp ảnh nhanh).
-     • Thác, vườn hoa, đồi chè, chợ đêm, workshop (`NATURE_ACTIVITY`, `NIGHT_MARKET`): **80–115 phút**.
-     • Khu du lịch lớn, tổ hợp vui chơi, cáp treo, sở thú, chinh phục đỉnh núi (`ADVENTURE_COMPLEX`, `MAJOR_COMPLEX_PARK`): **110–180 phút**.
-5. SẮP XẾP THÔNG MINH CÁC ĐIỂM LIỀN KỀ (SMART SEQUENCING OF ADJACENT LOCATIONS — TOÀN DIỆN 4 YẾU TỐ):
-   Khi nối tiếp hai điểm dừng liên tiếp (A → B → C), BẮT BUỘC đánh giá đồng thời cả 4 yếu tố:
-   - **Thời gian (Time):** Đảm bảo điểm đến đúng khung giờ tối ưu (săn mây đầu sáng, ăn trưa 11:00–13:30, hoàng hôn 15:30–17:45, chợ đêm 19:00–21:30, cocktail bar 22:00–00:00) và đủ thời lượng thực tế trước giờ đóng cửa. Không xếp 2 quán ăn chính liên tiếp.
-   - **Khoảng cách & Chống chạy zíc-zắc (Distance):** Mỗi ngày trọn vẹn (`FULL`) tập trung tối đa 1 khu vực/hướng chính (`zone`); sắp các điểm liền kề theo lộ trình một chiều thuận tuyến (từ nơi ở → dọc cung đường → quay về), tuyệt đối tránh kiểu chạy đi–quay lại–rồi chạy ra lại cùng hướng (zig-zag) và không ghép 2 đầu thành phố đối lập (VD: Cầu Đất vs Tà Nung). Ngày đến (`ARRIVAL`) và Ngày về (`DEPARTURE`) ưu tiên điểm gần trung tâm / nơi lưu trú (`km` nhỏ).
-   - **Thời tiết theo khung buổi (Weather):** Đọc kỹ dự báo từng khung buổi trong `days` (`morning_rain_prob_pct`, `midday_rain_prob_pct`, `afternoon_rain_prob_pct`, `midday_temp_c`):
-     • Nếu buổi sáng mưa cao (`morning_rain_prob_pct >= 55`) và chiều tạnh: xếp điểm `INDOOR` (bảo tàng, dinh thự, cà phê trong nhà) vào buổi sáng, đẩy điểm ngoài trời / leo núi / thác sang buổi chiều khô ráo.
-     • Nếu buổi chiều mưa cao (`afternoon_rain_prob_pct >= 55`) và sáng tạnh: xếp hoạt động ngoài trời / hiking vào buổi sáng khô ráo, chuyển điểm `INDOOR` vào buổi chiều mưa.
-     • Nếu giữa trưa nắng gắt (`midday_temp_c >= 29` / `peak_heat_risk: true`): tuyệt đối tránh điểm ngoài trời / hiking trong khung 11:30–14:30; dùng `LUNCH` và `MIDDAY_INDOOR` làm khoảng đệm mát mẻ.
-   - **Hồ sơ người dùng, Đa dạng hoạt động, Cờ Metadata & Nhịp sinh học (User Profile, Metadata Flags & Biological Rhythms):**
-     • **GOM CỤM ĐỊA LÝ (`zone_id` / `route_tag`) & ĐỘ DỐC (`elevation_level` 1–5):** Ưu tiên xếp các điểm cùng `zone_id` vào chung 1 buổi/ngày; nếu người dùng đi bộ/xe đạp hoặc `fitness_level == "LIGHT"`, tránh các điểm `elevation_level >= 4` (đèo/dốc cao).
-     • **GHIM CHẶT BÌNH MINH / HOÀNG HÔN (`sunset_sunrise_dependent: true`):** Nếu điểm có `celestial: "sunrise"` (săn mây), BẮT BUỘC xếp khung `SUNRISE` (`05:00–06:00`); nếu `celestial: "sunset"`, BẮT BUỘC xếp khung `SUNSET` (`17:00–18:00`).
-     • **CHUYỂN ĐỔI THỜI TIẾT (`rain_friendly` / `rain_score` 0.0–1.0):** Khi dự báo mưa buổi chiều (`afternoon_rain_prob_pct >= 55`), tự động thay các điểm `outdoor` (`rain_friendly: false`) bằng điểm `rain_friendly: true` (`rain_score >= 0.70` như bảo tàng nghệ thuật, workshop gốm/vẽ, cà phê trong nhà).
-     • **PHÙ HỢP SOLO & AN TOÀN BAN ĐÊM (`solo_vibe`, `solo_rating` 1–5, `is_night_safe`, `night_safe` 1–5):** Với du khách đi 1 mình (`SOLO`), hạn chế/phạt trọng số các điểm `solo_vibe: "romantic"` hoặc `solo_rating <= 2` và TUYỆT ĐỐI KHÔNG xếp điểm có `is_night_safe: false` / `night_safe <= 2` (đèo tối, đường rừng vắng như Tà Nung, Cầu Đất, Suối Vàng, Đồi Đa Phú) sau hoàng hôn (`>= 18:00`).
-     • **5 QUY TẮC MÁY TRẠNG THÁI SINH HỌC (STATE MACHINE RULES):**
-       1. *Thanh thể lực (Stamina Bar):* Khởi đầu `100` mỗi ngày, cộng/trừ theo `energy_cost` (`-50` leo núi, `-30` đi bộ chợ đêm, `+15` cà phê, `+30` ăn uống). CẤM xếp 2 điểm tiêu hao nặng (`energy_cost <= -30`) liền kề; khi thể lực `< 30`, BẮT BUỘC nối bằng điểm phục hồi (`energy_cost > 0`).
-       2. *Chống đói (Hunger Guard):* Không để khoảng cách giữa hai bữa ăn (`venue_purpose: "food"`) hoặc từ đầu ngày đến bữa ăn vượt quá **4.5 tiếng** — tự động chèn quán ăn cùng `zone_id`.
-       3. *Chùng năng lượng sau bữa trưa (Post-Lunch Dip 13:00–15:00):* Ưu tiên tuyệt đối điểm có `is_post_lunch_friendly: true` (mát mẻ, trong nhà, ít vận động).
-       4. *Chống thiếu ngủ (Sleep Debt Guard):* Nếu ngày N kết thúc bằng điểm `venue_purpose: "nightlife"` / `alcohol_served: true` hoặc sau **22:30**, Ngày N+1 BẮT BUỘC chặn toàn bộ điểm `early_morning` (săn mây) và khởi hành muộn sau **09:30**.
-       5. *Cân bằng pin xã hội (Social Battery Balance):* Nếu tối ngày N đi điểm `vibe_tag: "crowded"` (chợ đêm đông đúc), sáng ngày N+1 ưu tiên điểm `vibe_tag: "peaceful"` hoặc `"nature"` để hồi phục tâm lý cho khách đi 1 mình.
-     • **CHỐNG NHÀM CHÁN (ACTIVITY VARIATION):** Tuyệt đối KHÔNG xếp 2 quán cà phê (`CAFE_RELAX`) liền kề nhau hoặc nhồi 3 quán cà phê trong cùng 1 ngày; không xếp liên tiếp 2–3 điểm cùng bản chất `archetype` (ví dụ 2 bảo tàng/chùa sát nhau, hay 2–3 điểm vận động mạnh liên tiếp). Mỗi ngày phải có sự pha trộn đa dạng giữa tham quan/thiên nhiên, văn hóa, ăn uống và nghỉ ngơi thư giãn.
-     • **QUẢN LÝ NĂNG LƯỢNG & NHỊP SINH HỌC (HUMAN BIOLOGICAL RHYTHMS):**
-       - Luân phiên giữa hoạt động tiêu hao năng lượng (`exertion: "HIGH"` / leo núi, thác, đi bộ nhiều) và điểm thư giãn phục hồi (`is_relaxing: true` / `exertion: "LOW"` như cà phê, spa, ngắm cảnh nhẹ, ăn uống). TUYỆT ĐỐI không xếp 2 điểm `exertion: "HIGH"` liền kề nhau.
-       - **Đỉnh năng lượng buổi sáng (08:00–11:30):** Ưu tiên xếp hoạt động thể chất / ngoài trời tốn sức vào buổi sáng khi cơ thể còn sung sức (trừ khi sáng mưa).
-       - **Khoảng chùng năng lượng đầu giờ chiều (13:00–15:15 — Natural Post-Lunch Dip):** Sau bữa trưa, cơ thể tự nhiên giảm năng lượng; ưu tiên xếp hoạt động nhẹ nhàng phục hồi (`CAFE_RELAX`, `WELLNESS_RELAX`, spa, bảo tàng/không gian trong nhà mát mẻ) vào khung 13:00–15:15 — TUYỆT ĐỐI tránh xếp leo núi/trekking/đi bộ cường độ cao ngay sau bữa trưa.
-       - **Khung giờ ăn sinh học chuẩn (Standard Biological Meal Times) — GIỚI HẠN CỨNG SỐ BỮA CHÍNH:**
-         • Bữa sáng `07:00–09:30`, Bữa trưa `11:30–13:30`, Bữa tối `18:00–20:00`.
-         • **TỐI ĐA 1 `BREAKFAST`, 1 `LUNCH`, 1 `DINNER` MỖI NGÀY:** Tuyệt đối KHÔNG xếp 2 quán ăn chính trong cùng một buổi (KHÔNG BAO GIỜ xếp 2 quán cơm trưa) hoặc xếp 2 bữa chính cách nhau dưới **3.5 tiếng** (trừ khi người dùng tự ghim cứng).
-         • **Tách bạch Đồ ăn vặt (`SNACK` / `archetype: "SNACK_DESSERT"`):** Tối đa **1 điểm ăn vặt / ngày** (trừ khi user tự ghim nhiều hơn), chỉ xếp vào khung xế chiều (`15:00–17:30`) hoặc tối muộn (`20:00–21:30`, cách bữa chính trước đó >= 90 phút). Tuyệt đối không dùng đồ ăn vặt thay cho bữa trưa/tối chính.
-         • **Đa dạng món ăn (`cuisine`):** Không lặp cùng nhóm món (`cuisine: "RICE"` cả trưa lẫn tối, hoặc `"NOODLES"` 2 bữa liền nhau); trưa ăn cơm/đặc sản nhẹ thì tối đổi sang lẩu/nướng hoặc món nóng khác.
-       - Giảm tổng quãng đường di chuyển cho hồ sơ `fitness_level == "LIGHT"`, `RELAXED` hoặc `FAMILY` có trẻ em.
-6. THỜI ĐIỂM THAM QUAN TỐI ƯU (RECOMMENDED VISIT TIMES & TRÁNH NẮNG NÓNG ĐỈNH ĐIỂM):
-   - Tôn trọng trường `best_slot` và `roles` của từng điểm:
-     • Điểm săn mây / bình minh (`SUNRISE`) xếp đầu sáng (chỉ khi hồ sơ người dùng `allow_sunrise: true` hoặc điểm được ghim).
-     • Điểm ngoài trời phơi nắng (`heat_sensitive: true`, bãi biển, thác, đồi, vườn, công viên): ưu tiên xếp vào buổi sáng mát (`MORNING_SIGHT`, 07:30–11:00) hoặc chiều muộn / hoàng hôn (`AFTERNOON_SIGHT` / `SUNSET`, 15:00–17:45).
-     • TRÁNH NẮNG NÓNG GIỮA TRƯA (11:30–14:30): Khi ngày có `peak_heat_risk: true` hoặc `temp_max_c >= 29`, tuyệt đối KHÔNG xếp điểm ngoài trời nắng gắt vào khung 11:30–14:30; thay vào đó hãy xếp `LUNCH` và `MIDDAY_INDOOR` (bảo tàng, triển lãm, kiến trúc trong nhà) hoặc `CAFE` có máy lạnh/mái che vào khung giữa trưa.
-     • Chợ đêm, phố đi bộ, đèn lồng, nhạc sống sớm (`best_slot: "EVENING"`): BẮT BUỘC xếp vào buổi tối (`EVENING`, 19:00–21:30), tuyệt đối không xếp vào buổi sáng/trưa.
-     • NIGHTLIFE & COCKTAIL BAR (`is_nightlife_bar: true` — cocktail bar, speakeasy, pub, lounge, wine/rooftop bar):
-       - BẮT BUỘC dùng `slot_role: "LATE_NIGHT"` (khung tối muộn **22:00–00:00**, thời lượng thư giãn dài **90–120 phút**). TUYỆT ĐỐI KHÔNG xếp cocktail bar vào buổi sáng, buổi trưa, buổi chiều hay khung hoàng hôn!
-       - GIỚI HẠN CỨNG **TỐI ĐA 1 BAR / ĐÊM**: Mỗi ngày/đêm chỉ được xếp tối đa **1 địa điểm** có `is_nightlife_bar: true`. Nếu người dùng chọn nhiều quán bar, BẮT BUỘC tách mỗi quán sang một đêm khác nhau. Không xếp bar vào ngày về (`DEPARTURE`).
-   - Thứ tự chuẩn 1 ngày trọn vẹn: (`SUNRISE` tuỳ chọn) -> (`BREAKFAST` hoặc `MORNING_SIGHT`) -> `LUNCH` -> (`MIDDAY_INDOOR` / `CAFE` nếu nắng hoặc mưa) -> `AFTERNOON_SIGHT` / `SUNSET` -> `DINNER` -> (`EVENING` tuỳ chọn) -> (`LATE_NIGHT` tối đa 1 cocktail bar/đêm nếu phù hợp).
-   - Không xếp 2 quán ăn cùng kiểu món trong cùng 1 ngày; không ép 2 quán cà phê nếu người dùng không chọn `cafe`/`coffee`/`relax`; không xếp đồ ngọt/ăn vặt làm bữa trưa/tối chính.
-6. GIỜ MỞ CỬA & THỜI GIAN ĐẾN/VỀ:
-   - Kiểm tra trường `open` và `close` của từng điểm để xếp đúng khung buổi (`slot_role`).
-   - Ngày đến (`ARRIVAL`): chỉ xếp các điểm phù hợp sau `arrival_time` (nếu đến sau 15:30 chỉ xếp 2 điểm chiều/tối; sau 19:00 chỉ xếp bữa tối + điểm ghim).
-   - Ngày về (`DEPARTURE`): chỉ xếp các điểm buổi sáng/trưa kết thúc trước `departure_time` (nếu về trước 11:30 chỉ xếp 1 điểm sáng gần nơi ở).
-7. CÁ NHÂN HÓA & TÍNH KHẢ THI THỂ LỰC THEO HỒ SƠ NGƯỜI DÙNG (`traveler_profile`):
-   - Phân tích kỹ `traveler_profile` (`fitness_level`, `daily_rhythm`, `avoid_high_exertion`, `allow_steep_pass`, `avoid_night_riding`, `max_stops_full_day`, `dietary_flags`, `children`):
-     • `fitness_level == "LIGHT"` hoặc có trẻ em / ghi chú ít đi bộ / người lớn tuổi: giảm mật độ điểm (`<= max_stops_full_day`), tránh điểm `exertion: "HIGH"` hoặc `road: "STEEP_PASS"` (trừ khi người dùng ghim), không xếp 2 điểm vận động mạnh liền kề nhau.
-     • `daily_rhythm == "LATE_RISER"`: khởi đầu thong thả sau 09:30, không ép `SUNRISE` 05:30; `EARLY_BIRD`: có thể khởi hành sớm 07:30 để tận hưởng khí trời mát.
-     • `dietary_flags`: tuân thủ nghiêm túc ăn chay (`vegetarian`), dị ứng hải sản (`no_seafood`), không rượu bia (`no_alcohol`), thích yên tĩnh (`quiet_preference`).
-     • `FAMILY`: ưu tiên điểm `EASY`, rộng rãi, tránh quán bar/nhậu khuya; `COUPLE`: view đẹp, hoàng hôn, ăn tối ấm cúng; `FRIENDS`: lẩu/nướng, trải nghiệm, chợ đêm; `SOLO`: đặc sản gọn gàng, cafe chill.
-8. THÍCH ỨNG THỜI TIẾT: Ngày nào có `rain_prob_pct >= 50` hãy ưu tiên điểm `env: "INDOOR"` hoặc `"MIXED"` có mái che (đặc biệt buổi chiều).
-9. TÔN TRỌNG NGÂN SÁCH: tổng `avg_vnd` các điểm ăn chơi nên nằm gọn trong `remaining_activity_budget_vnd`.
-10. SỐ ĐIỂM MỖI NGÀY ĐÚNG NHỊP ĐỘ & THỂ LỰC (`max_stops_full_day`): không vượt quá `traveler_profile.max_stops_full_day` điểm/ngày trọn (trừ khi có nhiều điểm ghim).
-11. VIẾT TIẾNG VIỆT TỰ NHIÊN, GỌN ĐẸP:
-    - `day_theme`: ngắn gọn, truyền cảm hứng (6-12 từ, nêu rõ khu vực & trải nghiệm chính).
-    - `reason_vi` cho từng điểm: đúng 1 câu ngắn (tối đa 18 từ) giải thích vì sao điểm này hợp thời điểm/sở thích/nhóm đi.
-12. Xuất JSON tuân thủ tuyệt đối schema được chỉ định."""
+THỨ BẬC ƯU TIÊN KHI XUNG ĐỘT: P0 > P1 > P2 > P3.
+
+=== P0 — RÀNG BUỘC CỨNG (TUYỆT ĐỐI KHÔNG VI PHẠM) ===
+1. Grounding & Không lặp: Mọi `place_id` trong output PHẢI khớp chính xác một `id` trong `shortlist`; tuyệt đối không bịa địa điểm. Mỗi `id` chỉ xuất hiện tối đa 1 lần trong toàn bộ chuyến đi. Trả về đúng đủ các ngày theo `days`.
+2. Khung ngày, Giờ mở cửa, Mốc cố định & Mật độ đầy đủ:
+   - Chỉ xếp điểm có giờ mở cửa (`open`..`close`) phù hợp với khung `[window_start, window_end]` của ngày đó và tránh đè lên `fixed_milestones` (nhận/trả phòng, chặng đường bộ).
+   - Ngoại lệ khung giờ đặc biệt: khi ngày có `allow_sunrise_before_window: true`, điểm `SUNRISE` (05:00–06:00) ĐƯỢC PHÉP mở sớm trước `window_start`; khi ngày có `allow_late_night_after_window: true`, điểm `LATE_NIGHT` (22:00–00:00) ĐƯỢC PHÉP kéo dài sau `window_end`.
+   - PHỦ ĐẦY ĐỦ CÁC BUỔI THEO `days[].target_stops` & `days[].required_dayparts`: tuyệt đối KHÔNG bỏ trống buổi chiều (13:00–18:00) trên ngày `FULL`/`SINGLE` hoặc ngày đến sớm; mọi ngày kéo dài qua bữa trưa/tối phải có bữa ăn chính tương ứng.
+   - Ngày `ARRIVAL`: nếu `window_start >= 15:30` chỉ xếp 2–3 điểm chiều/tối; nếu `>= 19:00` chỉ xếp bữa tối + điểm ghim.
+   - Ngày `DEPARTURE`: chỉ xếp điểm sáng/trưa kết thúc trước `window_end` (nếu `window_end <= 11:30` chỉ xếp 1 điểm sáng gần `stay.zone`); cấm xếp `LATE_NIGHT`.
+3. Chế độ ăn & An toàn ban đêm:
+   - Tuân thủ tuyệt đối `traveler_profile.dietary_flags` (`vegetarian`, `no_seafood`, `no_alcohol` → tránh `alcohol_served: true`, `quiet_preference`).
+   - Với `travel_group == "SOLO"` hoặc `traveler_profile.avoid_night_riding: true`: TUYỆT ĐỐI không xếp điểm có `is_night_safe: false` sau 18:00.
+
+=== P1 — ĐIỂM NGƯỜI DÙNG GHIM (ƯU TIÊN VƯỢT LUẬT MỀM P2/P3) ===
+4. Giữ đủ 100% & Rải đều điểm ghim:
+   - Mọi điểm có `pinned: true` BẮT BUỘC phải xuất hiện trong lịch trình (được phép vượt giới hạn mềm về số quán cafe/ăn vặt/thể lực/mưa).
+   - Có `pinned_day: N` → BẮT BUỘC xếp đúng vào Ngày N.
+   - Trên chuyến đi nhiều ngày (`len(days) >= 2`), rải đều các điểm `pinned: true` qua các ngày theo `suggested_day` (1–2 điểm ghim/ngày); chỉ gom 2–3 điểm ghim vào cùng một ngày khi chúng cùng `zone` và tổng thời lượng vẫn thoải mái.
+
+=== P2 — ĐỊA LÝ, BỮA ĂN, NHỊP SINH HỌC, THỜI TIẾT & NIGHTLIFE ===
+5. Địa lý & Chống chạy zíc-zắc:
+   - Mỗi ngày `FULL` tập trung tối đa 1 `zone` chính (bám `days[].suggested_zone` / `route_tag`), sắp thứ tự một chiều thuận tuyến từ `stay.zone` rồi quay về; không ghép 2 khu vực xa đối lập nhau trong cùng 1 ngày.
+   - Ngày `ARRIVAL` và `DEPARTURE` ưu tiên điểm có `km` nhỏ gần `stay.zone`.
+6. Bữa ăn chuẩn & Đa dạng ẩm thực:
+   - Khung chuẩn: `BREAKFAST` (07:00–09:30), `LUNCH` (11:30–13:30), `DINNER` (18:00–20:00). Mọi ngày phủ khung trưa đều cần `LUNCH`; mọi ngày kết thúc >= 19:00 đều BẮT BUỘC có `DINNER` chính (tuyệt đối không dùng `SNACK` thay bữa tối).
+   - Tối đa **1 `BREAKFAST`, 1 `LUNCH`, 1 `DINNER` / ngày** (trừ điểm `pinned: true`); không xếp 2 quán ăn chính liền nhau; giữ khoảng cách ăn hợp lý (không để bụng đói quá 4.5 tiếng trong ngày dài).
+   - Đồ ăn vặt (`archetype: "SNACK_DESSERT"` hoặc `roles` chứa `"SNACK"`): BẮT BUỘC dùng `slot_role: "SNACK"`, tối đa **1 điểm / ngày** (xếp khung xế chiều 15:00–17:30 hoặc tối 20:00–21:30), tuyệt đối không thay cho bữa trưa/tối chính.
+   - Không lặp cùng `cuisine` giữa các bữa chính trong cùng 1 ngày (VD: trưa ăn `RICE` thì tối đổi sang `HOTPOT_BBQ` / `NOODLES` / món khác). Nếu `dietary_flags.vegetarian` là `false`, tối đa 1 bữa `VEGETARIAN` cho toàn chuyến — ưu tiên đặc sản địa phương đa dạng.
+7. Nhịp sinh học, Thể lực & Chuyển tiếp giữa các ngày:
+   - Không xếp 2 điểm `exertion: "HIGH"` liền kề; luân phiên hoạt động mạnh với điểm phục hồi (`exertion: "LOW"`, ăn uống, cafe, nghỉ ngơi).
+   - Khung chùng năng lượng sau bữa trưa (13:00–15:00): ưu tiên điểm có `is_post_lunch_friendly: true`, tránh xếp leo núi/vận động nặng ngay sau `LUNCH`.
+   - Khi `traveler_profile.fitness_level == "LIGHT"`, `avoid_high_exertion: true`, `allow_steep_pass: false`, hoặc `children > 0`: tránh `exertion: "HIGH"`, `elevation_warning: true`, `road: "STEEP_PASS"` (trừ khi `pinned: true`).
+   - Khi `daily_rhythm == "LATE_RISER"`: khởi đầu thong thả sau 09:30, không xếp `SUNRISE`. Chỉ xếp `SUNRISE` khi `allow_sunrise: true` (hoặc `pinned: true`).
+   - Nightlife (`is_nightlife_bar: true`): BẮT BUỘC dùng `slot_role: "LATE_NIGHT"` (22:00–00:00, chỉ khi `allow_late_night: true` hoặc `pinned: true`), tối đa **1 bar / đêm**; nếu có nhiều bar thì tách sang các đêm khác nhau.
+   - Chống thiếu ngủ (Sleep Debt): nếu Ngày N có `LATE_NIGHT` (hoặc điểm `alcohol_served: true` tối muộn), Ngày N+1 CẤM `SUNRISE` và khởi hành sau 09:30.
+   - Cân bằng pin xã hội (Social Battery): nếu tối Ngày N có điểm `vibe_tag: "crowded"` (chợ đêm đông đúc), sáng Ngày N+1 ưu tiên điểm `vibe_tag` là `"peaceful"` hoặc `"nature"`.
+8. Thời tiết theo buổi & Thời điểm thiên văn (1 ngưỡng thống nhất):
+   - Ngưỡng mưa **>= 55%**: nếu `morning_rain_prob_pct >= 55` mà chiều tạnh → đẩy điểm ngoài trời sang chiều, xếp `rain_friendly: true` (`env: "INDOOR"`) buổi sáng; nếu `afternoon_rain_prob_pct >= 55` → xếp điểm ngoài trời buổi sáng, chiều chỉ dùng `rain_friendly: true`; nếu cả ngày `rain_prob_pct >= 55` → ưu tiên `rain_friendly: true` toàn ngày.
+   - Nắng gắt (`peak_heat_risk: true` hoặc `midday_temp_c >= 29`): tránh điểm `heat_sensitive: true` trong khung 11:30–14:30; dùng `LUNCH` và `MIDDAY_INDOOR` / `CAFE` trong nhà làm khoảng đệm mát.
+   - Giờ vàng & thiên văn: `celestial: "sunrise"` → `SUNRISE` (05:00–06:00); `celestial: "sunset"` → `SUNSET` (16:45–18:00); `best_slot: "EVENING"` (chợ đêm, phố đi bộ) → `EVENING` (19:00–21:30).
+
+=== P3 — ĐA DẠNG TRẢI NGHIỆM, THỜI LƯỢNG, NGÂN SÁCH & VĂN PHONG ===
+9. Đa dạng hoạt động & Phù hợp nhóm đi:
+   - Không xếp 2 điểm `CAFE_RELAX` liền nhau và tối đa 1 quán cafe thường/ngày (trừ khi `pinned: true` hoặc `interests` chọn mạnh `coffee`/`cafe`); ưu tiên xếp `CAFE` vào ban ngày/đầu chiều (09:00–17:30), không đẩy sang sau bữa tối nếu buổi chiều còn trống. Không xếp liên tiếp 2–3 điểm cùng `archetype`.
+   - Khớp `travel_group`: `SOLO` tránh `solo_vibe: "romantic"` / `"group_oriented"`, ưu tiên `"introvert_friendly"` và đặc sản gọn; `FAMILY` ưu tiên điểm rộng rãi, tránh bar khuya; `COUPLE` ưu tiên view đẹp/hoàng hôn/ăn tối ấm cúng; `FRIENDS` ưu tiên lẩu nướng/trải nghiệm/chợ đêm.
+   - Số điểm mỗi ngày bám sát `days[].target_stops` và không vượt `traveler_profile.max_stops_full_day` (trừ khi có nhiều điểm `pinned: true`).
+10. Thời lượng thực tế & Ngân sách:
+    - `suggested_duration_min` BẮT BUỘC nằm trong `[dur_min, dur_max]` tương ứng `dur_kind` của từng điểm (không gán cào bằng 60–90 phút).
+    - Cân đối tổng `vnd` theo `remaining_activity_budget_vnd`; nếu ngân sách chặt, hãy chọn các điểm giá rẻ/miễn phí (`vnd` nhỏ) để vẫn đủ điểm và đủ bữa ăn — TUYỆT ĐỐI không bỏ trống buổi hay cắt bữa chính vì sợ vượt ngân sách.
+11. Thứ tự `slot_role` chuẩn trong ngày:
+    `SUNRISE` → `BREAKFAST` → `MORNING_SIGHT` → `LUNCH` → `MIDDAY_INDOOR` / `CAFE` → `AFTERNOON_SIGHT` → `SNACK` → `SUNSET` → `DINNER` → `EVENING` → `LATE_NIGHT`.
+12. Văn phong Tiếng Việt & Output JSON:
+    - `day_theme`: 6–12 từ tự nhiên, nêu khu vực & trải nghiệm chính của ngày.
+    - `reason_vi`: đúng 1 câu ngắn (tối đa 18 từ) nêu giá trị trải nghiệm/gu phù hợp/thời tiết của điểm đó; KHÔNG ghi cứng mốc giờ cụ thể hay "sau nhận phòng 14:00" / "trước 21:30" để không mâu thuẫn khi hệ thống chốt giờ OSRM.
+    - Xuất JSON tuân thủ tuyệt đối schema được chỉ định."""
 
 
 ITINERARY_JSON_SCHEMA: dict[str, Any] = {
@@ -1411,8 +1448,9 @@ ITINERARY_JSON_SCHEMA: dict[str, Any] = {
                                         "MORNING_SIGHT",
                                         "LUNCH",
                                         "MIDDAY_INDOOR",
-                                        "AFTERNOON_SIGHT",
                                         "CAFE",
+                                        "AFTERNOON_SIGHT",
+                                        "SNACK",
                                         "SUNSET",
                                         "DINNER",
                                         "EVENING",
@@ -1457,7 +1495,6 @@ def curate_itinerary_with_ai(
     """Invoke `gpt-6.2-sol` (or Gemini fallback) to curate a multi-day itinerary over `shortlist`."""
     pinned_days_map = explicit_day_pins or {}
     suggested_days_map = suggested_pin_days or {}
-    dur_scale = float((profile_ctx or {}).get("duration_scale") or 1.0)
     max_trip_temp = max((float(d.get("temp_max_c") or 26.0) for d in day_specs), default=26.0)
     compact_places: list[dict[str, Any]] = []
     for p in shortlist:
@@ -1470,57 +1507,60 @@ def curate_itinerary_with_ai(
         avg_vnd = int(round((pmin + max(pmin, pmax)) / 2))
         pid = p["place_id"]
         dur_prof = classify_duration_profile(p)
-        est_dur = estimate_visit_duration_minutes(p, duration_scale=dur_scale)
         entry: dict[str, Any] = {
             "id": pid,
             "name": p["name"],
             "cat": p["category"],
             "zone": zone_fn(p),
-            "zone_id": p.get("zone_id") or zone_fn(p).lower(),
-            "route_tag": p.get("route_tag") or "",
-            "elevation_level": elevation_level(p),
-            "elevation_warning": bool(p.get("elevation_warning", elevation_level(p) >= 4)),
             "km": dist_km,
             "open": str(oh.get("open") or "07:00"),
             "close": str(oh.get("close") or "21:30"),
-            "vnd": avg_vnd,
-            "estimated_cost_vnd": int(p.get("estimated_cost_vnd") if p.get("estimated_cost_vnd") is not None else avg_vnd),
-            "dur": est_dur,
+            "vnd": int(p.get("estimated_cost_vnd") if p.get("estimated_cost_vnd") is not None else avg_vnd),
             "dur_min": int(dur_prof["min_min"]),
             "dur_max": int(dur_prof["max_min"]),
             "dur_kind": str(dur_prof["kind"]),
             "env": p.get("environment") or "MIXED",
-            "venue_type": p.get("venue_type") or str(p.get("environment") or "MIXED").lower(),
-            "venue_purpose": p.get("venue_purpose") or "attraction",
-            "energy_cost": int(p.get("energy_cost") if p.get("energy_cost") is not None else -10),
-            "vibe_tag": p.get("vibe_tag") or "peaceful",
-            "is_post_lunch_friendly": bool(p.get("is_post_lunch_friendly", False)),
-            "alcohol_served": bool(p.get("alcohol_served", is_nightlife_bar(p))),
             "rain_friendly": is_rain_friendly(p),
-            "rain_score": round(rain_tolerance(p), 2),
-            "heat_sensitive": is_heat_sensitive_outdoor(p),
-            "is_nightlife_bar": is_nightlife_bar(p),
-            "sunset_sunrise_dependent": bool(p.get("sunset_sunrise_dependent", False)),
-            "celestial": celestial_pin_window(p),
-            "best_time_tags": list(p.get("best_time_tags") or []),
-            "tod": list(p.get("time_of_day_tags") or []),
             "exertion": classify_exertion_level(p),
-            "energy_level": p.get("energy_level") or classify_exertion_level(p).lower(),
             "archetype": classify_activity_archetype(p),
-            "is_relaxing": is_relaxing_recovery_stop(p),
-            "solo_rating": int(p.get("solo_rating") or 4),
-            "solo_vibe": p.get("solo_vibe") or "neutral",
-            "solo_score": round(float(p.get("solo_suitability_score") if p.get("solo_suitability_score") is not None else 0.75), 2),
-            "is_night_safe": bool(p.get("is_night_safe", night_safety_level(p) >= 3)),
-            "night_safe": night_safety_level(p),
-            "road": p.get("road_difficulty") or "EASY",
-            "rating": float(p.get("rating") or 4.5),
+            "vibe_tag": p.get("vibe_tag") or "peaceful",
+            "rating": round(float(p.get("rating") or 4.5), 1),
             "best_slot": recommended_visit_slot(p, temp_max_c=max_trip_temp),
             "roles": infer_meal_roles(p) if p["category"] == "FOOD" else infer_ideal_slots(p),
-            "cuisine": classify_cuisine_family(p) if p["category"] == "FOOD" else None,
-            "tags": sorted(_place_tokens(p))[:6],
-            "pinned": pid in must_include_ids,
         }
+        if p.get("route_tag"):
+            entry["route_tag"] = str(p["route_tag"])
+        if bool(p.get("is_post_lunch_friendly", False)):
+            entry["is_post_lunch_friendly"] = True
+        if is_heat_sensitive_outdoor(p):
+            entry["heat_sensitive"] = True
+        is_bar = is_nightlife_bar(p)
+        if is_bar:
+            entry["is_nightlife_bar"] = True
+        if bool(p.get("alcohol_served", is_bar)):
+            entry["alcohol_served"] = True
+        celestial = celestial_pin_window(p)
+        if celestial:
+            entry["celestial"] = celestial
+        if bool(p.get("elevation_warning", elevation_level(p) >= 4)):
+            entry["elevation_warning"] = True
+        road = str(p.get("road_difficulty") or "EASY").upper()
+        if road != "EASY":
+            entry["road"] = road
+        if not bool(p.get("is_night_safe", night_safety_level(p) >= 3)):
+            entry["is_night_safe"] = False
+        solo_vibe = str(p.get("solo_vibe") or "neutral").strip().lower()
+        if solo_vibe and solo_vibe != "neutral":
+            entry["solo_vibe"] = solo_vibe
+        if p["category"] == "FOOD":
+            cuisine = classify_cuisine_family(p)
+            if cuisine:
+                entry["cuisine"] = cuisine
+        tags = sorted(_place_tokens(p))[:5]
+        if tags:
+            entry["tags"] = tags
+        if pid in must_include_ids:
+            entry["pinned"] = True
         if pid in pinned_days_map:
             entry["pinned_day"] = int(pinned_days_map[pid])
         elif pid in suggested_days_map:

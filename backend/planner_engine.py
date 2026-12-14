@@ -528,12 +528,14 @@ def _build_slot_schedule(
         rest_buf = 0 if (pos == 0 or (force_pinned and is_pinned)) else max(0, min(20, int(min_rest_buffer_min)))
         leg_lead = t_min + rest_buf
 
-        is_snack = _is_dessert_or_snack(place)
+        is_snack = _is_dessert_or_snack(place) or role == "SNACK"
         is_main_meal = place["category"] == "FOOD" and not is_snack
         if is_snack and not is_pinned and scheduled_snacks >= 1:
             continue
 
-        if not role and is_main_meal:
+        if not role and is_snack:
+            role = "SNACK"
+        elif not role and is_main_meal:
             roles = ai_planner.infer_meal_roles(place)
             if "BREAKFAST" in roles and "BREAKFAST" not in scheduled_main_meals and cursor + leg_lead <= to_min("09:00"):
                 role = "BREAKFAST"
@@ -613,12 +615,21 @@ def _build_slot_schedule(
                 lunch_floor = max(lunch_floor, min(to_min("13:00"), last_main_meal_end_m + 150))
             natural_floor = max(open_m, lunch_floor)
             role = "LUNCH"
-        elif is_snack:
+        elif is_snack or role == "SNACK":
+            role = "SNACK" if role != "EVENING" else role
             if scheduled_snacks == 0:
-                snack_floor = to_min("15:00")
-                if last_main_meal_end_m is not None:
-                    snack_floor = max(to_min("14:30"), last_main_meal_end_m + 90)
-                natural_floor = max(open_m, snack_floor)
+                if day_end_m >= to_min("15:30") and close_m >= to_min("15:30"):
+                    snack_floor = to_min("15:00")
+                    if last_main_meal_end_m is not None:
+                        if last_main_meal_end_m >= to_min("18:00"):
+                            max_feasible = max(open_m, min(close_m, day_end_m) - dur)
+                            snack_floor = min(last_main_meal_end_m + 90, max(last_main_meal_end_m + 60, max_feasible))
+                        else:
+                            snack_floor = max(to_min("14:30"), last_main_meal_end_m + 90)
+                    natural_floor = max(open_m, snack_floor)
+                else:
+                    snack_floor = (last_main_meal_end_m + 90) if last_main_meal_end_m is not None else open_m
+                    natural_floor = max(open_m, min(snack_floor, max(open_m, day_end_m - dur)))
             else:
                 # Separate a 2nd user-pinned snack into late evening (>= 20:00) when open & within day window
                 if close_m >= to_min("20:45") and day_end_m >= to_min("20:45"):
@@ -682,12 +693,16 @@ def _build_slot_schedule(
         gap_before = prospective_start - (cursor + t_min)
         if (
             role not in meal_windows
-            and role not in ("SUNRISE", "SUNSET", "EVENING", "LATE_NIGHT")
+            and role not in ("SUNRISE", "SUNSET", "EVENING", "LATE_NIGHT", "SNACK")
+            and not is_snack
             and not heat_deferred
             and gap_before > 50
             and open_m <= cursor + leg_lead + 35
         ):
-            prospective_start = round_up_5(max(open_m, cursor + leg_lead + 15))
+            pulled = round_up_5(max(open_m, cursor + leg_lead + 15))
+            if role == "AFTERNOON_SIGHT" and day_end_m >= to_min("16:00"):
+                pulled = max(pulled, to_min("13:05"))
+            prospective_start = pulled
 
         if role in meal_windows and prospective_start > to_min(meal_windows[role][1]):
             if not is_pinned:
@@ -830,6 +845,7 @@ def _pick_day_places(
     temp_max_c: float = 26.0,
     profile_ctx: dict[str, Any] | None = None,
     existing_day_pins: list[dict[str, Any]] | None = None,
+    existing_roles: dict[str, str] | None = None,
     afternoon_rain_risk: bool = False,
     block_early_morning: bool = False,
     prefer_peaceful_nature_morning: bool = False,
@@ -1203,8 +1219,19 @@ def _pick_day_places(
 
     # Determine adaptive slot blueprint honoring activity variation, natural post-lunch dip & climate
     existing_all = [*existing_pins, *chosen]
-    have_lunch = any(_is_savory_lunch(p) for p in existing_all)
-    have_dinner = any(_is_evening_dinner(p) for p in existing_all)
+    ex_roles = existing_roles or {}
+    have_lunch = any(
+        (ex_roles[p["place_id"]] == "LUNCH")
+        if p["place_id"] in ex_roles
+        else _is_savory_lunch(p)
+        for p in existing_all
+    )
+    have_dinner = any(
+        (ex_roles[p["place_id"]] == "DINNER")
+        if p["place_id"] in ex_roles
+        else _is_evening_dinner(p)
+        for p in existing_all
+    )
     have_evening = any(ai_planner.is_night_spot(p) and not ai_planner.is_nightlife_bar(p) for p in existing_all)
     have_bar = any(ai_planner.is_nightlife_bar(p) for p in existing_all)
     have_cafe = any(p.get("category") == "CAFE" and not ai_planner.is_nightlife_bar(p) for p in existing_all)
@@ -2297,10 +2324,11 @@ _SLOT_ROLE_RANK: dict[str, int] = {
     "MIDDAY_INDOOR": 4,
     "CAFE": 5,
     "AFTERNOON_SIGHT": 6,
-    "SUNSET": 7,
-    "DINNER": 8,
-    "EVENING": 9,
-    "LATE_NIGHT": 10,
+    "SNACK": 7,
+    "SUNSET": 8,
+    "DINNER": 9,
+    "EVENING": 10,
+    "LATE_NIGHT": 11,
 }
 
 
@@ -3023,6 +3051,52 @@ def _enforce_activity_variation_in_staged_days(
                         )
                         stage["place_notes"][rpid] = "Bổ sung điểm tham quan để tránh trùng bữa ăn chính trong ngày."
 
+        # 1c. Enforce daily main-meal cuisine diversity (swap duplicate unpinned cuisines like 2 VEGETARIAN or 2 RICE)
+        is_veg_user = bool(((profile_ctx or {}).get("dietary_flags") or {}).get("vegetarian"))
+        seen_day_cuisines: set[str] = set()
+        main_meals_ordered = sorted(
+            [p for p in stage["picks"] if ai_planner.is_main_meal_food(p)],
+            key=lambda p: (0 if p["place_id"] in pinned_ids else 1),
+        )
+        for mp in main_meals_ordered:
+            mpid = mp["place_id"]
+            cf = ai_planner.classify_cuisine_family(mp)
+            if not cf or cf in ("OTHER", "SNACK"):
+                continue
+            if cf not in seen_day_cuisines:
+                seen_day_cuisines.add(cf)
+                continue
+            if mpid in pinned_ids or (is_veg_user and cf == "VEGETARIAN"):
+                continue
+            mslot = _stage_meal_slot(mp)
+            rep_food = next(
+                (
+                    c for c in all_candidates
+                    if c["place_id"] not in used_ids
+                    and ai_planner.is_main_meal_food(c)
+                    and mslot in ai_planner.infer_meal_roles(c)
+                    and ai_planner.classify_cuisine_family(c) not in seen_day_cuisines
+                    and (is_veg_user or ai_planner.classify_cuisine_family(c) != "VEGETARIAN")
+                    and not _zones_conflict(df["zone_key"], _place_zone_key(c, center_coords[0], center_coords[1]))
+                    and _place_fits_day_window(c, df)
+                ),
+                None,
+            )
+            if rep_food is not None:
+                rfpid = rep_food["place_id"]
+                used_ids.add(rfpid)
+                rf_cf = ai_planner.classify_cuisine_family(rep_food)
+                if rf_cf and rf_cf not in ("OTHER", "SNACK"):
+                    seen_day_cuisines.add(rf_cf)
+                idx_m = next((i for i, x in enumerate(stage["picks"]) if x["place_id"] == mpid), None)
+                if idx_m is not None:
+                    stage["picks"][idx_m] = rep_food
+                    stage["slot_roles"].pop(mpid, None)
+                    stage["place_notes"].pop(mpid, None)
+                    stage["suggested_durations"].pop(mpid, None)
+                    stage["slot_roles"][rfpid] = mslot
+                    stage["place_notes"][rfpid] = "Đổi món đặc sản địa phương để bữa ăn trong ngày đa dạng hơn."
+
         # Cap unpinned SNACK stops to <= 1 per day (pinned snacks always preserved)
         day_snacks = [p for p in stage["picks"] if _is_dessert_or_snack(p)]
         if len(day_snacks) > 1:
@@ -3331,6 +3405,9 @@ def evaluate_adjacent_sequence(
         elif role == "LUNCH":
             lunch_floor = to_min("11:30") if day_end_m >= to_min("13:30") else to_min("11:15")
             soft_floor = max(open_m, lunch_floor)
+        elif role == "SNACK":
+            if day_end_m >= to_min("15:30") and close_m >= to_min("15:30"):
+                soft_floor = max(open_m, to_min("15:00"))
         elif role == "SUNSET" and celestial_win in ("sunset", "both") and close_m >= to_min("17:30"):
             soft_floor = max(open_m, to_min("16:45"))
         elif role == "DINNER":
@@ -3389,6 +3466,24 @@ def evaluate_adjacent_sequence(
                 time_cost -= 18.0
             elif start < to_min("14:00"):
                 time_cost += 26.0
+            elif start >= to_min("18:15"):
+                time_cost += 120.0
+        elif role == "SNACK":
+            if to_min("15:00") <= start <= to_min("17:30") or to_min("20:00") <= start <= to_min("21:30"):
+                time_cost -= 12.0
+            elif start < to_min("14:00") and day_end_m >= to_min("16:00"):
+                time_cost += 45.0
+            if last_savory_meal_end is not None and (start - last_savory_meal_end) < 75:
+                time_cost += 65.0
+
+        # Keep daytime non-bar cafes in morning/afternoon rather than after dinner (independent of is_sunset)
+        if role == "CAFE" and not is_bar and not is_night and day_start_m < to_min("17:00"):
+            if to_min("13:00") <= start <= to_min("17:30"):
+                time_cost -= 16.0
+            elif to_min("09:00") <= start < to_min("11:30"):
+                time_cost -= 8.0
+            elif start >= to_min("18:00"):
+                time_cost += 165.0
 
         # Biological meal spacing: savory main meals must be spaced by >= 2h45m (165 min)
         if role in ("BREAKFAST", "LUNCH", "DINNER") and archetype == "DINING":
@@ -3439,7 +3534,7 @@ def evaluate_adjacent_sequence(
             rain_scale = min(1.8, (eff_rain - 40) / 30.0)
             if rain_tol < 0.65:
                 exposure = 1.0 - rain_tol
-                base_pen = 85.0 if exertion == "HIGH" else 56.0
+                base_pen = 115.0 if exertion == "HIGH" else 85.0
                 weather_cost += base_pen * exposure * rain_scale
             else:
                 # Continuous rain-tolerance reward (indoor museums/workshops 0.95 > covered patios 0.70)
@@ -3740,9 +3835,9 @@ def _order_day_places_contextually(
                 if not is_pin and assigned_snack_count >= 1:
                     continue
                 if assigned_snack_count == 0:
-                    role = "AFTERNOON_SIGHT" if day_end_m >= to_min("14:30") else "MORNING_SIGHT"
+                    role = "SNACK"
                 else:
-                    role = "EVENING" if day_end_m >= to_min("20:00") else "AFTERNOON_SIGHT"
+                    role = "EVENING" if day_end_m >= to_min("20:00") else "SNACK"
                 assigned_snack_count += 1
             else:
                 if not role or role not in ("BREAKFAST", "LUNCH", "DINNER"):
@@ -3807,12 +3902,15 @@ def _order_day_places_contextually(
 
         # Weather-guided initial hints: adapt indoor/outdoor role to diurnal rain & peak heat
         env = str(p.get("environment") or "MIXED").upper()
-        if morning_rain >= 55 and afternoon_rain < 45 and day_kind in ("FULL", "SINGLE"):
+        spans_morning_and_afternoon = day_kind in ("FULL", "SINGLE") or (
+            day_start_m <= to_min("10:30") and day_end_m >= to_min("16:30")
+        )
+        if morning_rain >= 55 and afternoon_rain < 45 and spans_morning_and_afternoon:
             if role == "MORNING_SIGHT" and env == "OUTDOOR":
                 role = "AFTERNOON_SIGHT"
             elif role == "AFTERNOON_SIGHT" and env == "INDOOR":
                 role = "MORNING_SIGHT"
-        elif afternoon_rain >= 55 and morning_rain < 45 and day_kind in ("FULL", "SINGLE"):
+        elif afternoon_rain >= 55 and morning_rain < 45 and spans_morning_and_afternoon:
             if role == "AFTERNOON_SIGHT" and env == "OUTDOOR" and not ai_planner.is_sunset_spot(p):
                 role = "MORNING_SIGHT"
             elif role == "MORNING_SIGHT" and env == "INDOOR":
@@ -3868,7 +3966,7 @@ def _order_day_places_contextually(
     for pos, p in enumerate(ordered_all):
         pid = p["place_id"]
         role = resolved_roles.get(pid, "")
-        if role in ("SUNRISE", "BREAKFAST", "LUNCH", "DINNER", "EVENING", "LATE_NIGHT", "SUNSET", "CAFE"):
+        if role in ("SUNRISE", "BREAKFAST", "LUNCH", "DINNER", "EVENING", "LATE_NIGHT", "SUNSET", "CAFE", "SNACK"):
             continue
         if lunch_pos is not None:
             if pos < lunch_pos:
@@ -4270,6 +4368,24 @@ def _materialize_ai_trip_days(
             profile_ctx=profile_ctx,
             transport_mode=transport_mode,
         )
+        # Re-check rainy afternoon pivot after holistic ordering in case a morning outdoor stop shifted post-lunch
+        if int(df.get("afternoon_rain_prob_pct") or 0) >= 55:
+            post_order_stage = {
+                "frame": df,
+                "picks": list(ordered_picks),
+                "slot_roles": dict(resolved_roles),
+                "place_notes": place_notes,
+                "suggested_durations": suggested_durations,
+            }
+            _pivot_rainy_afternoon_outdoor_stops_in_staged_days(
+                staged_days=[post_order_stage],
+                all_candidates=all_candidates,
+                used_ids=used_ids,
+                pinned_ids=pinned_ids,
+                center_coords=center_coords,
+            )
+            ordered_picks = post_order_stage["picks"]
+            resolved_roles = post_order_stage["slot_roles"]
         # Run 5-Rule Biological State Machine (Rules 1-4: Stamina Bar, Hunger Guard, Post-Lunch Dip, Sleep Debt)
         ordered_picks, resolved_roles, _ = sm.enforce_day_state_machine(
             ordered_places=ordered_picks,
@@ -4302,10 +4418,60 @@ def _materialize_ai_trip_days(
             allow_sunrise=day_allow_sunrise,
         )
 
-        # Auto-repair under-populated FULL / SINGLE days (e.g., if AI selected venues that missed opening hours)
+        # Auto-repair under-populated days or days with missing afternoon / main-meal coverage
         non_ms = [it for it in items if it["item_type"] not in ("STAY", "TRANSPORT", "NOTE")]
-        min_expected = 3 if df["day_kind"] in ("FULL", "SINGLE") else (1 if df["day_start_m"] < to_min("19:00") else 0)
-        if len(non_ms) < min_expected and all_candidates:
+        has_corridor_ms = any(ms.get("item_type") == "TRANSPORT" for ms in (df.get("milestones") or []))
+        avail_h = max(0.0, (df["day_end_m"] - df["day_start_m"]) / 60.0)
+        if df["day_kind"] in ("FULL", "SINGLE"):
+            min_expected = max(4, min(5, max_stops_cap - 1)) if max_stops_cap >= 5 else 4
+        elif has_corridor_ms:
+            min_expected = 2 if avail_h >= 4.0 else (1 if avail_h >= 1.75 else 0)
+        else:
+            min_expected = (
+                4 if avail_h >= 9.0
+                else (3 if avail_h >= 6.0 else (2 if avail_h >= 3.5 else (1 if avail_h >= 1.75 else 0)))
+            )
+
+        def _is_main_meal_item(it: dict[str, Any]) -> bool:
+            if it["item_type"] != "FOOD":
+                return False
+            pl = cand_by_id.get(str(it.get("place_id") or ""))
+            return ai_planner.is_main_meal_food(pl) if pl else not _is_dessert_or_snack({"name": it["title"], "category": "FOOD"})
+
+        has_lunch_item = any(
+            _is_main_meal_item(it) and to_min("10:30") <= to_min(it["start_time"]) < to_min("14:30")
+            for it in non_ms
+        )
+        has_afternoon_item = any(
+            to_min(it["start_time"]) < to_min("17:45") and to_min(it["end_time"]) >= to_min("13:45")
+            for it in non_ms
+        )
+        has_dinner_item = any(
+            _is_main_meal_item(it) and to_min(it["start_time"]) >= to_min("17:30")
+            for it in non_ms
+        )
+
+        needs_lunch_cov = (
+            df["day_start_m"] <= to_min("12:00")
+            and df["day_end_m"] >= to_min("13:45")
+            and not (df["day_kind"] == "ARRIVAL" and has_corridor_ms)
+        )
+        needs_afternoon_cov = (
+            df["day_start_m"] <= to_min("14:30")
+            and df["day_end_m"] >= to_min("17:30")
+            and not (df["day_kind"] == "DEPARTURE" and has_corridor_ms)
+            and df["day_kind"] != "DEPARTURE"
+        )
+        needs_dinner_cov = df["day_end_m"] >= to_min("19:30")
+
+        has_daypart_gap = (
+            (needs_lunch_cov and not has_lunch_item)
+            or (needs_afternoon_cov and not has_afternoon_item)
+            or (needs_dinner_cov and not has_dinner_item)
+        )
+
+        if (len(non_ms) < min_expected or has_daypart_gap) and all_candidates:
+            af_rain = int(df.get("afternoon_rain_prob_pct") or df.get("rain_prob_pct") or 20) >= 55
             repair_picks = _pick_day_places(
                 day_kind=df["day_kind"],
                 zone_key=df["zone_key"],
@@ -4325,41 +4491,76 @@ def _materialize_ai_trip_days(
                 travel_group=travel_group,
                 temp_max_c=float(df.get("temp_max_c") or 26.0),
                 profile_ctx=profile_ctx,
-                existing_day_pins=picks,
+                existing_day_pins=ordered_picks,
+                existing_roles=resolved_roles,
+                afternoon_rain_risk=af_rain,
+                block_early_morning=bool(df.get("block_early_morning", False)),
+                prefer_peaceful_nature_morning=bool(df.get("prefer_peaceful_nature_morning", False)),
             )
-            merged_places = list(picks)
+            merged_places = list(ordered_picks)
             seen_local = {p["place_id"] for p in merged_places}
+            repair_cap = max(len(merged_places), min_expected, max_stops_cap if df["day_kind"] in ("FULL", "SINGLE") else min_expected + 1)
             for rp in repair_picks:
-                if rp["place_id"] not in seen_local and len(merged_places) < max(len(picks), max_stops_cap):
+                if rp["place_id"] not in seen_local and len(merged_places) < repair_cap:
                     merged_places.append(rp)
                     seen_local.add(rp["place_id"])
-            ordered_merged, merged_roles = _order_day_places_contextually(
-                places=merged_places,
-                day_frame=df,
-                stay_coords=stay_coords,
-                pinned_ids=pinned_ids,
-                explicit_roles=slot_roles,
-                profile_ctx=profile_ctx,
-                transport_mode=transport_mode,
-            )
-            items = _build_slot_schedule(
-                ordered_places=ordered_merged,
-                anchor_lat=stay_coords[0],
-                anchor_lng=stay_coords[1],
-                day_start_m=df["day_start_m"],
-                day_end_m=df["day_end_m"],
-                transport_mode=transport_mode,
-                pinned_milestones=df["milestones"],
-                slot_roles=merged_roles,
-                pinned_ids=pinned_ids,
-                place_notes=place_notes,
-                suggested_durations=suggested_durations,
-                min_rest_buffer_min=min_buf,
-                duration_scale=dur_scale,
-                peak_heat_risk=bool(df.get("peak_heat_risk", False)),
-                allow_sunrise=allow_sunrise,
-            )
-            non_ms = [it for it in items if it["item_type"] not in ("STAY", "TRANSPORT", "NOTE")]
+            if len(merged_places) > len(ordered_picks):
+                ordered_merged, merged_roles = _order_day_places_contextually(
+                    places=merged_places,
+                    day_frame=df,
+                    stay_coords=stay_coords,
+                    pinned_ids=pinned_ids,
+                    explicit_roles=resolved_roles,
+                    profile_ctx=profile_ctx,
+                    transport_mode=transport_mode,
+                )
+                if af_rain:
+                    repair_stage = {
+                        "frame": df,
+                        "picks": list(ordered_merged),
+                        "slot_roles": dict(merged_roles),
+                        "place_notes": place_notes,
+                        "suggested_durations": suggested_durations,
+                    }
+                    _pivot_rainy_afternoon_outdoor_stops_in_staged_days(
+                        staged_days=[repair_stage],
+                        all_candidates=all_candidates,
+                        used_ids=used_ids,
+                        pinned_ids=pinned_ids,
+                        center_coords=center_coords,
+                    )
+                    ordered_merged = repair_stage["picks"]
+                    merged_roles = repair_stage["slot_roles"]
+                ordered_merged, merged_roles, _ = sm.enforce_day_state_machine(
+                    ordered_places=ordered_merged,
+                    slot_roles=merged_roles,
+                    day_frame=df,
+                    all_candidates=all_candidates,
+                    used_ids=used_ids,
+                    pinned_ids=pinned_ids,
+                    stay_coords=stay_coords,
+                    transport_mode=transport_mode,
+                    travel_group=travel_group,
+                    profile_ctx=profile_ctx,
+                )
+                items = _build_slot_schedule(
+                    ordered_places=ordered_merged,
+                    anchor_lat=stay_coords[0],
+                    anchor_lng=stay_coords[1],
+                    day_start_m=df["day_start_m"],
+                    day_end_m=df["day_end_m"],
+                    transport_mode=transport_mode,
+                    pinned_milestones=df["milestones"],
+                    slot_roles=merged_roles,
+                    pinned_ids=pinned_ids,
+                    place_notes=place_notes,
+                    suggested_durations=suggested_durations,
+                    min_rest_buffer_min=min_buf,
+                    duration_scale=dur_scale,
+                    peak_heat_risk=bool(df.get("peak_heat_risk", False)),
+                    allow_sunrise=day_allow_sunrise,
+                )
+                non_ms = [it for it in items if it["item_type"] not in ("STAY", "TRANSPORT", "NOTE")]
 
         total_valid_stops += len(non_ms)
         ai_theme = str(ai_day.get("day_theme") or "").strip()
@@ -4817,7 +5018,7 @@ def generate_realistic_trip(
             if day_weather.get("evening_rain_prob_pct") is not None
             else max(10, int(round(rain_prob_pct * 0.65)))
         )
-        day_rain = rain_prob_pct >= 50
+        day_rain = rain_prob_pct >= 55
         peak_heat_risk = midday_temp_c >= 29.0 or temp_max_c >= 29.0
 
         if days_count == 1:
@@ -4957,7 +5158,10 @@ def generate_realistic_trip(
             else:
                 day_end_m = max(to_min("11:30"), departure_m - 15)
                 day_title = f"Buổi sáng thảnh thơi & Rời {destination['name']}"
-            day_start_m = min(to_min("09:00"), max(to_min("08:00"), profile_ctx["full_day_start_m"]))
+            if profile_ctx.get("daily_rhythm") == "LATE_RISER" and day_end_m >= to_min("12:30"):
+                day_start_m = to_min("09:30")
+            else:
+                day_start_m = min(to_min("09:00"), max(to_min("08:00"), profile_ctx["full_day_start_m"]))
         else:
             day_kind = "FULL"
             zone_key = explore_zones[(d_idx - 2) % len(explore_zones)]
@@ -5019,14 +5223,58 @@ def generate_realistic_trip(
             days_count=days_count,
             profile_ctx=profile_ctx,
         )
-        day_specs = [
-            {
+        max_stops_cap = int(profile_ctx["max_stops_full_day"])
+        day_specs = []
+        for df in day_frames:
+            ms_list = [
+                {
+                    "title": str(ms.get("title") or ""),
+                    "start": str(ms.get("start_time") or ""),
+                    "end": str(ms.get("end_time") or ""),
+                }
+                for ms in (df.get("milestones") or [])
+                if ms.get("start_time") and ms.get("end_time")
+            ]
+            has_corridor = any(ms.get("item_type") == "TRANSPORT" for ms in (df.get("milestones") or []))
+            d_kind = df["day_kind"]
+            d_start = int(df["day_start_m"])
+            d_end = int(df["day_end_m"])
+            avail_h = max(0.0, (d_end - d_start) / 60.0)
+            req_parts: list[str] = []
+            if d_start <= to_min("10:30") and d_end >= to_min("11:30") and not (d_kind == "ARRIVAL" and has_corridor):
+                req_parts.append("MORNING")
+            if d_start <= to_min("12:00") and d_end >= to_min("13:45") and not (d_kind == "ARRIVAL" and has_corridor):
+                req_parts.append("LUNCH")
+            if d_start <= to_min("15:00") and d_end >= to_min("17:00") and not (d_kind == "DEPARTURE" and has_corridor) and d_kind != "DEPARTURE":
+                req_parts.append("AFTERNOON")
+            if d_end >= to_min("19:30"):
+                req_parts.append("DINNER")
+
+            if d_kind in ("FULL", "SINGLE"):
+                lo_t = max(4, max_stops_cap - 1) if max_stops_cap >= 5 else 4
+                target_stops = f"{lo_t}-{max_stops_cap}"
+            elif has_corridor:
+                target_stops = "2-3" if avail_h >= 4.0 else "1-2"
+            elif avail_h >= 9.0:
+                target_stops = "4-5"
+            elif avail_h >= 6.0:
+                target_stops = "3-4"
+            elif avail_h >= 3.5:
+                target_stops = "2-3"
+            elif avail_h >= 1.5:
+                target_stops = "1-2"
+            else:
+                target_stops = "0-1"
+
+            spec_entry: dict[str, Any] = {
                 "day_number": df["day_number"],
                 "date": df["date"],
-                "day_kind": df["day_kind"],
+                "day_kind": d_kind,
                 "suggested_zone": df["zone_key"],
-                "window_start": to_clock(df["day_start_m"]),
-                "window_end": to_clock(df["day_end_m"]),
+                "window_start": to_clock(d_start),
+                "window_end": to_clock(d_end),
+                "target_stops": target_stops,
+                "required_dayparts": req_parts,
                 "rain_prob_pct": df["rain_prob_pct"],
                 "morning_rain_prob_pct": df["morning_rain_prob_pct"],
                 "midday_rain_prob_pct": df["midday_rain_prob_pct"],
@@ -5034,9 +5282,13 @@ def generate_realistic_trip(
                 "temp_max_c": df["temp_max_c"],
                 "midday_temp_c": df["midday_temp_c"],
                 "peak_heat_risk": df["peak_heat_risk"],
+                "fixed_milestones": ms_list,
             }
-            for df in day_frames
-        ]
+            if d_kind in ("FULL", "SINGLE") and bool(profile_ctx.get("allow_sunrise", True)):
+                spec_entry["allow_sunrise_before_window"] = True
+            if _day_allows_nightlife_bar(df) and bool(profile_ctx.get("allow_late_night", True)):
+                spec_entry["allow_late_night_after_window"] = True
+            day_specs.append(spec_entry)
         ai_plan, ai_meta = ai_planner.curate_itinerary_with_ai(
             destination_name=destination["name"],
             day_specs=day_specs,

@@ -463,6 +463,8 @@ def enforce_day_state_machine(
         floor = om
         if role_name == "LUNCH":
             floor = max(om, 11 * 60 + 30)
+        elif role_name == "SNACK":
+            floor = max(om, 15 * 60) if day_end_m >= 15 * 60 + 30 else om
         elif role_name == "DINNER":
             floor = max(om, 18 * 60)
         elif role_name == "EVENING":
