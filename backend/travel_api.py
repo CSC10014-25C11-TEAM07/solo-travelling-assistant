@@ -1001,16 +1001,14 @@ def add_item_to_day(
     existing_items = copy.deepcopy(day["items"])
     if payload.start_time:
         start_m = planner.to_min(payload.start_time)
-    elif existing_items:
-        non_ret_ends = [
-            planner.to_min(it["end_time"])
-            for it in existing_items
-            if it["status"] != "SKIPPED" and not planner.is_return_to_stay_item(it)
-        ]
-        last_end = max(non_ret_ends, default=planner.to_min("08:45"))
-        start_m = min(planner.to_min("21:00"), planner.round_to_5(last_end + 15))
     else:
-        start_m = planner.to_min("09:00")
+        start_m, _ = planner.find_best_insertion_time(
+            existing_items,
+            place=place,
+            duration_minutes=payload.duration_minutes,
+            stay=trip.get("stay"),
+            transport_mode=trip["transport_mode"],
+        )
 
     if place:
         new_item = planner._place_to_item(
@@ -1057,6 +1055,7 @@ def add_item_to_day(
         transport_mode=trip["transport_mode"],
         from_index=existing_items.index(new_item),
         keep_start_id=new_item["item_id"] if payload.start_time else None,
+        preserve_existing_starts=True,
     )
     reflowed = planner.ensure_return_to_stay_pinned(
         reflowed,
@@ -1073,6 +1072,44 @@ def add_item_to_day(
         "added_item_id": new_item["item_id"],
         "added_estimated_cost_vnd": int(new_item.get("estimated_cost_vnd") or 0),
     }
+
+
+@router.post("/trips/{trip_id}/days/{day_number}/items/preview")
+def preview_add_item_to_day(
+    trip_id: str,
+    day_number: int,
+    payload: AddTripItemInput,
+    user_id: Annotated[str, Depends(current_user)] = "",
+):
+    trip = tstore.load_trip(trip_id, user_id)
+    if trip is None:
+        raise APIError(404, "TRIP_NOT_FOUND", "Không tìm thấy chuyến đi.")
+    if not any(d["day_number"] == day_number for d in trip["days"]):
+        raise APIError(404, "DAY_NOT_FOUND", "Không tìm thấy ngày tương ứng trong chuyến đi.")
+
+    cat = tstore.catalog_by_id(user_id, include_en_route=True)
+    place = (
+        (cat.get(payload.place_id) or tstore.get_discovered_place(payload.place_id) or payload.place_snapshot)
+        if payload.place_id
+        else payload.place_snapshot
+    )
+    enriched_trip = planner.enrich_trip(trip, include_weather=True)
+    preview = planner.preview_add_item_to_day(
+        trip=enriched_trip,
+        day_number=day_number,
+        place=place,
+        title=payload.title,
+        item_type=payload.item_type,
+        address=payload.address,
+        lat=payload.lat,
+        lng=payload.lng,
+        start_time=payload.start_time,
+        duration_minutes=payload.duration_minutes,
+        estimated_cost_vnd=payload.estimated_cost_vnd,
+        notes=payload.notes,
+        user_id=user_id,
+    )
+    return {"preview": preview}
 
 
 @router.patch("/trips/{trip_id}/items/{item_id}")
