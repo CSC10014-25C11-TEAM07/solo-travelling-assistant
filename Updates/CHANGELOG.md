@@ -4,6 +4,19 @@ Reverse-chronological log of product features, UI/UX improvements, backend APIs,
 
 ---
 
+## [2026-12-31] — Hệ sinh thái Hậu Chuyến đi, Hộ chiếu Du lịch, Thẻ Cảm xúc Riêng & Tinh gọn UI chuẩn Thương mại
+
+> Chi tiết đầy đủ: [2026-12-31-post-trip-completion-and-ui-polish.md](./2026-12-31-post-trip-completion-and-ui-polish.md)
+
+### Added & Improved
+- **Check-in Xác thực Thực tế, Tải nhiều ảnh kỷ niệm (tối đa 8 ảnh/điểm), Thẻ cảm xúc riêng & Hàng đợi Offline** (`backend/completion_verifier.py`, `backend/travel_api.py`, `backend/travel_store.py`, `mobile/src/components/travel/VerifiedCheckinModal.tsx`, `mobile/src/utils/offline-checkin-queue.ts`): Bộ máy xác thực 5 tín hiệu (70%/60%, bán kính thích ứng, chống teleport, chống chuyến tương lai, hỗ trợ ảnh vùng cao) chạy chặt chẽ phía server; hỗ trợ chọn nhiều ảnh cùng lúc hiển thị dạng dải cuộn ngang `84×84` gọn nhẹ (`photo_urls_json`), tự tạo & lưu thẻ cảm xúc riêng theo tài khoản (`custom_checkin_tags`), kèm hoạt ảnh radar + xoay nút **Đo lại** + nhãn **Đã cập nhật** rõ ràng.
+- **Nghi thức Chốt chuyến 3 bước & Thẻ cảm xúc tùy chỉnh theo từng tài khoản** (`backend/travel_schema.sql`, `backend/travel_store.py`, `mobile/src/components/travel/TripCompletionModal.tsx`): Lưu `custom_mood_tags` riêng từng user trong `traveler_profiles`, hiển thị bằng thanh trượt ngang gọn kèm nút **+ Thêm thẻ** nội tuyến và tự hiện lại ở các chuyến đi sau.
+- **Nhật ký Hành trình, Con dấu, Thẻ Chia sẻ PNG, Nhân bản Làm mẫu & 12 Thành tựu** (`backend/achievements_engine.py`, `backend/travel_ai.py`, `mobile/src/app/trip-recap/[id].tsx`, `mobile/src/app/passport.tsx`, `mobile/src/components/travel/PassportStampSvg.tsx`, `AchievementCrestSvg.tsx`, `ShareableTripCard.tsx`): Thống nhất tên gọi **Nhật ký** và **Con dấu** trên toàn giao diện.
+- **Vi tương tác & Phản hồi Chờ tải Toàn ứng dụng** (`mobile/src/components/ui/MotionPrimitives.tsx`, `travel-primitives.tsx`, `PlaceCardV3.tsx`, `explore.tsx`, `trip.tsx`, `profile.tsx`, `passport.tsx`, `trip-recap/[id].tsx`): Giữ chuyển tab tức thì không độ trễ; bổ sung `ActionButton` tự nhận diện `Promise` hiển thị spinner & khóa bấm đúp tức thì, lực nhấn riêng cho nút/thẻ/chip, tim lưu đàn hồi, và `ShimmerSkeleton` thay spinner trống.
+- **Rà soát & tinh gọn copy thương mại toàn app** (`DestinationPickerModal.tsx`, `trip.tsx`, `profile.tsx`, `explore.tsx`, `passport.tsx`, `trip-recap/[id].tsx`): Gỡ sạch các thông số nội bộ/dev theo chuẩn `ui-ux-pro-max`, và loại bỏ gợi ý `Tokyo` khỏi ô tìm thành phố để chỉ gợi ý đúng các điểm đến đang có.
+
+---
+
 ## [2026-12-13] — Nâng cấp 4 Hạng mục UX & Logic Nghiệp vụ (Schedule Engine, Tách Picker, Lọc Chip & Timeline)
 
 > Chi tiết đầy đủ: [2026-12-13-ba-ux-logic-upgrades.md](./2026-12-13-ba-ux-logic-upgrades.md)

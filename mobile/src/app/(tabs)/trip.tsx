@@ -12,6 +12,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import Animated, { FadeIn } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { LiveJourneyMap } from '@/components/map/LiveJourneyMap';
@@ -20,8 +21,11 @@ import { EditItemSheet } from '@/components/travel/EditItemSheet';
 import { RenameTripModal, type RenameTripTarget } from '@/components/travel/RenameTripModal';
 import { SmartAddStopModal } from '@/components/travel/SmartAddStopModal';
 import { SmartReplanSheet } from '@/components/travel/SmartReplanSheet';
+import { TripCompletionModal } from '@/components/travel/TripCompletionModal';
 import { TripWizardModal } from '@/components/travel/TripWizardModal';
+import { VerifiedCheckinModal } from '@/components/travel/VerifiedCheckinModal';
 import { AppIcon } from '@/components/ui/AppIcon';
+import { SpringPressable } from '@/components/ui/MotionPrimitives';
 import { ActionButton, WeatherConditionIcon } from '@/components/ui/travel-primitives';
 import { useTravel } from '@/features/travel/context';
 import { useDesktopLayout } from '@/hooks/use-desktop-layout';
@@ -43,8 +47,8 @@ import {
   formatCurrencyVnd,
   GROUP_LABELS,
   optimizeDayRouteV3,
-  patchTripItemV3,
   reorderDayV3,
+  syncOfflineCheckinsV3,
   toggleChecklistV3,
   TRANSPORT_LABELS,
   type BookingTypeV3,
@@ -61,6 +65,15 @@ import {
   computeInterStopGapMinutes,
   formatDurationBadge,
 } from '@/utils/itinerary-groups';
+import {
+  flushOfflineCheckinQueue,
+  listOfflineCheckins,
+} from '@/utils/offline-checkin-queue';
+import {
+  computeTripCompletionReadiness,
+  getCheckinMethodMeta,
+  getVerificationTierMeta,
+} from '@/utils/trip-completion';
 
 type WorkspaceTab = 'ITINERARY' | 'MAP' | 'PREP' | 'BUDGET';
 
@@ -88,6 +101,7 @@ export default function TripWorkspaceScreen() {
     renameTrip,
     refreshAll,
     refreshTrips,
+    refreshPassport,
     activeDestination,
   } = useTravel();
 
@@ -98,6 +112,9 @@ export default function TripWorkspaceScreen() {
   const [replanOpen, setReplanOpen] = useState(false);
   const [revisitItemId, setRevisitItemId] = useState<string | null>(null);
   const [editingItem, setEditingItem] = useState<TripItemV3 | null>(null);
+  const [checkinItem, setCheckinItem] = useState<TripItemV3 | null>(null);
+  const [completionOpen, setCompletionOpen] = useState(false);
+  const [offlineQueueCount, setOfflineQueueCount] = useState(0);
   const [renamingTrip, setRenamingTrip] = useState<RenameTripTarget | null>(null);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
 
@@ -136,6 +153,7 @@ export default function TripWorkspaceScreen() {
   const [expenseAmount, setExpenseAmount] = useState('');
 
   const [busyAction, setBusyAction] = useState(false);
+  const [optimizingRoute, setOptimizingRoute] = useState(false);
   const [toast, setToast] = useState('');
 
   function showToast(msg: string) {
@@ -155,6 +173,40 @@ export default function TripWorkspaceScreen() {
     () => buildLinearItinerary(currentDay?.items ?? []),
     [currentDay]
   );
+
+  const completionReadiness = useMemo(
+    () => computeTripCompletionReadiness(activeTrip),
+    [activeTrip]
+  );
+
+  const activeTripId = activeTrip?.trip_id ?? null;
+
+  // Auto-flush offline GPS check-in queue when returning to the trip screen with signal
+  useEffect(() => {
+    if (!isFocused || !activeTripId) return;
+    let active = true;
+    listOfflineCheckins(activeTripId)
+      .then(pending => {
+        if (!active) return;
+        setOfflineQueueCount(pending.length);
+        if (pending.length === 0) return;
+        return flushOfflineCheckinQueue(activeTripId, async (tid, entries) => {
+          const res = await syncOfflineCheckinsV3(tid, entries);
+          return { synced_count: res.synced_count, results: res.results, data: res.trip };
+        }).then(flushed => {
+          if (!active || !flushed) return;
+          setOfflineQueueCount(flushed.remainingCount);
+          if (flushed.syncedCount > 0 && flushed.response) {
+            setActiveTrip(flushed.response);
+            showToast(`Đã đồng bộ ${flushed.syncedCount} lượt check-in ngoại tuyến.`);
+          }
+        });
+      })
+      .catch(() => null);
+    return () => {
+      active = false;
+    };
+  }, [isFocused, activeTripId, setActiveTrip]);
 
   const mapKey = activeTrip && tab === 'MAP' ? `${activeTrip.trip_id}:${effectiveDay}` : '';
   const loadingMap = Boolean(mapKey) && loadedMapKey !== mapKey;
@@ -183,6 +235,7 @@ export default function TripWorkspaceScreen() {
   async function handleOptimizeRoute() {
     if (!activeTrip || !currentDay) return;
     setBusyAction(true);
+    setOptimizingRoute(true);
     try {
       const result = await optimizeDayRouteV3(activeTrip.trip_id, currentDay.day_number);
       setActiveTrip(result.trip);
@@ -190,19 +243,14 @@ export default function TripWorkspaceScreen() {
     } catch (e) {
       showToast(e instanceof Error ? e.message : 'Chưa thể tối ưu tuyến.');
     } finally {
+      setOptimizingRoute(false);
       setBusyAction(false);
     }
   }
 
-  async function handleToggleVisited(item: TripItemV3) {
+  function handleToggleVisited(item: TripItemV3) {
     if (!activeTrip) return;
-    const nextStatus = item.status === 'VISITED' ? 'PLANNED' : 'VISITED';
-    try {
-      const updated = await patchTripItemV3(activeTrip.trip_id, item.item_id, { status: nextStatus });
-      setActiveTrip(updated);
-    } catch {
-      // ignore
-    }
+    setCheckinItem(item);
   }
 
   async function handleMoveOrder(index: number, direction: -1 | 1) {
@@ -250,7 +298,7 @@ export default function TripWorkspaceScreen() {
       setUserGps({ lat: pos.coords.latitude, lng: pos.coords.longitude });
       setChosenPoint(null);
       clearEssentials();
-      showToast('Đã cập nhật vị trí GPS thực tế.');
+      showToast('Đã cập nhật vị trí của bạn.');
     } catch {
       showToast('Chưa lấy được vị trí GPS từ thiết bị.');
     }
@@ -580,8 +628,9 @@ export default function TripWorkspaceScreen() {
           ).map(seg => {
             const active = tab === seg.id;
             return (
-              <Pressable
+              <SpringPressable
                 key={seg.id}
+                variant="chip"
                 onPress={() => setTab(seg.id)}
                 style={[
                   styles.segBtn,
@@ -600,7 +649,7 @@ export default function TripWorkspaceScreen() {
                 >
                   {seg.label}
                 </Text>
-              </Pressable>
+              </SpringPressable>
             );
           })}
         </View>
@@ -625,14 +674,85 @@ export default function TripWorkspaceScreen() {
           },
         ]}
       >
+        {/* Post-Trip Memory / Completion Smart Banner */}
+        {completionReadiness.isCompleted ? (
+          <View
+            style={[
+              styles.completionBanner,
+              {
+                backgroundColor: getVerificationTierMeta(activeTrip.completion?.verification_tier).softBg,
+                borderColor: getVerificationTierMeta(activeTrip.completion?.verification_tier).border,
+              },
+            ]}
+          >
+            <View style={{ flex: 1, gap: 3 }}>
+              <View style={styles.completionBannerTop}>
+                <AppIcon
+                  name="medal"
+                  size={15}
+                  color={getVerificationTierMeta(activeTrip.completion?.verification_tier).accent}
+                  weight="fill"
+                />
+                <Text
+                  style={[
+                    styles.completionBannerTitle,
+                    { color: getVerificationTierMeta(activeTrip.completion?.verification_tier).accent },
+                  ]}
+                >
+                  Chuyến đi đã hoàn thành · {getVerificationTierMeta(activeTrip.completion?.verification_tier).shortBadge}
+                </Text>
+              </View>
+              <Text style={[styles.completionBannerSub, { color: theme.inkSecondary }]}>
+                {activeTrip.completion?.persona_title_vi
+                  ? `${activeTrip.completion.persona_title_vi} · `
+                  : ''}
+                {completionReadiness.visitedCount}/{completionReadiness.totalMeaningful} điểm đã ghé
+              </Text>
+            </View>
+            <Pressable
+              onPress={() => router.push(`/trip-recap/${activeTrip.trip_id}` as never)}
+              style={[styles.completionBannerBtn, { backgroundColor: theme.primary }]}
+            >
+              <Text style={styles.completionBannerBtnText}>Xem Nhật ký</Text>
+            </Pressable>
+          </View>
+        ) : completionReadiness.shouldPromptCompletion ? (
+          <View
+            style={[
+              styles.completionBanner,
+              { backgroundColor: theme.primarySoft, borderColor: theme.primaryBorder },
+            ]}
+          >
+            <View style={{ flex: 1, gap: 3 }}>
+              <View style={styles.completionBannerTop}>
+                <AppIcon name="sparkle" size={15} color={theme.primary} weight="fill" />
+                <Text style={[styles.completionBannerTitle, { color: theme.primary }]}>
+                  Sẵn sàng chốt chuyến đi & lưu vào Nhật ký?
+                </Text>
+              </View>
+              <Text style={[styles.completionBannerSub, { color: theme.inkSecondary }]}>
+                Bạn đã ghé {completionReadiness.visitedCount}/{completionReadiness.totalMeaningful} điểm dừng — chốt chuyến để lưu Nhật ký & nhận con dấu.
+                {offlineQueueCount > 0 ? ` (${offlineQueueCount} đang chờ đồng bộ)` : ''}
+              </Text>
+            </View>
+            <Pressable
+              onPress={() => setCompletionOpen(true)}
+              style={[styles.completionBannerBtn, { backgroundColor: theme.primary }]}
+            >
+              <Text style={styles.completionBannerBtnText}>Chốt chuyến</Text>
+            </Pressable>
+          </View>
+        ) : null}
+
         {/* Day Selector shared by Itinerary & Map */}
         {(tab === 'ITINERARY' || tab === 'MAP') && (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dayRow}>
             {activeTrip.days.map(d => {
               const active = d.day_number === selectedDay;
               return (
-                <Pressable
+                <SpringPressable
                   key={d.day_id}
+                  variant="chip"
                   onPress={() => setSelectedDay(d.day_number)}
                   style={[
                     styles.dayPill,
@@ -653,7 +773,7 @@ export default function TripWorkspaceScreen() {
                   >
                     {d.date.slice(5)} · {d.items.length} điểm
                   </Text>
-                </Pressable>
+                </SpringPressable>
               );
             })}
           </ScrollView>
@@ -661,7 +781,7 @@ export default function TripWorkspaceScreen() {
 
         {/* ==================== TAB 1: ITINERARY ==================== */}
         {tab === 'ITINERARY' && currentDay && (
-          <>
+          <Animated.View key={currentDay.day_id} entering={FadeIn.duration(170)} style={{ gap: 18 }}>
             {/* Day Summary & Action Bar */}
             <View style={[styles.daySummaryCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
               <View style={styles.daySummaryTop}>
@@ -689,40 +809,61 @@ export default function TripWorkspaceScreen() {
 
               {!!currentDay.notes && <Text style={[styles.dayMeta, { color: theme.muted }]}>{currentDay.notes}</Text>}
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.actionRow}>
-                <Pressable
+                <SpringPressable
+                  variant="chip"
                   onPress={() => void handleOptimizeRoute()}
                   disabled={busyAction}
                   style={[styles.dayActionBtn, { backgroundColor: theme.primarySoft, borderColor: theme.primaryBorder }]}
                 >
-                  <AppIcon name="navigate" size={14} color={theme.primary} weight="fill" />
-                  <Text style={[styles.dayActionText, { color: theme.primary }]}>Tối ưu tuyến</Text>
-                </Pressable>
+                  {optimizingRoute ? (
+                    <ActivityIndicator size="small" color={theme.primary} />
+                  ) : (
+                    <AppIcon name="navigate" size={14} color={theme.primary} weight="fill" />
+                  )}
+                  <Text style={[styles.dayActionText, { color: theme.primary }]}>
+                    {optimizingRoute ? 'Đang tối ưu...' : 'Tối ưu tuyến'}
+                  </Text>
+                </SpringPressable>
 
-                <Pressable
+                <SpringPressable
+                  variant="chip"
                   onPress={() => setReplanOpen(true)}
                   style={[styles.dayActionBtn, { backgroundColor: theme.accentSoft, borderColor: theme.accentBorder }]}
                 >
                   <AppIcon name="sparkle" size={14} color={theme.accent} weight="fill" />
                   <Text style={[styles.dayActionText, { color: theme.accent }]}>Điều chỉnh</Text>
-                </Pressable>
+                </SpringPressable>
+
+                <SpringPressable
+                  variant="chip"
+                  onPress={() => setCompletionOpen(true)}
+                  style={[styles.dayActionBtn, { backgroundColor: theme.successSoft, borderColor: theme.successBorder }]}
+                >
+                  <AppIcon name="medal" size={14} color={theme.success} weight="fill" />
+                  <Text style={[styles.dayActionText, { color: theme.success }]}>
+                    {completionReadiness.isCompleted ? 'Cập nhật chốt' : 'Chốt chuyến'}
+                  </Text>
+                </SpringPressable>
 
                 {!!currentDay.google_maps_dir_url && (
-                  <Pressable
+                  <SpringPressable
+                    variant="chip"
                     onPress={() => void Linking.openURL(currentDay.google_maps_dir_url!)}
                     style={[styles.dayActionBtn, { backgroundColor: theme.bg, borderColor: theme.border }]}
                   >
                     <AppIcon name="map" size={14} color={theme.ink} weight="fill" />
                     <Text style={[styles.dayActionText, { color: theme.ink }]}>Google Maps</Text>
-                  </Pressable>
+                  </SpringPressable>
                 )}
 
-                <Pressable
+                <SpringPressable
+                  variant="chip"
                   onPress={() => setQuickAddOpen(true)}
                   style={[styles.dayActionBtn, { backgroundColor: theme.bg, borderColor: theme.border }]}
                 >
                   <AppIcon name="plus" size={14} color={theme.ink} weight="bold" />
                   <Text style={[styles.dayActionText, { color: theme.ink }]}>Thêm điểm</Text>
-                </Pressable>
+                </SpringPressable>
               </ScrollView>
             </View>
 
@@ -1283,28 +1424,67 @@ export default function TripWorkspaceScreen() {
                               ]}
                             >
                               <Pressable
-                                onPress={() => void handleToggleVisited(item)}
+                                onPress={() => handleToggleVisited(item)}
                                 style={[
                                   styles.miniCtrl,
                                   {
-                                    backgroundColor: visited ? theme.successSoft : theme.bg,
-                                    borderColor: visited ? theme.successBorder : theme.border,
+                                    backgroundColor:
+                                      visited && item.checkin?.method === 'GPS_VERIFIED'
+                                        ? theme.successSoft
+                                        : visited && item.checkin?.method === 'PHOTO_ASSISTED'
+                                          ? theme.warningSoft
+                                          : visited
+                                            ? theme.primarySoft
+                                            : theme.bg,
+                                    borderColor:
+                                      visited && item.checkin?.method === 'GPS_VERIFIED'
+                                        ? theme.successBorder
+                                        : visited && item.checkin?.method === 'PHOTO_ASSISTED'
+                                          ? theme.warningBorder
+                                          : visited
+                                            ? theme.primaryBorder
+                                            : theme.border,
                                   },
                                 ]}
                               >
                                 <AppIcon
-                                  name="checkCircle"
+                                  name={
+                                    visited && item.checkin?.method === 'GPS_VERIFIED'
+                                      ? 'shield'
+                                      : visited
+                                        ? 'checkCircle'
+                                        : 'gps'
+                                  }
                                   size={14}
-                                  color={visited ? theme.success : theme.paletteAzure}
+                                  color={
+                                    visited && item.checkin?.method === 'GPS_VERIFIED'
+                                      ? theme.success
+                                      : visited && item.checkin?.method === 'PHOTO_ASSISTED'
+                                        ? theme.warning
+                                        : visited
+                                          ? theme.primary
+                                          : theme.paletteAzure
+                                  }
                                   weight="fill"
                                 />
                                 <Text
                                   style={[
                                     styles.miniCtrlText,
-                                    { color: visited ? theme.success : theme.inkSecondary },
+                                    {
+                                      color:
+                                        visited && item.checkin?.method === 'GPS_VERIFIED'
+                                          ? theme.success
+                                          : visited && item.checkin?.method === 'PHOTO_ASSISTED'
+                                            ? theme.warning
+                                            : visited
+                                              ? theme.primary
+                                              : theme.inkSecondary,
+                                    },
                                   ]}
                                 >
-                                  {visited ? 'Đã đến' : 'Đánh dấu đến'}
+                                  {visited
+                                    ? getCheckinMethodMeta(item.checkin?.method).shortLabel
+                                    : 'Check-in'}
                                 </Text>
                               </Pressable>
 
@@ -1564,7 +1744,7 @@ export default function TripWorkspaceScreen() {
                 </View>
               </View>
             )}
-          </>
+          </Animated.View>
         )}
 
         {/* ==================== TAB 2: DAY ROUTE MAP ==================== */}
@@ -2294,6 +2474,33 @@ export default function TripWorkspaceScreen() {
         onApplied={t => {
           setActiveTrip(t);
           showToast('Đã áp dụng lịch trình mới.');
+        }}
+      />
+
+      <VerifiedCheckinModal
+        visible={Boolean(checkinItem)}
+        tripId={activeTrip.trip_id}
+        item={checkinItem}
+        onClose={() => setCheckinItem(null)}
+        onSuccess={(updatedTrip, feedbackMsg) => {
+          setActiveTrip(updatedTrip);
+          showToast(feedbackMsg);
+        }}
+        onQueuedOffline={msg => {
+          setOfflineQueueCount(c => c + 1);
+          showToast(msg);
+        }}
+      />
+
+      <TripCompletionModal
+        visible={completionOpen}
+        trip={activeTrip}
+        onClose={() => setCompletionOpen(false)}
+        onCompleted={completedTrip => {
+          setActiveTrip(completedTrip);
+          void refreshTrips(completedTrip.trip_id);
+          void refreshPassport();
+          showToast('Đã chốt chuyến đi & cập nhật Nhật ký!');
         }}
       />
     </SafeAreaView>
@@ -3213,5 +3420,38 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontFamily: fonts.sans,
     lineHeight: 18,
+  },
+  completionBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 13,
+    borderRadius: surfaceMetrics.cardRadius,
+    borderWidth: 1,
+  },
+  completionBannerTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  completionBannerTitle: {
+    flex: 1,
+    fontSize: 13,
+    fontFamily: fonts.sansBold,
+  },
+  completionBannerSub: {
+    fontSize: 12,
+    fontFamily: fonts.sans,
+    lineHeight: 17,
+  },
+  completionBannerBtn: {
+    paddingHorizontal: 13,
+    paddingVertical: 9,
+    borderRadius: surfaceMetrics.controlRadius,
+  },
+  completionBannerBtnText: {
+    fontSize: 12,
+    fontFamily: fonts.sansBold,
+    color: '#FFFFFF',
   },
 });

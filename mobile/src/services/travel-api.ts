@@ -153,6 +153,282 @@ export type TransitLeg = {
   google_maps_url: string;
 };
 
+export type CheckinMethodV3 = 'GPS_VERIFIED' | 'PHOTO_ASSISTED' | 'SELF_LOGGED';
+export type VerificationTierV3 = 'VERIFIED' | 'PARTIALLY_VERIFIED' | 'SELF_LOGGED';
+export type AchievementTierV3 = 'LOCKED' | 'BRONZE' | 'SILVER' | 'GOLD';
+export type CheckinMoodV3 = string;
+
+export type StopCheckinV3 = {
+  checkin_id: string;
+  trip_id: string;
+  item_id: string;
+  place_id: string | null;
+  method: CheckinMethodV3;
+  user_lat: number | null;
+  user_lng: number | null;
+  accuracy_m: number | null;
+  distance_m: number | null;
+  implied_speed_kmh: number | null;
+  flags: string[];
+  trust_weight: number;
+  mood: CheckinMoodV3;
+  note: string;
+  photo_url: string;
+  photo_urls?: string[];
+  actual_cost_vnd: number;
+  checked_in_at: string;
+  client_captured_at: string | null;
+  created_at: string;
+};
+
+export type VerificationCriterionV3 = {
+  key: string;
+  label_vi: string;
+  passed: boolean;
+  detail_vi: string;
+};
+
+export type TripCompletionRecordV3 = {
+  trip_id: string;
+  user_id: string;
+  verification_tier: VerificationTierV3;
+  verification_score: number;
+  verification_summary: {
+    criteria?: VerificationCriterionV3[];
+    reasons_vi?: string[];
+    visited_ratio?: number;
+    gps_ratio?: number;
+    photo_assisted_stops_count?: number;
+    teleport_flags_count?: number;
+    persona_subtitle_vi?: string;
+  };
+  visited_stops_count: number;
+  total_meaningful_stops: number;
+  gps_verified_stops_count: number;
+  verified_distance_km: number;
+  actual_spent_vnd: number;
+  estimated_total_vnd: number;
+  overall_rating: number | null;
+  mood_tag: string;
+  highlight_item_id: string | null;
+  reflection_note: string;
+  persona_title_vi: string;
+  ai_recap_vi: string;
+  verification_hash: string;
+  completed_at: string;
+  updated_at: string;
+};
+
+export type PassportStampV3 = {
+  stamp_id?: string;
+  destination_id: string;
+  destination_name: string;
+  destination_code: string;
+  region: string;
+  country: string;
+  best_verification_tier: VerificationTierV3;
+  completed_trips_count: number;
+  verified_trips_count: number;
+  first_completed_at?: string;
+  last_completed_at: string;
+  latest_trip_id?: string;
+  motif: string;
+  shape: 'CIRCLE' | 'OVAL' | 'HEXAGON' | string;
+  accent: string;
+};
+
+export type AchievementProgressV3 = {
+  achievement_id: string;
+  group: 'EXPLORE' | 'EXPERIENCE' | 'SMART' | string;
+  group_label_vi: string;
+  title_vi: string;
+  description_vi: string;
+  unit_vi: string;
+  icon: string;
+  targets: { BRONZE: number; SILVER: number; GOLD: number };
+  tier: AchievementTierV3;
+  previous_tier?: AchievementTierV3;
+  progress_value: number;
+  next_target_value: number;
+  progress_percent: number;
+  unlocked_at: string | null;
+};
+
+export type TripCompletionPreviewV3 = {
+  preview: {
+    verification_tier: VerificationTierV3;
+    verification_score: number;
+    visited_stops_count: number;
+    total_meaningful_stops: number;
+    visited_ratio: number;
+    gps_verified_stops_count: number;
+    photo_assisted_stops_count: number;
+    gps_ratio: number;
+    verified_distance_km: number;
+    teleport_flags_count: number;
+    rapid_burst_count: number;
+    is_future_trip: boolean;
+    actual_spent_vnd: number;
+    estimated_total_vnd: number;
+    persona_title_vi: string;
+    persona_subtitle_vi: string;
+    verification_hash: string;
+    criteria: VerificationCriterionV3[];
+    reasons_vi: string[];
+    missing_gps_items: { item_id: string; title: string; start_time: string; reason: string }[];
+    unvisited_items: { item_id: string; title: string; start_time: string }[];
+  };
+  stamp_preview: {
+    destination_id: string;
+    destination_name: string;
+    destination_code: string;
+    region: string;
+    country: string;
+    motif: string;
+    shape: string;
+    accent: string;
+    projected_tier: VerificationTierV3;
+  };
+  visited_choices: {
+    item_id: string;
+    title: string;
+    day_number: number;
+    item_type: string;
+    method: CheckinMethodV3;
+  }[];
+  already_completed: boolean;
+};
+
+export type TripRecapV3 = {
+  trip: {
+    trip_id: string;
+    title: string;
+    destination_id: string;
+    destination_name: string;
+    destination_lat: number;
+    destination_lng: number;
+    cover_image_url: string;
+    start_date: string;
+    end_date: string;
+    days_count: number;
+    travel_group: TravelGroup;
+    transport_mode: TransportMode;
+    budget_vnd: number | null;
+    status: string;
+  };
+  completion: TripCompletionRecordV3;
+  stamp: PassportStampV3;
+  highlight_stop: {
+    item_id: string;
+    place_id: string | null;
+    title: string;
+    item_type: string;
+    address: string;
+    image_url: string;
+    method: CheckinMethodV3;
+  } | null;
+  footprint_map: {
+    center_lat: number;
+    center_lng: number;
+    total_km: number;
+    stops: {
+      item_id: string;
+      day_number: number;
+      title: string;
+      item_type: string;
+      lat: number;
+      lng: number;
+      start_time: string;
+      method: CheckinMethodV3;
+    }[];
+  };
+  plan_vs_actual: {
+    visited_stops_count: number;
+    total_meaningful_stops: number;
+    gps_verified_stops_count: number;
+    actual_spent_vnd: number;
+    estimated_total_vnd: number;
+    categories: {
+      category: ExpenseCategoryV3;
+      label_vi: string;
+      estimated_vnd: number;
+      actual_vnd: number;
+    }[];
+  };
+  memory_photos: {
+    item_id: string;
+    title: string;
+    day_number: number;
+    photo_url: string;
+    mood: CheckinMoodV3;
+    note: string;
+    method: CheckinMethodV3;
+  }[];
+  timeline_days: {
+    day_number: number;
+    date: string;
+    title: string;
+    zone_label: string;
+    visited_items: {
+      item_id: string;
+      place_id: string | null;
+      title: string;
+      item_type: string;
+      address: string;
+      start_time: string;
+      end_time: string;
+      image_url: string;
+      estimated_cost_vnd: number;
+      checkin: StopCheckinV3 | null;
+      method: CheckinMethodV3;
+      is_highlight: boolean;
+    }[];
+  }[];
+  share_card: {
+    title: string;
+    destination_name: string;
+    date_range: string;
+    days_count: number;
+    verification_tier: VerificationTierV3;
+    verification_hash: string;
+    persona_title_vi: string;
+    visited_stops_count: number;
+    gps_verified_stops_count: number;
+    distance_km: number;
+    actual_spent_vnd: number;
+    highlight_title: string;
+    ai_recap_vi: string;
+    cover_image_url: string;
+  };
+};
+
+export type PassportSummaryV3 = {
+  stats: {
+    completed_trips_count: number;
+    verified_trips_count: number;
+    destinations_count: number;
+    verified_destinations_count: number;
+    verified_distance_km: number;
+    total_visited_stops: number;
+    unlocked_achievements_count: number;
+    gold_achievements_count: number;
+    total_achievements_count: number;
+  };
+  stamps: PassportStampV3[];
+  achievements: AchievementProgressV3[];
+  completed_trips: (TripCompletionRecordV3 & {
+    trip_title: string;
+    destination_id: string;
+    destination_name: string;
+    start_date: string;
+    end_date: string;
+    cover_image_url: string;
+    travel_group: TravelGroup;
+    budget_vnd: number | null;
+    transport_mode: TransportMode;
+  })[];
+};
+
 export type TripItemV3 = {
   item_id: string;
   day_id: string;
@@ -178,6 +454,7 @@ export type TripItemV3 = {
   is_fixed_milestone?: boolean;
   flexible_time?: boolean;
   transit_from_prev?: TransitLeg | null;
+  checkin?: StopCheckinV3 | null;
 };
 
 export type TripDayV3 = {
@@ -267,7 +544,12 @@ export type TripSummaryV3 = {
   days_count?: number;
   total_items?: number;
   visited_items?: number;
+  gps_verified_items?: number;
   actual_spent_vnd?: number;
+  verification_tier?: VerificationTierV3 | null;
+  verification_score?: number | null;
+  completed_at?: string | null;
+  persona_title_vi?: string;
 };
 
 export type TripDetailV3 = TripSummaryV3 & {
@@ -275,6 +557,8 @@ export type TripDetailV3 = TripSummaryV3 & {
   bookings: TripBookingV3[];
   expenses: TripExpenseV3[];
   checklist: TripChecklistV3[];
+  checkins?: StopCheckinV3[];
+  completion?: TripCompletionRecordV3 | null;
   weather?: DestinationWeather | null;
   warnings?: {
     code: string;
@@ -379,6 +663,8 @@ export type TravelerProfileV3 = {
   emergency_contact_name: string;
   emergency_contact_phone: string;
   ai_memory_summary: string;
+  custom_mood_tags?: string[];
+  custom_checkin_tags?: string[];
   onboarding_completed?: boolean;
   updated_at: string | null;
 };
@@ -1103,6 +1389,114 @@ export async function fetchProfileV3(): Promise<TravelerProfileV3> {
 export async function updateProfileV3(updates: Partial<TravelerProfileV3>): Promise<TravelerProfileV3> {
   const res = await request('/api/v3/profile', { method: 'PUT', body: JSON.stringify(updates) });
   return res.profile;
+}
+
+// ==================== POST-TRIP CHECK-INS, COMPLETION, RECAP & PASSPORT ====================
+
+export async function checkinTripItemV3(
+  tripId: string,
+  itemId: string,
+  payload: {
+    lat?: number | null;
+    lng?: number | null;
+    accuracy_m?: number | null;
+    client_captured_at?: string | null;
+    mood?: CheckinMoodV3;
+    note?: string;
+    actual_cost_vnd?: number;
+    photo_base64?: string | null;
+    photos_base64?: string[];
+    photo_urls?: string[] | null;
+  }
+): Promise<{ checkin: StopCheckinV3; feedback_vi: string; trip: TripDetailV3 }> {
+  return request(
+    `/api/v3/trips/${encodeURIComponent(tripId)}/items/${encodeURIComponent(itemId)}/checkin`,
+    { method: 'POST', body: JSON.stringify(payload) },
+    true,
+    45000
+  );
+}
+
+export async function syncOfflineCheckinsV3(
+  tripId: string,
+  entries: {
+    item_id: string;
+    lat?: number | null;
+    lng?: number | null;
+    accuracy_m?: number | null;
+    client_captured_at?: string | null;
+    mood?: CheckinMoodV3;
+    note?: string;
+    actual_cost_vnd?: number;
+    photo_base64?: string | null;
+    photos_base64?: string[];
+    photo_urls?: string[] | null;
+  }[]
+): Promise<{
+  synced_count: number;
+  results: { item_id: string; synced: boolean; checkin?: StopCheckinV3; feedback_vi?: string }[];
+  trip: TripDetailV3;
+}> {
+  return request(
+    `/api/v3/trips/${encodeURIComponent(tripId)}/checkins/sync`,
+    { method: 'POST', body: JSON.stringify({ entries }) },
+    true,
+    30000
+  );
+}
+
+export async function fetchCompletionPreviewV3(tripId: string): Promise<TripCompletionPreviewV3> {
+  return request(`/api/v3/trips/${encodeURIComponent(tripId)}/completion-preview`);
+}
+
+export async function completeTripV3(
+  tripId: string,
+  payload: {
+    overall_rating?: number | null;
+    mood_tag?: string;
+    highlight_item_id?: string | null;
+    reflection_note?: string;
+    generate_ai_memoir?: boolean;
+  }
+): Promise<{
+  trip: TripDetailV3;
+  completion: TripCompletionRecordV3;
+  verification: TripCompletionPreviewV3['preview'];
+  stamp: PassportStampV3 | null;
+  newly_unlocked: AchievementProgressV3[];
+  tier_upgraded: AchievementProgressV3[];
+}> {
+  return request(
+    `/api/v3/trips/${encodeURIComponent(tripId)}/complete`,
+    { method: 'POST', body: JSON.stringify(payload) },
+    true,
+    30000
+  );
+}
+
+export async function fetchTripRecapV3(tripId: string): Promise<TripRecapV3> {
+  return request(`/api/v3/trips/${encodeURIComponent(tripId)}/recap`);
+}
+
+export async function cloneTripV3(
+  tripId: string,
+  payload: {
+    start_date: string;
+    title?: string;
+    prefer_fresh_places?: boolean;
+    set_active?: boolean;
+  }
+): Promise<{ trip: TripDetailV3; replaced_count: number }> {
+  return request(
+    `/api/v3/trips/${encodeURIComponent(tripId)}/clone`,
+    { method: 'POST', body: JSON.stringify(payload) },
+    true,
+    25000
+  );
+}
+
+export async function fetchPassportV3(): Promise<PassportSummaryV3> {
+  return request('/api/v3/passport');
 }
 
 // ==================== DISPLAY HELPERS ====================

@@ -14,6 +14,7 @@ from datetime import datetime
 from functools import lru_cache
 import json
 import math
+import os
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -42,6 +43,8 @@ DEFAULT_TRAVELER_PROFILE: dict[str, Any] = {
     "emergency_contact_name": "",
     "emergency_contact_phone": "",
     "ai_memory_summary": "",
+    "custom_mood_tags": [],
+    "custom_checkin_tags": [],
     "onboarding_completed": False,
 }
 
@@ -58,7 +61,10 @@ def initialize_travel_db() -> None:
             ("traveler_profiles", "fitness_level", "TEXT NOT NULL DEFAULT 'MODERATE'"),
             ("traveler_profiles", "daily_rhythm", "TEXT NOT NULL DEFAULT 'BALANCED'"),
             ("traveler_profiles", "preferred_pace", "TEXT NOT NULL DEFAULT 'BALANCED'"),
+            ("traveler_profiles", "custom_mood_tags_json", "TEXT NOT NULL DEFAULT '[]'"),
+            ("traveler_profiles", "custom_checkin_tags_json", "TEXT NOT NULL DEFAULT '[]'"),
             ("traveler_profiles", "onboarding_completed", "INTEGER NOT NULL DEFAULT 1"),
+            ("trip_stop_checkins", "photo_urls_json", "TEXT NOT NULL DEFAULT '[]'"),
             ("location_metadata", "elevation_warning", "INTEGER NOT NULL DEFAULT 0"),
             ("location_metadata", "open_time", "TEXT NOT NULL DEFAULT '07:00'"),
             ("location_metadata", "close_time", "TEXT NOT NULL DEFAULT '21:30'"),
@@ -129,6 +135,56 @@ def initialize_travel_db() -> None:
             db.execute("ALTER TABLE trip_items_migrated RENAME TO trip_items")
             db.execute(
                 "CREATE INDEX IF NOT EXISTS idx_trip_items_day_order ON trip_items (day_id, sort_order, start_time)"
+            )
+            db.execute("PRAGMA foreign_keys = ON")
+
+        # Relax legacy CHECK (mood IN (...)) on trip_stop_checkins so users can save custom mood tags.
+        chk_ddl_row = db.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'trip_stop_checkins'"
+        ).fetchone()
+        if chk_ddl_row and chk_ddl_row["sql"] and "CHECK (mood IN" in chk_ddl_row["sql"]:
+            db.execute("PRAGMA foreign_keys = OFF")
+            db.execute(
+                """
+                CREATE TABLE trip_stop_checkins_migrated (
+                    checkin_id TEXT PRIMARY KEY NOT NULL,
+                    trip_id TEXT NOT NULL REFERENCES trips(trip_id) ON DELETE CASCADE,
+                    item_id TEXT NOT NULL,
+                    user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+                    place_id TEXT,
+                    method TEXT NOT NULL CHECK (method IN ('GPS_VERIFIED', 'PHOTO_ASSISTED', 'SELF_LOGGED')),
+                    user_lat REAL,
+                    user_lng REAL,
+                    accuracy_m REAL,
+                    distance_m REAL,
+                    implied_speed_kmh REAL,
+                    flags_json TEXT NOT NULL DEFAULT '[]',
+                    trust_weight REAL NOT NULL DEFAULT 0.0 CHECK (trust_weight BETWEEN 0.0 AND 1.0),
+                    mood TEXT NOT NULL DEFAULT '',
+                    note TEXT NOT NULL DEFAULT '',
+                    photo_url TEXT NOT NULL DEFAULT '',
+                    photo_urls_json TEXT NOT NULL DEFAULT '[]',
+                    actual_cost_vnd INTEGER NOT NULL DEFAULT 0 CHECK (actual_cost_vnd >= 0),
+                    checked_in_at TEXT NOT NULL,
+                    client_captured_at TEXT,
+                    created_at TEXT NOT NULL,
+                    UNIQUE (trip_id, item_id)
+                )
+                """
+            )
+            chk_cols = (
+                "checkin_id, trip_id, item_id, user_id, place_id, method, user_lat, user_lng, "
+                "accuracy_m, distance_m, implied_speed_kmh, flags_json, trust_weight, mood, note, "
+                "photo_url, photo_urls_json, actual_cost_vnd, checked_in_at, client_captured_at, created_at"
+            )
+            db.execute(f"INSERT INTO trip_stop_checkins_migrated ({chk_cols}) SELECT {chk_cols} FROM trip_stop_checkins")
+            db.execute("DROP TABLE trip_stop_checkins")
+            db.execute("ALTER TABLE trip_stop_checkins_migrated RENAME TO trip_stop_checkins")
+            db.execute(
+                "CREATE INDEX IF NOT EXISTS idx_trip_stop_checkins_trip ON trip_stop_checkins (trip_id, checked_in_at ASC)"
+            )
+            db.execute(
+                "CREATE INDEX IF NOT EXISTS idx_trip_stop_checkins_user ON trip_stop_checkins (user_id, method, checked_in_at DESC)"
             )
             db.execute("PRAGMA foreign_keys = ON")
     sync_location_metadata_table()
@@ -931,6 +987,16 @@ def get_traveler_profile(user_id: str) -> dict[str, Any]:
             "emergency_contact_name": row["emergency_contact_name"],
             "emergency_contact_phone": row["emergency_contact_phone"],
             "ai_memory_summary": row["ai_memory_summary"],
+            "custom_mood_tags": (
+                json.loads(row["custom_mood_tags_json"] or "[]")
+                if "custom_mood_tags_json" in row_keys and row["custom_mood_tags_json"]
+                else []
+            ),
+            "custom_checkin_tags": (
+                json.loads(row["custom_checkin_tags_json"] or "[]")
+                if "custom_checkin_tags_json" in row_keys and row["custom_checkin_tags_json"]
+                else []
+            ),
             "onboarding_completed": bool(row["onboarding_completed"]) if "onboarding_completed" in row_keys else True,
             "updated_at": row["updated_at"],
         }
@@ -967,7 +1033,30 @@ def upsert_traveler_profile(user_id: str, updates: dict[str, Any]) -> dict[str, 
         else True
     )
     merged["onboarding_completed"] = onboarding_done
-    merged["ai_memory_summary"] = _build_traveler_summary(merged)
+    base_summary = _build_traveler_summary(merged)
+    existing_mem = str(current.get("ai_memory_summary") or "")
+    if " | Kinh nghiệm thực tế: " in existing_mem:
+        learned_part = existing_mem.split(" | Kinh nghiệm thực tế: ", 1)[1].strip()
+        merged["ai_memory_summary"] = f"{base_summary} | Kinh nghiệm thực tế: {learned_part}" if learned_part else base_summary
+    else:
+        merged["ai_memory_summary"] = base_summary
+    def _sanitize_tags(raw_list: Any) -> list[str]:
+        out: list[str] = []
+        seen_low: set[str] = set()
+        for raw_tag in raw_list or []:
+            tag = " ".join(str(raw_tag or "").split()).strip()[:28]
+            if tag and tag.lower() not in seen_low:
+                seen_low.add(tag.lower())
+                out.append(tag)
+            if len(out) >= 20:
+                break
+        return out
+
+    clean_mood_tags = _sanitize_tags(merged.get("custom_mood_tags"))
+    clean_checkin_tags = _sanitize_tags(merged.get("custom_checkin_tags"))
+    merged["custom_mood_tags"] = clean_mood_tags
+    merged["custom_checkin_tags"] = clean_checkin_tags
+
     now = store.utc_now()
     with store.connect() as db, db:
         db.execute(
@@ -977,8 +1066,8 @@ def upsert_traveler_profile(user_id: str, updates: dict[str, Any]) -> dict[str, 
                 budget_tier, travel_styles_json, preferred_stay_style,
                 fitness_level, daily_rhythm, preferred_pace,
                 dietary_notes, emergency_contact_name, emergency_contact_phone,
-                ai_memory_summary, onboarding_completed, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ai_memory_summary, custom_mood_tags_json, custom_checkin_tags_json, onboarding_completed, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(user_id) DO UPDATE SET
                 display_name = excluded.display_name,
                 home_city = excluded.home_city,
@@ -994,6 +1083,8 @@ def upsert_traveler_profile(user_id: str, updates: dict[str, Any]) -> dict[str, 
                 emergency_contact_name = excluded.emergency_contact_name,
                 emergency_contact_phone = excluded.emergency_contact_phone,
                 ai_memory_summary = excluded.ai_memory_summary,
+                custom_mood_tags_json = excluded.custom_mood_tags_json,
+                custom_checkin_tags_json = excluded.custom_checkin_tags_json,
                 onboarding_completed = excluded.onboarding_completed,
                 updated_at = excluded.updated_at
             """,
@@ -1013,6 +1104,8 @@ def upsert_traveler_profile(user_id: str, updates: dict[str, Any]) -> dict[str, 
                 str(merged.get("emergency_contact_name") or "").strip(),
                 str(merged.get("emergency_contact_phone") or "").strip(),
                 merged["ai_memory_summary"],
+                json.dumps(clean_mood_tags, ensure_ascii=False),
+                json.dumps(clean_checkin_tags, ensure_ascii=False),
                 1 if onboarding_done else 0,
                 now,
             ),
@@ -1160,8 +1253,15 @@ def list_trips(user_id: str) -> list[dict[str, Any]]:
                  WHERE d.trip_id = t.trip_id AND i.status <> 'SKIPPED') AS total_items,
                 (SELECT COUNT(*) FROM trip_items i JOIN trip_days d ON d.day_id = i.day_id
                  WHERE d.trip_id = t.trip_id AND i.status = 'VISITED') AS visited_items,
-                (SELECT COALESCE(SUM(e.amount_vnd), 0) FROM trip_expenses e WHERE e.trip_id = t.trip_id) AS actual_spent_vnd
+                (SELECT COUNT(*) FROM trip_stop_checkins c
+                 WHERE c.trip_id = t.trip_id AND c.method = 'GPS_VERIFIED') AS gps_verified_items,
+                (SELECT COALESCE(SUM(e.amount_vnd), 0) FROM trip_expenses e WHERE e.trip_id = t.trip_id) AS actual_spent_vnd,
+                tc.verification_tier AS completion_verification_tier,
+                tc.verification_score AS completion_verification_score,
+                tc.completed_at AS completion_completed_at,
+                tc.persona_title_vi AS completion_persona_title_vi
             FROM trips t
+            LEFT JOIN trip_completions tc ON tc.trip_id = t.trip_id
             WHERE t.user_id = ? AND t.status <> 'ARCHIVED'
             ORDER BY t.is_active DESC, t.updated_at DESC
             """,
@@ -1173,7 +1273,12 @@ def list_trips(user_id: str) -> list[dict[str, Any]]:
         t["days_count"] = int(r["days_count"] or 0)
         t["total_items"] = int(r["total_items"] or 0)
         t["visited_items"] = int(r["visited_items"] or 0)
+        t["gps_verified_items"] = int(r["gps_verified_items"] or 0)
         t["actual_spent_vnd"] = int(r["actual_spent_vnd"] or 0)
+        t["verification_tier"] = r["completion_verification_tier"]
+        t["verification_score"] = int(r["completion_verification_score"]) if r["completion_verification_score"] is not None else None
+        t["completed_at"] = r["completion_completed_at"]
+        t["persona_title_vi"] = r["completion_persona_title_vi"] or ""
         out.append(t)
     return out
 
@@ -1198,6 +1303,13 @@ def load_trip(trip_id: str, user_id: str) -> dict[str, Any] | None:
         if row is None:
             return None
         trip = _row_to_trip_summary(row)
+
+        checkin_rows = db.execute(
+            "SELECT * FROM trip_stop_checkins WHERE trip_id = ? ORDER BY checked_in_at ASC",
+            (trip_id,),
+        ).fetchall()
+        checkins = [_deserialize_checkin_row(cr) for cr in checkin_rows]
+        checkin_by_item = {c["item_id"]: c for c in checkins}
 
         day_rows = db.execute(
             "SELECT * FROM trip_days WHERE trip_id = ? ORDER BY day_number ASC",
@@ -1233,6 +1345,7 @@ def load_trip(trip_id: str, user_id: str) -> dict[str, Any] | None:
                     "image_url": ir["image_url"],
                     "environment": ir["environment"],
                     "opening_hours": json.loads(ir["opening_hours_json"] or "{}"),
+                    "checkin": checkin_by_item.get(ir["item_id"]),
                     "created_at": ir["created_at"],
                 })
             days.append({
@@ -1245,6 +1358,13 @@ def load_trip(trip_id: str, user_id: str) -> dict[str, Any] | None:
                 "items": items,
             })
         trip["days"] = days
+        trip["checkins"] = checkins
+
+        completion_row = db.execute(
+            "SELECT * FROM trip_completions WHERE trip_id = ?",
+            (trip_id,),
+        ).fetchone()
+        trip["completion"] = _deserialize_completion_row(completion_row) if completion_row else None
 
         booking_rows = db.execute(
             "SELECT * FROM trip_bookings WHERE trip_id = ? ORDER BY created_at DESC",
@@ -1842,3 +1962,569 @@ def clear_assistant_messages(user_id: str, session_id: str = "default") -> None:
             "DELETE FROM assistant_messages_v3 WHERE user_id = ? AND session_id = ?",
             (user_id, session_id),
         )
+
+
+# ==================== POST-TRIP CHECK-INS, COMPLETIONS & PASSPORT ====================
+
+
+def get_checkin_photos_dir() -> Path:
+    """Persistent storage directory for user check-in memory photos (sibling to uploaded place photos)."""
+    env_dir = (os.environ.get("STA_CHECKIN_PHOTOS_DIR") or "").strip()
+    if env_dir:
+        return Path(env_dir).expanduser().resolve()
+    return (legacy_store.get_uploaded_photos_dir().parent / "checkin_photos").resolve()
+
+
+def _normalize_photo_urls_list(raw_urls: Any, fallback_url: str = "") -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    candidates: list[str] = []
+    if isinstance(raw_urls, list):
+        candidates.extend(str(u or "").strip() for u in raw_urls)
+    if fallback_url:
+        candidates.append(str(fallback_url).strip())
+    for u in candidates:
+        if not u or u in seen:
+            continue
+        seen.add(u)
+        out.append(u)
+        if len(out) >= 8:
+            break
+    return out
+
+
+def _deserialize_checkin_row(row: Any) -> dict[str, Any]:
+    raw_list: list[Any] = []
+    if "photo_urls_json" in row.keys():
+        try:
+            parsed = json.loads(row["photo_urls_json"] or "[]")
+            if isinstance(parsed, list):
+                raw_list = parsed
+        except Exception:
+            raw_list = []
+    photo_urls = _normalize_photo_urls_list(raw_list, str(row["photo_url"] or ""))
+    primary_photo = photo_urls[0] if photo_urls else ""
+    return {
+        "checkin_id": row["checkin_id"],
+        "trip_id": row["trip_id"],
+        "item_id": row["item_id"],
+        "user_id": row["user_id"],
+        "place_id": row["place_id"],
+        "method": row["method"],
+        "user_lat": float(row["user_lat"]) if row["user_lat"] is not None else None,
+        "user_lng": float(row["user_lng"]) if row["user_lng"] is not None else None,
+        "accuracy_m": float(row["accuracy_m"]) if row["accuracy_m"] is not None else None,
+        "distance_m": float(row["distance_m"]) if row["distance_m"] is not None else None,
+        "implied_speed_kmh": float(row["implied_speed_kmh"]) if row["implied_speed_kmh"] is not None else None,
+        "flags": json.loads(row["flags_json"] or "[]"),
+        "trust_weight": float(row["trust_weight"] or 0.0),
+        "mood": row["mood"] or "",
+        "note": row["note"] or "",
+        "photo_url": primary_photo,
+        "photo_urls": photo_urls,
+        "actual_cost_vnd": int(row["actual_cost_vnd"] or 0),
+        "checked_in_at": row["checked_in_at"],
+        "client_captured_at": row["client_captured_at"],
+        "created_at": row["created_at"],
+    }
+
+
+def _deserialize_completion_row(row: Any) -> dict[str, Any]:
+    return {
+        "trip_id": row["trip_id"],
+        "user_id": row["user_id"],
+        "verification_tier": row["verification_tier"],
+        "verification_score": int(row["verification_score"] or 0),
+        "verification_summary": json.loads(row["verification_summary_json"] or "{}"),
+        "visited_stops_count": int(row["visited_stops_count"] or 0),
+        "total_meaningful_stops": int(row["total_meaningful_stops"] or 0),
+        "gps_verified_stops_count": int(row["gps_verified_stops_count"] or 0),
+        "verified_distance_km": float(row["verified_distance_km"] or 0.0),
+        "actual_spent_vnd": int(row["actual_spent_vnd"] or 0),
+        "estimated_total_vnd": int(row["estimated_total_vnd"] or 0),
+        "overall_rating": int(row["overall_rating"]) if row["overall_rating"] is not None else None,
+        "mood_tag": row["mood_tag"] or "",
+        "highlight_item_id": row["highlight_item_id"],
+        "reflection_note": row["reflection_note"] or "",
+        "persona_title_vi": row["persona_title_vi"] or "",
+        "ai_recap_vi": row["ai_recap_vi"] or "",
+        "verification_hash": row["verification_hash"] or "",
+        "completed_at": row["completed_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def get_trip_checkins(trip_id: str, user_id: str) -> list[dict[str, Any]]:
+    with store.connect() as db:
+        rows = db.execute(
+            """
+            SELECT * FROM trip_stop_checkins
+            WHERE trip_id = ? AND user_id = ?
+            ORDER BY checked_in_at ASC, created_at ASC
+            """,
+            (trip_id, user_id),
+        ).fetchall()
+    return [_deserialize_checkin_row(r) for r in rows]
+
+
+def upsert_stop_checkin(
+    *,
+    trip_id: str,
+    item_id: str,
+    user_id: str,
+    place_id: str | None,
+    method: str,
+    user_lat: float | None,
+    user_lng: float | None,
+    accuracy_m: float | None,
+    distance_m: float | None,
+    implied_speed_kmh: float | None,
+    flags: list[str],
+    trust_weight: float,
+    mood: str = "",
+    note: str = "",
+    photo_url: str = "",
+    photo_urls: list[str] | None = None,
+    actual_cost_vnd: int = 0,
+    checked_in_at: str | None = None,
+    client_captured_at: str | None = None,
+    mark_item_visited: bool = True,
+) -> dict[str, Any]:
+    now = store.utc_now()
+    ts = checked_in_at or now
+    cid = str(uuid4())
+    with store.connect() as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        existing = db.execute(
+            "SELECT checkin_id, photo_url, photo_urls_json, created_at FROM trip_stop_checkins WHERE trip_id = ? AND item_id = ?",
+            (trip_id, item_id),
+        ).fetchone()
+        if existing is not None:
+            cid = str(existing["checkin_id"])
+
+        if photo_urls is not None:
+            final_urls = _normalize_photo_urls_list(photo_urls, photo_url)
+        elif photo_url:
+            final_urls = _normalize_photo_urls_list([photo_url])
+        elif existing is not None:
+            try:
+                prev_parsed = json.loads(existing["photo_urls_json"] or "[]")
+            except Exception:
+                prev_parsed = []
+            final_urls = _normalize_photo_urls_list(prev_parsed, str(existing["photo_url"] or ""))
+        else:
+            final_urls = []
+        primary_photo_url = final_urls[0] if final_urls else ""
+
+        db.execute(
+            """
+            INSERT INTO trip_stop_checkins (
+                checkin_id, trip_id, item_id, user_id, place_id, method,
+                user_lat, user_lng, accuracy_m, distance_m, implied_speed_kmh,
+                flags_json, trust_weight, mood, note, photo_url, photo_urls_json, actual_cost_vnd,
+                checked_in_at, client_captured_at, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(trip_id, item_id) DO UPDATE SET
+                place_id = excluded.place_id,
+                method = excluded.method,
+                user_lat = excluded.user_lat,
+                user_lng = excluded.user_lng,
+                accuracy_m = excluded.accuracy_m,
+                distance_m = excluded.distance_m,
+                implied_speed_kmh = excluded.implied_speed_kmh,
+                flags_json = excluded.flags_json,
+                trust_weight = excluded.trust_weight,
+                mood = excluded.mood,
+                note = excluded.note,
+                photo_url = excluded.photo_url,
+                photo_urls_json = excluded.photo_urls_json,
+                actual_cost_vnd = excluded.actual_cost_vnd,
+                checked_in_at = excluded.checked_in_at,
+                client_captured_at = excluded.client_captured_at
+            """,
+            (
+                cid,
+                trip_id,
+                item_id,
+                user_id,
+                place_id,
+                method,
+                user_lat,
+                user_lng,
+                accuracy_m,
+                distance_m,
+                implied_speed_kmh,
+                json.dumps(flags or [], ensure_ascii=False),
+                float(max(0.0, min(1.0, trust_weight))),
+                " ".join((mood or "").split()).strip()[:28],
+                (note or "").strip()[:500],
+                primary_photo_url,
+                json.dumps(final_urls, ensure_ascii=False),
+                max(0, int(actual_cost_vnd or 0)),
+                ts,
+                client_captured_at,
+                existing["created_at"] if existing else now,
+            ),
+        )
+        if mark_item_visited:
+            db.execute(
+                """
+                UPDATE trip_items
+                SET status = 'VISITED'
+                WHERE item_id = ?
+                  AND day_id IN (SELECT day_id FROM trip_days WHERE trip_id = ?)
+                """,
+                (item_id, trip_id),
+            )
+            db.execute(
+                "UPDATE trips SET version = version + 1, updated_at = ? WHERE trip_id = ? AND user_id = ?",
+                (now, trip_id, user_id),
+            )
+        row = db.execute(
+            "SELECT * FROM trip_stop_checkins WHERE trip_id = ? AND item_id = ?",
+            (trip_id, item_id),
+        ).fetchone()
+    assert row is not None
+    return _deserialize_checkin_row(row)
+
+
+def delete_stop_checkin(trip_id: str, item_id: str, user_id: str) -> bool:
+    with store.connect() as db, db:
+        cur = db.execute(
+            "DELETE FROM trip_stop_checkins WHERE trip_id = ? AND item_id = ? AND user_id = ?",
+            (trip_id, item_id, user_id),
+        )
+    return cur.rowcount > 0
+
+
+def save_trip_completion(
+    *,
+    trip_id: str,
+    user_id: str,
+    verification_tier: str,
+    verification_score: int,
+    verification_summary: dict[str, Any],
+    visited_stops_count: int,
+    total_meaningful_stops: int,
+    gps_verified_stops_count: int,
+    verified_distance_km: float,
+    actual_spent_vnd: int,
+    estimated_total_vnd: int,
+    overall_rating: int | None,
+    mood_tag: str,
+    highlight_item_id: str | None,
+    reflection_note: str,
+    persona_title_vi: str,
+    ai_recap_vi: str,
+    verification_hash: str,
+    completed_at: str | None = None,
+) -> dict[str, Any]:
+    now = store.utc_now()
+    done_at = completed_at or now
+    with store.connect() as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        existing = db.execute(
+            "SELECT completed_at FROM trip_completions WHERE trip_id = ?",
+            (trip_id,),
+        ).fetchone()
+        if existing and existing["completed_at"] and not completed_at:
+            done_at = str(existing["completed_at"])
+        db.execute(
+            """
+            INSERT INTO trip_completions (
+                trip_id, user_id, verification_tier, verification_score, verification_summary_json,
+                visited_stops_count, total_meaningful_stops, gps_verified_stops_count,
+                verified_distance_km, actual_spent_vnd, estimated_total_vnd,
+                overall_rating, mood_tag, highlight_item_id, reflection_note,
+                persona_title_vi, ai_recap_vi, verification_hash, completed_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(trip_id) DO UPDATE SET
+                verification_tier = excluded.verification_tier,
+                verification_score = excluded.verification_score,
+                verification_summary_json = excluded.verification_summary_json,
+                visited_stops_count = excluded.visited_stops_count,
+                total_meaningful_stops = excluded.total_meaningful_stops,
+                gps_verified_stops_count = excluded.gps_verified_stops_count,
+                verified_distance_km = excluded.verified_distance_km,
+                actual_spent_vnd = excluded.actual_spent_vnd,
+                estimated_total_vnd = excluded.estimated_total_vnd,
+                overall_rating = excluded.overall_rating,
+                mood_tag = excluded.mood_tag,
+                highlight_item_id = excluded.highlight_item_id,
+                reflection_note = excluded.reflection_note,
+                persona_title_vi = excluded.persona_title_vi,
+                ai_recap_vi = excluded.ai_recap_vi,
+                verification_hash = excluded.verification_hash,
+                updated_at = excluded.updated_at
+            """,
+            (
+                trip_id,
+                user_id,
+                verification_tier,
+                max(0, min(100, int(verification_score))),
+                json.dumps(verification_summary or {}, ensure_ascii=False),
+                int(visited_stops_count),
+                int(total_meaningful_stops),
+                int(gps_verified_stops_count),
+                round(float(verified_distance_km or 0.0), 2),
+                max(0, int(actual_spent_vnd or 0)),
+                max(0, int(estimated_total_vnd or 0)),
+                int(overall_rating) if overall_rating is not None else None,
+                (mood_tag or "").strip()[:60],
+                highlight_item_id,
+                (reflection_note or "").strip()[:1000],
+                (persona_title_vi or "").strip()[:120],
+                (ai_recap_vi or "").strip()[:2000],
+                (verification_hash or "").strip()[:40],
+                done_at,
+                now,
+            ),
+        )
+        db.execute(
+            "UPDATE trips SET status = 'COMPLETED', version = version + 1, updated_at = ? WHERE trip_id = ? AND user_id = ?",
+            (now, trip_id, user_id),
+        )
+        row = db.execute("SELECT * FROM trip_completions WHERE trip_id = ?", (trip_id,)).fetchone()
+    assert row is not None
+    return _deserialize_completion_row(row)
+
+
+def get_trip_completion(trip_id: str, user_id: str) -> dict[str, Any] | None:
+    with store.connect() as db:
+        row = db.execute(
+            "SELECT * FROM trip_completions WHERE trip_id = ? AND user_id = ?",
+            (trip_id, user_id),
+        ).fetchone()
+    return _deserialize_completion_row(row) if row else None
+
+
+def list_user_completions(user_id: str) -> list[dict[str, Any]]:
+    with store.connect() as db:
+        rows = db.execute(
+            """
+            SELECT tc.*, t.title AS trip_title, t.destination_id, t.destination_name,
+                   t.start_date, t.end_date, t.cover_image_url, t.travel_group, t.budget_vnd, t.transport_mode
+            FROM trip_completions tc
+            JOIN trips t ON t.trip_id = tc.trip_id
+            WHERE tc.user_id = ?
+            ORDER BY tc.completed_at DESC
+            """,
+            (user_id,),
+        ).fetchall()
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        item = _deserialize_completion_row(r)
+        item["trip_title"] = r["trip_title"]
+        item["destination_id"] = r["destination_id"]
+        item["destination_name"] = r["destination_name"]
+        item["start_date"] = r["start_date"]
+        item["end_date"] = r["end_date"]
+        item["cover_image_url"] = r["cover_image_url"] or ""
+        item["travel_group"] = r["travel_group"]
+        item["budget_vnd"] = r["budget_vnd"]
+        item["transport_mode"] = r["transport_mode"]
+        out.append(item)
+    return out
+
+
+def list_user_verified_checkins(user_id: str) -> list[dict[str, Any]]:
+    """Return all GPS_VERIFIED check-ins belonging to COMPLETED & VERIFIED trips for achievement evaluation."""
+    with store.connect() as db:
+        rows = db.execute(
+            """
+            SELECT c.*, i.item_type, i.title AS item_title, i.start_time, i.environment, i.place_id AS item_place_id,
+                   t.destination_id, t.destination_name, t.travel_group
+            FROM trip_stop_checkins c
+            JOIN trip_completions tc ON tc.trip_id = c.trip_id
+            JOIN trips t ON t.trip_id = c.trip_id
+            LEFT JOIN trip_items i ON i.item_id = c.item_id
+            WHERE c.user_id = ?
+              AND tc.verification_tier = 'VERIFIED'
+              AND c.method = 'GPS_VERIFIED'
+            ORDER BY c.checked_in_at ASC
+            """,
+            (user_id,),
+        ).fetchall()
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        rec = _deserialize_checkin_row(r)
+        rec["item_type"] = r["item_type"] or "SIGHTSEEING"
+        rec["item_title"] = r["item_title"] or ""
+        rec["start_time"] = r["start_time"] or ""
+        rec["environment"] = r["environment"] or "MIXED"
+        rec["place_id"] = rec["place_id"] or r["item_place_id"]
+        rec["destination_id"] = r["destination_id"]
+        rec["destination_name"] = r["destination_name"]
+        rec["travel_group"] = r["travel_group"]
+        out.append(rec)
+    return out
+
+
+def count_verified_replan_adaptations(user_id: str) -> int:
+    """Count accepted Smart Replan proposals on trips whose replacement stop was GPS-verified."""
+    with store.connect() as db:
+        rows = db.execute(
+            """
+            SELECT p.proposal_id, p.trip_id, p.payload_json, p.selected_option_id
+            FROM replan_proposals_v3 p
+            JOIN trip_completions tc ON tc.trip_id = p.trip_id
+            WHERE p.user_id = ?
+              AND p.decision = 'ACCEPT'
+              AND tc.verification_tier = 'VERIFIED'
+            """,
+            (user_id,),
+        ).fetchall()
+        if not rows:
+            return 0
+        verified_by_trip: dict[str, set[str]] = {}
+        for cr in db.execute(
+            """
+            SELECT c.trip_id, c.item_id, c.place_id
+            FROM trip_stop_checkins c
+            JOIN trip_completions tc ON tc.trip_id = c.trip_id
+            WHERE c.user_id = ? AND tc.verification_tier = 'VERIFIED' AND c.method = 'GPS_VERIFIED'
+            """,
+            (user_id,),
+        ).fetchall():
+            s = verified_by_trip.setdefault(str(cr["trip_id"]), set())
+            if cr["item_id"]:
+                s.add(str(cr["item_id"]))
+            if cr["place_id"]:
+                s.add(str(cr["place_id"]))
+
+    matched = 0
+    for r in rows:
+        trip_verified = verified_by_trip.get(str(r["trip_id"])) or set()
+        if not trip_verified:
+            continue
+        try:
+            payload = json.loads(r["payload_json"] or "{}")
+            opts = payload.get("options") or []
+            chosen = next((o for o in opts if o.get("option_id") == r["selected_option_id"]), opts[0] if opts else None)
+            if not chosen:
+                continue
+            hp = chosen.get("highlight_place") or {}
+            if hp.get("place_id") and str(hp["place_id"]) in trip_verified:
+                matched += 1
+                continue
+            prop_items = chosen.get("proposed_items") or []
+            if any(
+                (str(it.get("item_id") or "") in trip_verified) or (str(it.get("place_id") or "") in trip_verified)
+                for it in prop_items
+            ):
+                matched += 1
+        except Exception:
+            continue
+    return matched
+
+
+def replace_user_passport_stamps(user_id: str, stamps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    with store.connect() as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("DELETE FROM passport_stamps WHERE user_id = ?", (user_id,))
+        for st in stamps:
+            db.execute(
+                """
+                INSERT INTO passport_stamps (
+                    stamp_id, user_id, destination_id, destination_name, destination_code,
+                    region, country, best_verification_tier, completed_trips_count,
+                    verified_trips_count, first_completed_at, last_completed_at, latest_trip_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    st.get("stamp_id") or str(uuid4()),
+                    user_id,
+                    st["destination_id"],
+                    st["destination_name"],
+                    st["destination_code"],
+                    st.get("region") or "",
+                    st.get("country") or "Việt Nam",
+                    st["best_verification_tier"],
+                    int(st.get("completed_trips_count") or 1),
+                    int(st.get("verified_trips_count") or 0),
+                    st["first_completed_at"],
+                    st["last_completed_at"],
+                    st["latest_trip_id"],
+                ),
+            )
+    return list_user_passport_stamps(user_id)
+
+
+def list_user_passport_stamps(user_id: str) -> list[dict[str, Any]]:
+    with store.connect() as db:
+        rows = db.execute(
+            "SELECT * FROM passport_stamps WHERE user_id = ? ORDER BY last_completed_at DESC",
+            (user_id,),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def list_user_achievements(user_id: str) -> dict[str, dict[str, Any]]:
+    with store.connect() as db:
+        rows = db.execute(
+            "SELECT * FROM user_achievements WHERE user_id = ?",
+            (user_id,),
+        ).fetchall()
+    return {
+        str(r["achievement_id"]): {
+            "achievement_id": str(r["achievement_id"]),
+            "tier": str(r["tier"]),
+            "progress_value": float(r["progress_value"] or 0.0),
+            "next_target_value": float(r["next_target_value"] or 1.0),
+            "unlocked_at": r["unlocked_at"],
+            "updated_at": r["updated_at"],
+        }
+        for r in rows
+    }
+
+
+def upsert_user_achievements(user_id: str, items: list[dict[str, Any]]) -> None:
+    now = store.utc_now()
+    with store.connect() as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        for it in items:
+            db.execute(
+                """
+                INSERT INTO user_achievements (
+                    user_id, achievement_id, tier, progress_value, next_target_value, unlocked_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(user_id, achievement_id) DO UPDATE SET
+                    tier = excluded.tier,
+                    progress_value = excluded.progress_value,
+                    next_target_value = excluded.next_target_value,
+                    unlocked_at = COALESCE(user_achievements.unlocked_at, excluded.unlocked_at),
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    user_id,
+                    it["achievement_id"],
+                    it["tier"],
+                    float(it.get("progress_value") or 0.0),
+                    float(it.get("next_target_value") or 1.0),
+                    it.get("unlocked_at"),
+                    now,
+                ),
+            )
+
+
+def update_traveler_ai_memory(user_id: str, learned_summary: str) -> dict[str, Any]:
+    """Persist post-trip learned preferences into traveler_profiles.ai_memory_summary."""
+    profile = get_traveler_profile(user_id)
+    base = _build_traveler_summary(profile)
+    clean_learned = " ".join((learned_summary or "").split()).strip()[:420]
+    full_memory = f"{base} | Kinh nghiệm thực tế: {clean_learned}" if clean_learned else base
+    now = store.utc_now()
+    with store.connect() as db, db:
+        exists = db.execute("SELECT 1 FROM traveler_profiles WHERE user_id = ?", (user_id,)).fetchone()
+        if exists:
+            db.execute(
+                "UPDATE traveler_profiles SET ai_memory_summary = ?, updated_at = ? WHERE user_id = ?",
+                (full_memory, now, user_id),
+            )
+        else:
+            upsert_traveler_profile(user_id, {"onboarding_completed": profile.get("onboarding_completed", True)})
+            db.execute(
+                "UPDATE traveler_profiles SET ai_memory_summary = ?, updated_at = ? WHERE user_id = ?",
+                (full_memory, now, user_id),
+            )
+    return get_traveler_profile(user_id)

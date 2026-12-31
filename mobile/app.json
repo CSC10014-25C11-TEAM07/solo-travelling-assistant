@@ -51,7 +51,14 @@
       ],
       "expo-secure-store",
       "expo-status-bar",
-      "expo-web-browser"
+      "expo-web-browser",
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Solo Travelling cần quyền truy cập máy ảnh để chụp ảnh kỷ niệm tại điểm check-in.",
+          "photosPermission": "Solo Travelling cần quyền truy cập thư viện ảnh để đính kèm ảnh kỷ niệm vào nhật ký chuyến đi."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

@@ -1749,3 +1749,160 @@ def extract_place_from_social_v3(
         "recommended_time_slot": extracted.get("recommended_time_slot") or "Linh hoạt trong ngày",
         "summary": f"Đã trích xuất **{norm_place['name']}** ({detected_dest['name']}) và lưu vào mục Đã lưu của bạn.",
     }
+
+
+def _deterministic_trip_memoir_vi(
+    trip: dict[str, Any],
+    visited_items: list[dict[str, Any]],
+    verification: dict[str, Any],
+    *,
+    highlight_title: str = "",
+    reflection_note: str = "",
+) -> str:
+    dest_name = str(trip.get("destination_name") or "điểm đến").strip()
+    days_count = max(1, len(trip.get("days") or []))
+    visited_count = len(visited_items)
+    gps_count = int(verification.get("gps_verified_stops_count") or 0)
+    dist_km = float(verification.get("verified_distance_km") or 0.0)
+    persona = str(verification.get("persona_title_vi") or "").strip()
+    spent = int(verification.get("actual_spent_vnd") or 0)
+
+    if visited_count == 0:
+        return (
+            f"Chuyến đi {days_count} ngày tại {dest_name} ({trip.get('start_date')} – {trip.get('end_date')}) "
+            f"đã được lưu vào Kho Kỷ niệm cá nhân của bạn."
+        )
+
+    sample_names = [str(it.get("title") or "").strip() for it in visited_items[:3] if it.get("title")]
+    if highlight_title and highlight_title not in sample_names:
+        sample_names = [highlight_title, *sample_names[:2]]
+    places_phrase = ", ".join(sample_names)
+
+    sentences: list[str] = [
+        f"Khép lại hành trình {days_count} ngày tại {dest_name}, bạn đã trực tiếp ghé thăm {visited_count} điểm dừng đáng nhớ như {places_phrase}."
+    ]
+    if gps_count > 0:
+        km_clause = f" qua khoảng {dist_km:.1f} km di chuyển" if dist_km >= 0.5 else ""
+        sentences.append(
+            f"Hành trình{km_clause} mang đậm dấu ấn của «{persona or 'Nhà Lữ Hành'}»."
+        )
+    elif persona:
+        sentences.append(f"Nhịp đi lần này ghi dấu phong cách «{persona}» đầy tự do và chủ động.")
+
+    if highlight_title:
+        sentences.append(f"Khoảnh khắc đọng lại sâu sắc nhất là điểm dừng tại {highlight_title}.")
+    elif spent > 0:
+        sentences.append(f"Tổng chi tiêu thực tế được ghi nhận gọn gàng ở mức {spent:,}đ.".replace(",", "."))
+
+    if reflection_note.strip():
+        clean_note = " ".join(reflection_note.strip().split())[:140]
+        sentences.append(f"Ghi chú khép lại chuyến đi: “{clean_note}”.")
+
+    return " ".join(sentences[:4])
+
+
+def generate_trip_memoir_vi(
+    trip: dict[str, Any],
+    verification: dict[str, Any],
+    checkins: list[dict[str, Any]],
+    *,
+    highlight_item_id: str | None = None,
+    reflection_note: str = "",
+    use_llm: bool = True,
+) -> str:
+    """Generate a grounded 3-4 sentence Vietnamese editorial trip memoir strictly from VISITED stops."""
+    visited_items: list[dict[str, Any]] = []
+    skipped_or_unvisited_titles: list[str] = []
+    highlight_title = ""
+
+    for day in trip.get("days") or []:
+        for it in day.get("items") or []:
+            if it.get("item_id") == highlight_item_id:
+                highlight_title = str(it.get("title") or "").strip()
+            if str(it.get("status") or "").upper() == "VISITED":
+                visited_items.append({
+                    "day_number": day.get("day_number"),
+                    "title": it.get("title"),
+                    "item_type": it.get("item_type"),
+                    "start_time": it.get("start_time"),
+                })
+            elif it.get("title"):
+                skipped_or_unvisited_titles.append(str(it["title"]).strip())
+
+    fallback = _deterministic_trip_memoir_vi(
+        trip,
+        visited_items,
+        verification,
+        highlight_title=highlight_title,
+        reflection_note=reflection_note,
+    )
+
+    if not use_llm or not visited_items or llm_client.active_ai_config_summary().get("primary") == "fallback":
+        return fallback
+
+    checkin_notes = [
+        {"item_id": c.get("item_id"), "mood": c.get("mood"), "note": c.get("note")}
+        for c in checkins
+        if c.get("note") or c.get("mood")
+    ][:8]
+
+    prompt_payload = {
+        "destination_name": trip.get("destination_name"),
+        "title": trip.get("title"),
+        "start_date": trip.get("start_date"),
+        "end_date": trip.get("end_date"),
+        "travel_group": trip.get("travel_group"),
+        "persona_title_vi": verification.get("persona_title_vi"),
+        "verification_tier": verification.get("verification_tier"),
+        "verified_distance_km": verification.get("verified_distance_km"),
+        "actual_spent_vnd": verification.get("actual_spent_vnd"),
+        "estimated_total_vnd": verification.get("estimated_total_vnd"),
+        "highlight_stop": highlight_title,
+        "reflection_note": reflection_note.strip()[:260],
+        "visited_stops_only": visited_items[:20],
+        "checkin_notes": checkin_notes,
+    }
+
+    schema = {
+        "type": "object",
+        "properties": {
+            "memoir_vi": {"type": "string"},
+        },
+        "required": ["memoir_vi"],
+        "additionalProperties": False,
+    }
+
+    system_instruction = (
+        "Bạn là biên tập viên du lịch cao cấp viết đoạn tóm tắt kỷ niệm hành trình bằng tiếng Việt tự nhiên, tinh tế, ấm áp. "
+        "QUY TẮC TUYỆT ĐỐI: "
+        "1) Viết đúng 3–4 câu ngắn gọn (tối đa 480 ký tự), không dùng markdown hay gạch đầu dòng. "
+        "2) CHỈ ĐƯỢC nhắc tên các địa điểm nằm trong danh sách `visited_stops_only`. TUYỆT ĐỐI KHÔNG bịa thêm địa điểm khác. "
+        "3) Trung thực với số liệu chi tiêu và cảm nhận của người dùng."
+    )
+
+    try:
+        parsed, _ = llm_client.call_structured_json(
+            schema_name="trip_memoir_vi",
+            developer_prompt=system_instruction,
+            user_prompt=json.dumps(prompt_payload, ensure_ascii=False),
+            schema=schema,
+            reasoning_effort="low",
+            timeout=8.0,
+            max_output_tokens=420,
+        )
+        memoir = str((parsed or {}).get("memoir_vi") or "").strip()
+        if not memoir or len(memoir) < 30:
+            return fallback
+        # Grounding guard: reject if LLM accidentally mentioned a skipped/unvisited stop not in visited list
+        visited_norms = {_norm(str(it.get("title") or "")) for it in visited_items if it.get("title")}
+        memoir_norm = _norm(memoir)
+        for bad_title in skipped_or_unvisited_titles:
+            bn = _norm(bad_title)
+            if len(bn) >= 6 and bn not in visited_norms and bn in memoir_norm:
+                logger.warning("Trip memoir hallucinated unvisited stop '%s'; falling back.", bad_title)
+                return fallback
+        return memoir[:700]
+    except Exception as exc:
+        logger.debug("Trip memoir LLM fallback: %s", exc)
+        return fallback
+

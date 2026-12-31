@@ -17,6 +17,10 @@ import { DestinationPickerModal } from '@/components/travel/DestinationPickerMod
 import { PlaceCardV3 } from '@/components/travel/PlaceCardV3';
 import { TripWizardModal } from '@/components/travel/TripWizardModal';
 import { AppIcon } from '@/components/ui/AppIcon';
+import {
+  ShimmerSkeleton,
+  SpringPressable,
+} from '@/components/ui/MotionPrimitives';
 import { useTravel } from '@/features/travel/context';
 import { useDesktopLayout } from '@/hooks/use-desktop-layout';
 import {
@@ -265,8 +269,9 @@ export default function ExploreMapScreen() {
             {CATEGORY_TABS.map(tab => {
               const active = category === tab.id;
               return (
-                <Pressable
+                <SpringPressable
                   key={tab.id}
+                  variant="chip"
                   onPress={() => setCategory(tab.id)}
                   style={[
                     styles.catChip,
@@ -279,22 +284,24 @@ export default function ExploreMapScreen() {
                   <Text style={[styles.catChipText, { color: active ? theme.onPrimary : theme.ink }]}>
                     {tab.label}
                   </Text>
-                </Pressable>
+                </SpringPressable>
               );
             })}
           </ScrollView>
 
           {/* Filter & Sort Pills */}
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
-            <Pressable
+            <SpringPressable
+              variant="chip"
               onPress={cycleSort}
               style={[styles.filterChip, { backgroundColor: theme.bg, borderColor: theme.border }]}
             >
               <AppIcon name="sliders" size={13} color={theme.primary} weight="fill" />
               <Text style={[styles.filterChipText, { color: theme.ink }]}>{SORT_LABELS[sortBy]}</Text>
-            </Pressable>
+            </SpringPressable>
 
-            <Pressable
+            <SpringPressable
+              variant="chip"
               onPress={() => setOpenNowOnly(v => !v)}
               style={[
                 styles.filterChip,
@@ -308,9 +315,10 @@ export default function ExploreMapScreen() {
               <Text style={[styles.filterChipText, { color: openNowOnly ? theme.primary : theme.ink }]}>
                 Đang mở cửa
               </Text>
-            </Pressable>
+            </SpringPressable>
 
-            <Pressable
+            <SpringPressable
+              variant="chip"
               onPress={() => setIndoorOnly(v => !v)}
               style={[
                 styles.filterChip,
@@ -324,9 +332,10 @@ export default function ExploreMapScreen() {
               <Text style={[styles.filterChipText, { color: indoorOnly ? theme.primary : theme.ink }]}>
                 Trong nhà
               </Text>
-            </Pressable>
+            </SpringPressable>
 
-            <Pressable
+            <SpringPressable
+              variant="chip"
               onPress={() => setBudgetFriendly(v => !v)}
               style={[
                 styles.filterChip,
@@ -340,7 +349,7 @@ export default function ExploreMapScreen() {
               <Text style={[styles.filterChipText, { color: budgetFriendly ? theme.primary : theme.ink }]}>
                 ≤ 150k
               </Text>
-            </Pressable>
+            </SpringPressable>
           </ScrollView>
         </View>
       </View>
@@ -380,13 +389,15 @@ export default function ExploreMapScreen() {
                     : `${totalCount} địa điểm tại ${activeDestination.name}`}
                 </Text>
                 <Text style={[styles.sourceTag, { color: theme.muted }]}>
-                  {sourceMode === 'CURATED' ? 'Tuyển chọn' : 'OSM'}
+                  {sourceMode === 'CURATED' ? 'Tuyển chọn' : 'Trực tuyến'}
                 </Text>
               </View>
 
               {loading ? (
-                <View style={styles.centerBox}>
-                  <ActivityIndicator size="small" color={theme.primary} />
+                <View style={{ gap: 10 }}>
+                  <ShimmerSkeleton height={96} borderRadius={14} />
+                  <ShimmerSkeleton height={96} borderRadius={14} />
+                  <ShimmerSkeleton height={96} borderRadius={14} />
                 </View>
               ) : places.length === 0 ? (
                 <View style={[styles.emptyCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
@@ -435,7 +446,7 @@ export default function ExploreMapScreen() {
                 <ActivityIndicator size="small" color={theme.primary} />
               ) : (
                 <Text style={[styles.mapCountText, { color: theme.ink }]}>
-                  {totalCount} địa điểm · {sourceMode === 'CURATED' ? 'Tuyển chọn' : 'Trực tuyến OSM'}
+                  {totalCount} địa điểm · {sourceMode === 'CURATED' ? 'Tuyển chọn' : 'Khám phá trực tuyến'}
                 </Text>
               )}
             </View>
@@ -529,8 +540,10 @@ export default function ExploreMapScreen() {
           </View>
 
           {loading ? (
-            <View style={styles.centerBox}>
-              <ActivityIndicator size="small" color={theme.primary} />
+            <View style={{ gap: 12 }}>
+              <ShimmerSkeleton height={210} borderRadius={16} />
+              <ShimmerSkeleton height={210} borderRadius={16} />
+              <ShimmerSkeleton height={210} borderRadius={16} />
             </View>
           ) : places.length === 0 ? (
             <View style={[styles.emptyCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>

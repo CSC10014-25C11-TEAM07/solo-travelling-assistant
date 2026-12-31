@@ -94,6 +94,8 @@ function ThemedRootStack() {
         <Stack.Screen name="forgot-password" options={{ animation: 'fade' }} />
         <Stack.Screen name="onboarding" options={{ animation: 'fade' }} />
         <Stack.Screen name="search" options={{ animation: 'fade_from_bottom' }} />
+        <Stack.Screen name="passport" options={{ animation: 'slide_from_right' }} />
+        <Stack.Screen name="trip-recap/[id]" options={{ animation: 'slide_from_right' }} />
       </Stack>
     </>
   );

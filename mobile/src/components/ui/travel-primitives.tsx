@@ -1,4 +1,4 @@
-import { type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -9,9 +9,16 @@ import {
   type ViewStyle,
 } from 'react-native';
 import Animated, {
+  Easing,
+  FadeInUp,
+  FadeOutUp,
+  cancelAnimation,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
+  withRepeat,
+  withSequence,
+  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 
@@ -26,6 +33,8 @@ import {
   type AppPalette,
 } from '@/theme/highland';
 import { FLAT_CONTROL_METRICS } from '@/utils/icon-style';
+
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 export type { AppIconName };
 
@@ -238,7 +247,7 @@ export function SectionHeader({
 }
 
 /**
- * Crisp flat-style 44pt CTA button with uniform 1px border, centered icon & zero bevel/shadow.
+ * Crisp flat-style 44pt CTA button with tactile spring feedback & automatic async loading shimmer.
  */
 export function ActionButton({
   label,
@@ -254,10 +263,14 @@ export function ActionButton({
   variant?: 'primary' | 'accent' | 'secondary' | 'danger' | 'heroPrimary' | 'heroSecondary';
   loading?: boolean;
   disabled?: boolean;
-  onPress: () => void;
+  onPress: () => void | Promise<unknown>;
   style?: StyleProp<ViewStyle>;
 }) {
   const { theme } = useAppTheme();
+  const reducedMotion = useReducedMotion();
+  const [autoBusy, setAutoBusy] = useState(false);
+  const scale = useSharedValue(1);
+  const pulse = useSharedValue(1);
 
   let bg = theme.pine;
   let fg = theme.onPine;
@@ -285,27 +298,74 @@ export function ActionButton({
     border = theme.heroBorder;
   }
 
-  const isDisabled = disabled || loading;
+  const isLoading = loading || autoBusy;
+  const isDisabled = disabled || isLoading;
+
+  useEffect(() => {
+    if (isLoading && !reducedMotion) {
+      pulse.set(
+        withRepeat(
+          withSequence(
+            withTiming(0.76, { duration: 520, easing: Easing.inOut(Easing.quad) }),
+            withTiming(1, { duration: 520, easing: Easing.inOut(Easing.quad) })
+          ),
+          -1,
+          false
+        )
+      );
+    } else {
+      cancelAnimation(pulse);
+      pulse.set(1);
+    }
+  }, [isLoading, reducedMotion, pulse]);
+
+  const animStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+    opacity: isLoading ? pulse.value : disabled ? 0.5 : 1,
+  }));
+
+  function handlePressIn() {
+    if (reducedMotion || isDisabled) return;
+    scale.set(withTiming(0.965, { duration: 90, easing: Easing.out(Easing.quad) }));
+  }
+
+  function handlePressOut() {
+    if (reducedMotion) return;
+    scale.set(withSpring(1, { damping: 17, stiffness: 280 }));
+  }
+
+  function handlePress() {
+    if (isDisabled) return;
+    const maybePromise = onPress();
+    if (maybePromise && typeof (maybePromise as Promise<unknown>).then === 'function') {
+      setAutoBusy(true);
+      void (maybePromise as Promise<unknown>).finally(() => {
+        setAutoBusy(false);
+      });
+    }
+  }
 
   return (
-    <Pressable
+    <AnimatedPressable
       disabled={isDisabled}
-      onPress={onPress}
+      onPress={handlePress}
+      onPressIn={handlePressIn}
+      onPressOut={handlePressOut}
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={{ disabled: isDisabled, busy: loading }}
-      style={({ pressed }) => [
+      accessibilityState={{ disabled: isDisabled, busy: isLoading }}
+      style={[
         styles.actionBtn,
         {
           backgroundColor: bg,
           borderColor: border,
           borderWidth: 1,
-          opacity: isDisabled ? 0.5 : pressed ? 0.84 : 1,
         },
         style,
+        animStyle,
       ]}
     >
-      {loading ? (
+      {isLoading ? (
         <ActivityIndicator color={fg} size="small" />
       ) : icon ? (
         <AppIcon name={icon} size={16} color={fg} weight="fill" />
@@ -313,12 +373,12 @@ export function ActionButton({
       <Text style={[styles.actionBtnText, { color: fg }]} numberOfLines={1}>
         {label}
       </Text>
-    </Pressable>
+    </AnimatedPressable>
   );
 }
 
 /**
- * Unified flat toast banner used consistently across every screen.
+ * Unified flat toast banner with smooth slide-fade enter/exit.
  */
 export function ToastBanner({
   message,
@@ -344,7 +404,9 @@ export function ToastBanner({
     tone === 'danger' ? 'warning' : tone === 'info' ? 'info' : 'checkCircle';
 
   return (
-    <View
+    <Animated.View
+      entering={FadeInUp.duration(200)}
+      exiting={FadeOutUp.duration(160)}
       accessibilityRole="alert"
       style={[
         styles.toastBanner,
@@ -354,7 +416,7 @@ export function ToastBanner({
     >
       <AppIcon name={icon} size={16} color={fg} weight="fill" />
       <Text style={[styles.toastBannerText, { color: fg }]}>{message}</Text>
-    </View>
+    </Animated.View>
   );
 }
 

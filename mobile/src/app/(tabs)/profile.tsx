@@ -1,4 +1,4 @@
-import { router } from 'expo-router';
+import { router, useIsFocused } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
   Pressable,
@@ -11,9 +11,11 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AddToTripSheet } from '@/components/travel/AddToTripSheet';
+import { PassportStampSvg } from '@/components/travel/PassportStampSvg';
 import { PlaceCardV3 } from '@/components/travel/PlaceCardV3';
 import { TripWizardModal } from '@/components/travel/TripWizardModal';
 import { AppIcon } from '@/components/ui/AppIcon';
+import { SpringPressable } from '@/components/ui/MotionPrimitives';
 import { ActionButton } from '@/components/ui/travel-primitives';
 import {
   changePassword,
@@ -73,6 +75,7 @@ const PACE_OPTIONS: TripPace[] = ['RELAXED', 'BALANCED', 'PACKED'];
 const INITIAL_SAVED_PREVIEW = 4;
 
 export default function ProfileScreen() {
+  const isFocused = useIsFocused();
   const { theme } = useAppTheme();
   const { isDesktop, contentMaxWidth, floatingDockClearance } = useDesktopLayout();
   const { account, setAccount } = usePlan();
@@ -81,9 +84,17 @@ export default function ProfileScreen() {
     setProfile,
     trips,
     savedPlaces,
+    passportSummary,
+    refreshPassport,
     resetTravelState,
     activeDestination,
   } = useTravel();
+
+  useEffect(() => {
+    if (isFocused) {
+      void refreshPassport();
+    }
+  }, [isFocused, refreshPassport]);
 
   const [savedExpanded, setSavedExpanded] = useState(false);
   const [addTarget, setAddTarget] = useState<PlaceV3 | null>(null);
@@ -371,6 +382,78 @@ export default function ProfileScreen() {
             </View>
           </View>
         </View>
+
+        {/* Nhật ký & Thành tựu Card */}
+        <SpringPressable
+          variant="card"
+          onPress={() => router.push('/passport' as never)}
+          style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}
+        >
+          <View style={styles.sectionHeaderRow}>
+            <View style={styles.sectionTitleLeft}>
+              <View style={[styles.sectionIconBox, { backgroundColor: theme.paletteMist }]}>
+                <AppIcon name="medal" size={16} color={theme.paletteNavy} weight="fill" />
+              </View>
+              <View style={{ flex: 1, gap: 1 }}>
+                <Text accessibilityRole="header" style={[styles.cardTitle, { color: theme.ink }]}>
+                  Nhật ký & Thành tựu
+                </Text>
+                <Text style={[styles.sectionSub, { color: theme.muted }]}>
+                  Lưu giữ con dấu, hành trình đã đi và thành tựu
+                </Text>
+              </View>
+            </View>
+            <View style={styles.inlineLinkBtn}>
+              <Text style={[styles.inlineLinkText, { color: theme.primary }]}>Mở Nhật ký</Text>
+              <AppIcon name="caretRight" size={12} color={theme.primary} weight="fill" />
+            </View>
+          </View>
+
+          <View style={styles.passportStatsRow}>
+            <View style={[styles.passportStatChip, { backgroundColor: theme.bg, borderColor: theme.border }]}>
+              <Text style={[styles.passportStatNum, { color: theme.primary }]}>
+                {passportSummary?.stats.completed_trips_count ?? 0}
+              </Text>
+              <Text style={[styles.passportStatLbl, { color: theme.muted }]}>Chuyến đã đi</Text>
+            </View>
+            <View style={[styles.passportStatChip, { backgroundColor: theme.bg, borderColor: theme.border }]}>
+              <Text style={[styles.passportStatNum, { color: theme.ink }]}>
+                {passportSummary?.stats.destinations_count ?? 0}
+              </Text>
+              <Text style={[styles.passportStatLbl, { color: theme.muted }]}>Con dấu</Text>
+            </View>
+            <View style={[styles.passportStatChip, { backgroundColor: theme.bg, borderColor: theme.border }]}>
+              <Text style={[styles.passportStatNum, { color: theme.ink }]}>
+                {passportSummary?.stats.unlocked_achievements_count ?? 0}/12
+              </Text>
+              <Text style={[styles.passportStatLbl, { color: theme.muted }]}>Huy hiệu</Text>
+            </View>
+          </View>
+
+          {(passportSummary?.stamps?.length ?? 0) > 0 ? (
+            <View style={styles.passportStampsPreview}>
+              {passportSummary!.stamps.slice(0, 3).map(st => (
+                <View key={st.destination_id} style={styles.passportMiniStamp}>
+                  <PassportStampSvg
+                    code={st.destination_code}
+                    destinationName={st.destination_name}
+                    dateText={st.last_completed_at}
+                    tier={st.best_verification_tier}
+                    shape={st.shape}
+                    motif={st.motif}
+                    accent={st.accent}
+                    tripsCount={st.completed_trips_count}
+                    size={76}
+                  />
+                </View>
+              ))}
+            </View>
+          ) : (
+            <Text style={[styles.passportEmptyHint, { color: theme.muted }]}>
+              Hoàn thành chuyến đi đầu tiên để nhận con dấu và mở khóa thành tựu.
+            </Text>
+          )}
+        </SpringPressable>
 
         {/* Đã Lưu Section (Integrated inside Hồ Sơ) */}
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
@@ -1401,5 +1484,40 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 12.5,
     fontFamily: fonts.sansSemiBold,
+  },
+  passportStatsRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  passportStatChip: {
+    flex: 1,
+    borderRadius: surfaceMetrics.controlRadius,
+    borderWidth: 1,
+    paddingVertical: 9,
+    paddingHorizontal: 10,
+    alignItems: 'center',
+    gap: 2,
+  },
+  passportStatNum: {
+    fontSize: 16,
+    fontFamily: fonts.sansExtraBold,
+  },
+  passportStatLbl: {
+    fontSize: 11,
+    fontFamily: fonts.sansMedium,
+  },
+  passportStampsPreview: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingTop: 2,
+  },
+  passportMiniStamp: {
+    alignItems: 'center',
+  },
+  passportEmptyHint: {
+    fontSize: 12,
+    fontFamily: fonts.sans,
+    lineHeight: 18,
   },
 });

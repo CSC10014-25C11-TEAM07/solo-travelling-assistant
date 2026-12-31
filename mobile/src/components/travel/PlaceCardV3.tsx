@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { PosterScrimGradient } from '@/components/travel/PosterScrimGradient';
 import { AppIcon } from '@/components/ui/AppIcon';
+import { AnimatedHeartButton, SpringPressable } from '@/components/ui/MotionPrimitives';
 import { resolveAssetUrl } from '@/features/plan/api';
 import { useTravel } from '@/features/travel/context';
 import { useDesktopLayout } from '@/hooks/use-desktop-layout';
@@ -88,20 +89,14 @@ export function PlaceCardV3({
               </View>
             )}
           </Pressable>
-          <Pressable
+          <AnimatedHeartButton
+            saved={isSaved}
             onPress={() => void toggleSavePlace(place)}
-            accessibilityRole="button"
-            accessibilityLabel={isSaved ? 'Bỏ lưu địa điểm' : 'Lưu địa điểm'}
-            hitSlop={6}
+            size={14}
+            activeColor={primitives.coral600}
+            inactiveColor={theme.paletteSky}
             style={[styles.miniHeart, { backgroundColor: theme.surface }]}
-          >
-            <AppIcon
-              name="heart"
-              size={14}
-              color={isSaved ? primitives.coral600 : theme.paletteSky}
-              weight="fill"
-            />
-          </Pressable>
+          />
         </View>
 
         <View style={styles.hBody}>
@@ -161,15 +156,15 @@ export function PlaceCardV3({
               ) : null}
             </Pressable>
             {onAddPress ? (
-              <Pressable
+              <SpringPressable
+                variant="chip"
                 onPress={onAddPress}
-                accessibilityRole="button"
                 accessibilityLabel={addLabel || 'Thêm vào chuyến đi'}
                 style={[styles.hAddBtn, { backgroundColor: theme.paletteIce, borderColor: theme.paletteSky }]}
               >
                 <AppIcon name="plus" size={13} color={theme.primary} weight="bold" />
                 <Text style={[styles.hAddText, { color: theme.primary }]}>{addLabel || 'Thêm'}</Text>
-              </Pressable>
+              </SpringPressable>
             ) : null}
           </View>
         </View>
@@ -294,23 +289,14 @@ export function PlaceCardV3({
           </Text>
         </View>
 
-        <Pressable
+        <AnimatedHeartButton
+          saved={isSaved}
           onPress={() => void toggleSavePlace(place)}
-          accessibilityRole="button"
-          accessibilityLabel={isSaved ? 'Bỏ lưu địa điểm' : 'Lưu địa điểm'}
-          hitSlop={6}
-          style={({ pressed }) => [
-            styles.posterHeartBtn,
-            { backgroundColor: theme.surface, opacity: pressed ? 0.84 : 1 },
-          ]}
-        >
-          <AppIcon
-            name="heart"
-            size={17}
-            color={isSaved ? '#E5484D' : theme.paletteSky}
-            weight="fill"
-          />
-        </Pressable>
+          size={17}
+          activeColor="#E5484D"
+          inactiveColor={theme.paletteSky}
+          style={[styles.posterHeartBtn, { backgroundColor: theme.surface }]}
+        />
       </View>
 
       {/* Sibling 3: Optional Bottom-Right Flat Add Button (Zero Nested Buttons) */}

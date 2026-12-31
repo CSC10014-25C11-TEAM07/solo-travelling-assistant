@@ -23,6 +23,8 @@ CREATE TABLE IF NOT EXISTS traveler_profiles (
     emergency_contact_name TEXT NOT NULL DEFAULT '',
     emergency_contact_phone TEXT NOT NULL DEFAULT '',
     ai_memory_summary TEXT NOT NULL DEFAULT '',
+    custom_mood_tags_json TEXT NOT NULL DEFAULT '[]',
+    custom_checkin_tags_json TEXT NOT NULL DEFAULT '[]',
     onboarding_completed INTEGER NOT NULL DEFAULT 0 CHECK (onboarding_completed IN (0, 1)),
     updated_at TEXT NOT NULL
 );
@@ -282,3 +284,98 @@ CREATE TABLE IF NOT EXISTS discovered_places (
 
 CREATE INDEX IF NOT EXISTS idx_discovered_places_dest_updated
     ON discovered_places (destination_id, updated_at DESC);
+
+-- ==================== POST-TRIP VERIFICATION, MEMORY & PASSPORT ====================
+
+-- 1. Verified check-in evidence per trip stop (item_id stored without ON DELETE CASCADE so day reflows preserve proof)
+CREATE TABLE IF NOT EXISTS trip_stop_checkins (
+    checkin_id TEXT PRIMARY KEY NOT NULL,
+    trip_id TEXT NOT NULL REFERENCES trips(trip_id) ON DELETE CASCADE,
+    item_id TEXT NOT NULL,
+    user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    place_id TEXT,
+    method TEXT NOT NULL CHECK (method IN ('GPS_VERIFIED', 'PHOTO_ASSISTED', 'SELF_LOGGED')),
+    user_lat REAL,
+    user_lng REAL,
+    accuracy_m REAL,
+    distance_m REAL,
+    implied_speed_kmh REAL,
+    flags_json TEXT NOT NULL DEFAULT '[]',
+    trust_weight REAL NOT NULL DEFAULT 0.0 CHECK (trust_weight BETWEEN 0.0 AND 1.0),
+    mood TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    photo_url TEXT NOT NULL DEFAULT '',
+    photo_urls_json TEXT NOT NULL DEFAULT '[]',
+    actual_cost_vnd INTEGER NOT NULL DEFAULT 0 CHECK (actual_cost_vnd >= 0),
+    checked_in_at TEXT NOT NULL,
+    client_captured_at TEXT,
+    created_at TEXT NOT NULL,
+    UNIQUE (trip_id, item_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_trip_stop_checkins_trip
+    ON trip_stop_checkins (trip_id, checked_in_at ASC);
+
+CREATE INDEX IF NOT EXISTS idx_trip_stop_checkins_user
+    ON trip_stop_checkins (user_id, method, checked_in_at DESC);
+
+-- 2. Permanent trip completion & memory record (1-to-1 with completed trips)
+CREATE TABLE IF NOT EXISTS trip_completions (
+    trip_id TEXT PRIMARY KEY NOT NULL REFERENCES trips(trip_id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    verification_tier TEXT NOT NULL CHECK (verification_tier IN ('VERIFIED', 'PARTIALLY_VERIFIED', 'SELF_LOGGED')),
+    verification_score INTEGER NOT NULL DEFAULT 0 CHECK (verification_score BETWEEN 0 AND 100),
+    verification_summary_json TEXT NOT NULL DEFAULT '{}',
+    visited_stops_count INTEGER NOT NULL DEFAULT 0,
+    total_meaningful_stops INTEGER NOT NULL DEFAULT 0,
+    gps_verified_stops_count INTEGER NOT NULL DEFAULT 0,
+    verified_distance_km REAL NOT NULL DEFAULT 0.0,
+    actual_spent_vnd INTEGER NOT NULL DEFAULT 0,
+    estimated_total_vnd INTEGER NOT NULL DEFAULT 0,
+    overall_rating INTEGER CHECK (overall_rating IS NULL OR overall_rating BETWEEN 1 AND 5),
+    mood_tag TEXT NOT NULL DEFAULT '',
+    highlight_item_id TEXT,
+    reflection_note TEXT NOT NULL DEFAULT '',
+    persona_title_vi TEXT NOT NULL DEFAULT '',
+    ai_recap_vi TEXT NOT NULL DEFAULT '',
+    verification_hash TEXT NOT NULL DEFAULT '',
+    completed_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_trip_completions_user
+    ON trip_completions (user_id, completed_at DESC);
+
+-- 3. Multi-destination Travel Passport Stamps
+CREATE TABLE IF NOT EXISTS passport_stamps (
+    stamp_id TEXT PRIMARY KEY NOT NULL,
+    user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    destination_id TEXT NOT NULL,
+    destination_name TEXT NOT NULL,
+    destination_code TEXT NOT NULL,
+    region TEXT NOT NULL DEFAULT '',
+    country TEXT NOT NULL DEFAULT 'Việt Nam',
+    best_verification_tier TEXT NOT NULL CHECK (best_verification_tier IN ('VERIFIED', 'PARTIALLY_VERIFIED', 'SELF_LOGGED')),
+    completed_trips_count INTEGER NOT NULL DEFAULT 1,
+    verified_trips_count INTEGER NOT NULL DEFAULT 0,
+    first_completed_at TEXT NOT NULL,
+    last_completed_at TEXT NOT NULL,
+    latest_trip_id TEXT NOT NULL REFERENCES trips(trip_id) ON DELETE CASCADE,
+    UNIQUE (user_id, destination_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_passport_stamps_user
+    ON passport_stamps (user_id, last_completed_at DESC);
+
+-- 4. Tiered Achievements (LOCKED / BRONZE / SILVER / GOLD)
+CREATE TABLE IF NOT EXISTS user_achievements (
+    user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    achievement_id TEXT NOT NULL,
+    tier TEXT NOT NULL DEFAULT 'LOCKED' CHECK (tier IN ('LOCKED', 'BRONZE', 'SILVER', 'GOLD')),
+    progress_value REAL NOT NULL DEFAULT 0.0,
+    next_target_value REAL NOT NULL DEFAULT 1.0,
+    unlocked_at TEXT,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, achievement_id)
+);
+

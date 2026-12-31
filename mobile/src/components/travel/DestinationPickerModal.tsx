@@ -56,6 +56,13 @@ export function DestinationPickerModal({
   }, [query]);
 
   const list = query.trim().length >= 2 ? remoteResults : destinations;
+  const placeholderCities =
+    destinations.length > 0
+      ? destinations
+          .slice(0, 4)
+          .map(d => d.name)
+          .join(', ')
+      : 'Đà Lạt, Đà Nẵng, Hội An, Phú Quốc';
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
@@ -87,7 +94,7 @@ export function DestinationPickerModal({
             <TextInput
               value={query}
               onChangeText={setQuery}
-              placeholder="Tìm thành phố (Đà Nẵng, Phú Quốc, Hà Nội, Tokyo...)"
+              placeholder={`Tìm thành phố (${placeholderCities}...)`}
               placeholderTextColor={theme.muted}
               style={[styles.searchInput, { color: theme.ink }]}
             />

@@ -13,6 +13,7 @@ import { clearToken, token, type ApiError } from '@/features/plan/api';
 import { clearPlaceSnapshotCache } from '@/services/place-cache';
 import {
   fetchDestinations,
+  fetchPassportV3,
   fetchProfileV3,
   fetchSavedPlaces,
   fetchTripDetailV3,
@@ -21,6 +22,7 @@ import {
   removeBookmarkV3,
   saveBookmarkV3,
   type Destination,
+  type PassportSummaryV3,
   type PlaceV3,
   type SavedPlaceRow,
   type TravelerProfileV3,
@@ -112,6 +114,7 @@ type TravelContextValue = {
   activeTrip: TripDetailV3 | null;
   savedPlaces: SavedPlaceRow[];
   savedPlaceIds: Set<string>;
+  passportSummary: PassportSummaryV3 | null;
   loading: boolean;
   hydrated: boolean;
   loadError: string | null;
@@ -124,6 +127,7 @@ type TravelContextValue = {
   refreshAll: () => Promise<TravelerProfileV3 | null>;
   refreshTrips: (focusTripId?: string) => Promise<void>;
   refreshSaved: () => Promise<void>;
+  refreshPassport: () => Promise<PassportSummaryV3 | null>;
   resetTravelState: () => void;
 };
 
@@ -142,6 +146,7 @@ export function TravelProvider({ children }: { children: ReactNode }) {
   const [trips, setTrips] = useState<TripSummaryV3[]>(() => initialSnap?.trips ?? []);
   const [activeTrip, setActiveTrip] = useState<TripDetailV3 | null>(() => initialSnap?.activeTrip ?? null);
   const [savedPlaces, setSavedPlaces] = useState<SavedPlaceRow[]>(() => initialSnap?.savedPlaces ?? []);
+  const [passportSummary, setPassportSummary] = useState<PassportSummaryV3 | null>(null);
   const [loading, setLoading] = useState(false);
   const [hydrated, setHydrated] = useState<boolean>(() => Boolean(initialSnap));
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -169,6 +174,16 @@ export function TravelProvider({ children }: { children: ReactNode }) {
       setSavedPlaces(rows);
     } catch {
       // ignore transient network errors
+    }
+  }, []);
+
+  const refreshPassport = useCallback(async (): Promise<PassportSummaryV3 | null> => {
+    try {
+      const data = await fetchPassportV3();
+      setPassportSummary(data);
+      return data;
+    } catch {
+      return null;
     }
   }, []);
 
@@ -233,11 +248,12 @@ export function TravelProvider({ children }: { children: ReactNode }) {
         return null;
       };
 
-      const [prof, dests, saved, tripList] = await Promise.all([
+      const [prof, dests, saved, tripList, passport] = await Promise.all([
         fetchProfileV3().catch(e => captureErr(e, true)),
         fetchDestinations().catch(e => captureErr(e, false)),
         fetchSavedPlaces().catch(e => captureErr(e, false)),
         fetchTripsV3().catch(e => captureErr(e, true)),
+        fetchPassportV3().catch(e => captureErr(e, false)),
       ]);
 
       if (unauthorized) {
@@ -248,6 +264,7 @@ export function TravelProvider({ children }: { children: ReactNode }) {
         setTrips([]);
         setActiveTrip(null);
         setSavedPlaces([]);
+        setPassportSummary(null);
         setHydrated(true);
         const authErr = new Error('Phiên đăng nhập đã hết hạn.') as ApiError;
         authErr.status = 401;
@@ -263,6 +280,7 @@ export function TravelProvider({ children }: { children: ReactNode }) {
         });
       }
       if (saved) setSavedPlaces(saved);
+      if (passport) setPassportSummary(passport);
       if (tripList) {
         setTrips(tripList);
         const activeId = tripList.find(t => t.is_active)?.trip_id || tripList[0]?.trip_id;
@@ -324,6 +342,7 @@ export function TravelProvider({ children }: { children: ReactNode }) {
     setTrips([]);
     setActiveTrip(null);
     setSavedPlaces([]);
+    setPassportSummary(null);
     setActiveDestination(FALLBACK_DALAT);
     setLoadError(null);
     setHydrated(false);
@@ -339,6 +358,7 @@ export function TravelProvider({ children }: { children: ReactNode }) {
         activeTrip,
         savedPlaces,
         savedPlaceIds,
+        passportSummary,
         loading,
         hydrated,
         loadError,
@@ -351,6 +371,7 @@ export function TravelProvider({ children }: { children: ReactNode }) {
         refreshAll,
         refreshTrips,
         refreshSaved,
+        refreshPassport,
         resetTravelState,
       }}
     >

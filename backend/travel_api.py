@@ -14,14 +14,20 @@ Covers:
 
 from __future__ import annotations
 
+import base64
 import copy
 from datetime import date, timedelta
+import re
 from typing import Annotated, Any, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, Query, Request
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+import achievements_engine as ach_engine
+import catalog_import_utils as ciu
+import completion_verifier as verifier
 import external_services as ext
 from itinerary_api import APIError, current_user
 from places_api import _request_origin, _with_resolved_photo
@@ -31,6 +37,41 @@ import travel_store as tstore
 
 router = APIRouter(prefix="/api/v3", tags=["Solo Travelling API v3"])
 
+CHECKIN_PHOTO_FILENAME_RE = re.compile(r"^chk_[a-f0-9]{32}\.(jpg|jpeg|png|webp)$")
+MAX_CHECKIN_PHOTO_BYTES = 4 * 1024 * 1024
+MAX_CHECKIN_PHOTOS = 8
+
+
+def _resolve_relative_url(url: Any, origin: str) -> Any:
+    if isinstance(url, str) and url.startswith("/"):
+        return f"{origin}{url}"
+    return url
+
+
+def _resolve_checkin_photo_urls(chk: dict[str, Any], origin: str) -> None:
+    raw_list = chk.get("photo_urls")
+    if isinstance(raw_list, list):
+        resolved_list = [_resolve_relative_url(u, origin) for u in raw_list if u]
+    else:
+        resolved_list = []
+    primary = _resolve_relative_url(chk.get("photo_url"), origin)
+    if not resolved_list and primary:
+        resolved_list = [primary]
+    chk["photo_urls"] = resolved_list
+    chk["photo_url"] = resolved_list[0] if resolved_list else ""
+
+
+def _normalize_existing_checkin_photo_url(raw_url: str) -> str | None:
+    cleaned = (raw_url or "").strip()
+    marker = "/api/v3/checkins/photos/"
+    idx = cleaned.find(marker)
+    if idx < 0:
+        return None
+    filename = cleaned[idx + len(marker):].split("?", 1)[0].strip()
+    if not CHECKIN_PHOTO_FILENAME_RE.fullmatch(filename):
+        return None
+    return f"{marker}{filename}"
+
 
 def _resolve_place_photos(place: dict[str, Any], origin: str) -> dict[str, Any]:
     return _with_resolved_photo(place, origin)
@@ -38,18 +79,55 @@ def _resolve_place_photos(place: dict[str, Any], origin: str) -> dict[str, Any]:
 
 def _resolve_trip_photos(trip: dict[str, Any], origin: str) -> dict[str, Any]:
     out = copy.deepcopy(trip)
-    cover = out.get("cover_image_url")
-    if isinstance(cover, str) and cover.startswith("/"):
-        out["cover_image_url"] = f"{origin}{cover}"
+    out["cover_image_url"] = _resolve_relative_url(out.get("cover_image_url"), origin)
     stay = out.get("stay")
-    if isinstance(stay, dict) and isinstance(stay.get("image_url"), str) and stay["image_url"].startswith("/"):
-        stay["image_url"] = f"{origin}{stay['image_url']}"
+    if isinstance(stay, dict):
+        stay["image_url"] = _resolve_relative_url(stay.get("image_url"), origin)
+    for c in out.get("checkins") or []:
+        if isinstance(c, dict):
+            _resolve_checkin_photo_urls(c, origin)
     for d in out.get("days") or []:
         for it in d.get("items") or []:
-            img = it.get("image_url")
-            if isinstance(img, str) and img.startswith("/"):
-                it["image_url"] = f"{origin}{img}"
+            it["image_url"] = _resolve_relative_url(it.get("image_url"), origin)
+            chk = it.get("checkin")
+            if isinstance(chk, dict):
+                _resolve_checkin_photo_urls(chk, origin)
     return out
+
+
+def _save_checkin_photo_base64(photo_base64: str) -> str:
+    raw_str = (photo_base64 or "").strip()
+    if raw_str.startswith("data:"):
+        if "," not in raw_str:
+            raise APIError(422, "INVALID_PHOTO_PAYLOAD", "Chuỗi ảnh base64 không hợp lệ.")
+        raw_str = raw_str.split(",", 1)[1].strip()
+    try:
+        raw_bytes = base64.b64decode(raw_str, validate=True)
+    except Exception:
+        raise APIError(422, "INVALID_PHOTO_PAYLOAD", "Dữ liệu ảnh base64 không hợp lệ.")
+
+    if len(raw_bytes) < 100:
+        raise APIError(422, "INVALID_PHOTO_PAYLOAD", "File ảnh quá nhỏ hoặc bị hỏng.")
+    if len(raw_bytes) > MAX_CHECKIN_PHOTO_BYTES:
+        raise APIError(422, "PHOTO_TOO_LARGE", "Ảnh kỷ niệm vượt quá giới hạn 4 MB.")
+
+    if raw_bytes.startswith(b"\xff\xd8\xff"):
+        ext_name = ".jpg"
+    elif raw_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
+        ext_name = ".png"
+    elif len(raw_bytes) >= 12 and raw_bytes[:4] == b"RIFF" and raw_bytes[8:12] == b"WEBP":
+        ext_name = ".webp"
+    else:
+        raise APIError(422, "INVALID_PHOTO_FORMAT", "Chỉ hỗ trợ ảnh định dạng JPEG, PNG hoặc WebP.")
+
+    photos_dir = tstore.get_checkin_photos_dir()
+    photos_dir.mkdir(parents=True, exist_ok=True)
+    filename = f"chk_{uuid4().hex}{ext_name}"
+    dest = (photos_dir / filename).resolve()
+    if not dest.is_relative_to(photos_dir):
+        raise APIError(500, "PHOTO_STORAGE_ERROR", "Không thể lưu ảnh check-in.")
+    dest.write_bytes(raw_bytes)
+    return f"/api/v3/checkins/photos/{filename}"
 
 
 # ==================== SCHEMAS ====================
@@ -337,7 +415,55 @@ class TravelerProfileInput(BaseModel):
     dietary_notes: str | None = Field(default=None, max_length=400)
     emergency_contact_name: str | None = Field(default=None, max_length=80)
     emergency_contact_phone: str | None = Field(default=None, max_length=30)
+    custom_mood_tags: list[str] | None = Field(default=None, max_length=20)
+    custom_checkin_tags: list[str] | None = Field(default=None, max_length=20)
     onboarding_completed: bool | None = None
+
+
+class StopCheckinInput(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lng: float | None = Field(default=None, ge=-180, le=180)
+    accuracy_m: float | None = Field(default=None, ge=0, le=100_000)
+    client_captured_at: str | None = Field(default=None, max_length=64)
+    mood: str = Field(default="", max_length=28)
+    note: str = Field(default="", max_length=500)
+    actual_cost_vnd: int = Field(default=0, ge=0, le=100_000_000)
+    photo_base64: str | None = None
+    photos_base64: list[str] = Field(default_factory=list, max_length=MAX_CHECKIN_PHOTOS)
+    photo_urls: list[str] | None = Field(default=None, max_length=MAX_CHECKIN_PHOTOS)
+    simulate_gps: bool = False
+
+
+class BatchCheckinEntry(StopCheckinInput):
+    item_id: str = Field(min_length=1, max_length=80)
+
+
+class BatchCheckinSyncInput(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    entries: list[BatchCheckinEntry] = Field(min_length=1, max_length=50)
+
+
+class CompleteTripInput(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    overall_rating: int | None = Field(default=None, ge=1, le=5)
+    mood_tag: str = Field(default="", max_length=60)
+    highlight_item_id: str | None = Field(default=None, max_length=80)
+    reflection_note: str = Field(default="", max_length=1000)
+    generate_ai_memoir: bool = True
+
+
+class CloneTripInput(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    start_date: date
+    title: str | None = Field(default=None, max_length=140)
+    prefer_fresh_places: bool = False
+    set_active: bool = True
+
+    @field_validator("start_date", mode="before")
+    @classmethod
+    def parse_clone_start_date(cls, v):
+        return v if isinstance(v, date) else date.fromisoformat(str(v))
 
 
 def _resolve_destination_input(
@@ -1240,6 +1366,9 @@ def patch_trip_item(
         )
 
     updated = tstore.replace_trip_days(trip_id, user_id, changes, expected_version=trip["version"])
+    if payload.status in ("PLANNED", "SKIPPED"):
+        tstore.delete_stop_checkin(trip_id, item_id, user_id)
+        updated = tstore.load_trip(trip_id, user_id)
 
     assert updated is not None
     enriched = planner.enrich_trip(updated, include_weather=True)
@@ -1267,6 +1396,7 @@ def delete_trip_item(
                     "Mục «Về nơi lưu trú» được tự động ghim cuối ngày và không thể xóa.",
                 )
             remaining = [copy.deepcopy(it) for it in d["items"] if it["item_id"] != item_id]
+            tstore.delete_stop_checkin(trip_id, item_id, user_id)
             deleted_index = next(i for i, it in enumerate(d["items"]) if it["item_id"] == item_id)
             reflowed = planner.reflow_day_items(
                 remaining,
@@ -1810,3 +1940,744 @@ def update_profile_v3(
 ):
     profile = tstore.upsert_traveler_profile(user_id, payload.model_dump(exclude_none=True))
     return {"profile": profile}
+
+
+# ==================== POST-TRIP CHECK-INS, COMPLETION, RECAP & PASSPORT ====================
+
+
+def _find_trip_item(trip: dict[str, Any], item_id: str) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    for d in trip.get("days") or []:
+        for it in d.get("items") or []:
+            if it.get("item_id") == item_id:
+                return d, it
+    return None
+
+
+def _expense_category_for_item_type(item_type: str) -> str:
+    it = (item_type or "").upper()
+    if it in ("FOOD", "CAFE"):
+        return "FOOD"
+    if it in ("SIGHTSEEING", "ACTIVITY"):
+        return "ACTIVITIES"
+    if it == "STAY":
+        return "STAY"
+    if it == "TRANSPORT":
+        return "TRANSPORT"
+    return "OTHER"
+
+
+def _perform_single_checkin(
+    *,
+    trip: dict[str, Any],
+    day: dict[str, Any],
+    item: dict[str, Any],
+    user_id: str,
+    payload: StopCheckinInput,
+    existing_checkins: list[dict[str, Any]],
+) -> tuple[dict[str, Any], str]:
+    prior_same = next((c for c in existing_checkins if c.get("item_id") == item["item_id"]), None)
+    prior_urls: list[str] = []
+    if prior_same:
+        raw_prior = prior_same.get("photo_urls")
+        if isinstance(raw_prior, list):
+            prior_urls = [str(u) for u in raw_prior if u]
+        elif prior_same.get("photo_url"):
+            prior_urls = [str(prior_same["photo_url"])]
+
+    new_b64_inputs: list[str] = []
+    if payload.photos_base64:
+        new_b64_inputs.extend(b for b in payload.photos_base64 if b)
+    if payload.photo_base64:
+        new_b64_inputs.append(payload.photo_base64)
+
+    if payload.photo_urls is not None:
+        kept_urls: list[str] = []
+        for raw_u in payload.photo_urls:
+            norm = _normalize_existing_checkin_photo_url(raw_u)
+            if norm and norm not in kept_urls:
+                kept_urls.append(norm)
+    elif new_b64_inputs:
+        # Legacy single-photo upload behavior: replace unless caller explicitly supplied photo_urls
+        kept_urls = []
+    else:
+        kept_urls = list(prior_urls)
+
+    saved_new_urls: list[str] = []
+    remaining_slots = max(0, MAX_CHECKIN_PHOTOS - len(kept_urls))
+    for b64_item in new_b64_inputs[:remaining_slots]:
+        saved_new_urls.append(_save_checkin_photo_base64(b64_item))
+
+    final_photo_urls: list[str] = []
+    for u in [*kept_urls, *saved_new_urls]:
+        if u and u not in final_photo_urls:
+            final_photo_urls.append(u)
+            if len(final_photo_urls) >= MAX_CHECKIN_PHOTOS:
+                break
+    photo_url = final_photo_urls[0] if final_photo_urls else ""
+
+    eff_lat = payload.lat
+    eff_lng = payload.lng
+    eff_acc = payload.accuracy_m
+    if payload.simulate_gps and verifier.is_simulated_checkin_enabled() and item.get("lat") is not None and item.get("lng") is not None:
+        eff_lat = float(item["lat"])
+        eff_lng = float(item["lng"])
+        eff_acc = 15.0
+
+    eval_res = verifier.evaluate_stop_checkin(
+        trip=trip,
+        item=item,
+        existing_checkins=existing_checkins,
+        user_lat=eff_lat,
+        user_lng=eff_lng,
+        accuracy_m=eff_acc,
+        captured_at=payload.client_captured_at,
+        has_photo=bool(final_photo_urls),
+    )
+
+    saved = tstore.upsert_stop_checkin(
+        trip_id=trip["trip_id"],
+        item_id=item["item_id"],
+        user_id=user_id,
+        place_id=item.get("place_id"),
+        method=eval_res["method"],
+        user_lat=eff_lat,
+        user_lng=eff_lng,
+        accuracy_m=eff_acc,
+        distance_m=eval_res["distance_m"],
+        implied_speed_kmh=eval_res["implied_speed_kmh"],
+        flags=eval_res["flags"],
+        trust_weight=eval_res["trust_weight"],
+        mood=" ".join((payload.mood or "").split()).strip()[:28],
+        note=payload.note,
+        photo_url=photo_url,
+        photo_urls=final_photo_urls,
+        actual_cost_vnd=payload.actual_cost_vnd,
+        checked_in_at=eval_res["checked_in_at"],
+        client_captured_at=payload.client_captured_at,
+        mark_item_visited=True,
+    )
+
+    # Auto-remember user-created custom check-in tag across stops & future trips
+    clean_chk_mood = " ".join((payload.mood or "").split()).strip()[:28]
+    builtin_chk_moods = {
+        "amazing", "peaceful", "lively", "tired", "rainy",
+        "tuyệt vời", "bình yên", "sôi động", "trời mưa", "thư thả", "hơi mệt",
+    }
+    if clean_chk_mood and clean_chk_mood.lower() not in builtin_chk_moods:
+        prof = tstore.get_traveler_profile(user_id)
+        existing_chk_tags = list(prof.get("custom_checkin_tags") or [])
+        if all(t.lower() != clean_chk_mood.lower() for t in existing_chk_tags):
+            tstore.upsert_traveler_profile(
+                user_id, {"custom_checkin_tags": [clean_chk_mood, *existing_chk_tags][:20]}
+            )
+
+    # Record actual cost into trip_expenses when provided and not already logged with identical amount for this stop
+    if payload.actual_cost_vnd >= 1_000:
+        existing_expenses = trip.get("expenses") or []
+        already_logged = any(
+            e.get("item_id") == item["item_id"] and int(e.get("amount_vnd") or 0) == int(payload.actual_cost_vnd)
+            for e in existing_expenses
+        )
+        if not already_logged:
+            tstore.add_expense(
+                trip["trip_id"],
+                user_id,
+                {
+                    "day_number": day.get("day_number"),
+                    "item_id": item["item_id"],
+                    "category": _expense_category_for_item_type(str(item.get("item_type") or "")),
+                    "title": item["title"][:120],
+                    "amount_vnd": int(payload.actual_cost_vnd),
+                    "note": payload.note[:200] if payload.note else "Ghi từ check-in điểm dừng",
+                    "spent_at": str(day.get("date") or eval_res["checked_in_at"][:10]),
+                },
+            )
+
+    return saved, eval_res["feedback_vi"]
+
+
+@router.get("/checkins/photos/{filename}")
+def get_checkin_photo_v3(filename: str):
+    if not CHECKIN_PHOTO_FILENAME_RE.fullmatch(filename):
+        return JSONResponse(status_code=404, content={"code": "NOT_FOUND", "message": "Không tìm thấy ảnh kỷ niệm."})
+    photos_dir = tstore.get_checkin_photos_dir()
+    if not photos_dir.is_dir():
+        return JSONResponse(status_code=404, content={"code": "NOT_FOUND", "message": "Không tìm thấy ảnh kỷ niệm."})
+    candidate = photos_dir / filename
+    if candidate.is_symlink():
+        return JSONResponse(status_code=404, content={"code": "NOT_FOUND", "message": "Không tìm thấy ảnh kỷ niệm."})
+    resolved = candidate.resolve()
+    if resolved.is_relative_to(photos_dir) and resolved.is_file():
+        return FileResponse(
+            resolved,
+            media_type=ciu.media_type_for_filename(filename),
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+    return JSONResponse(status_code=404, content={"code": "NOT_FOUND", "message": "Không tìm thấy ảnh kỷ niệm."})
+
+
+@router.post("/trips/{trip_id}/items/{item_id}/checkin")
+def checkin_trip_item_v3(
+    trip_id: str,
+    item_id: str,
+    payload: StopCheckinInput,
+    request: Request,
+    user_id: Annotated[str, Depends(current_user)] = "",
+):
+    origin_url = _request_origin(request)
+    trip = tstore.load_trip(trip_id, user_id)
+    if trip is None:
+        raise APIError(404, "TRIP_NOT_FOUND", "Không tìm thấy chuyến đi.")
+    found = _find_trip_item(trip, item_id)
+    if found is None:
+        raise APIError(404, "ITEM_NOT_FOUND", "Không tìm thấy điểm dừng trong chuyến đi.")
+    day, item = found
+
+    existing_checkins = tstore.get_trip_checkins(trip_id, user_id)
+    saved, feedback_vi = _perform_single_checkin(
+        trip=trip,
+        day=day,
+        item=item,
+        user_id=user_id,
+        payload=payload,
+        existing_checkins=existing_checkins,
+    )
+    _resolve_checkin_photo_urls(saved, origin_url)
+
+    reloaded = tstore.load_trip(trip_id, user_id)
+    assert reloaded is not None
+    enriched = planner.enrich_trip(reloaded, include_weather=False)
+    return {
+        "checkin": saved,
+        "feedback_vi": feedback_vi,
+        "trip": _resolve_trip_photos(enriched, origin_url),
+    }
+
+
+@router.post("/trips/{trip_id}/checkins/sync")
+def sync_offline_checkins_v3(
+    trip_id: str,
+    payload: BatchCheckinSyncInput,
+    request: Request,
+    user_id: Annotated[str, Depends(current_user)] = "",
+):
+    origin_url = _request_origin(request)
+    trip = tstore.load_trip(trip_id, user_id)
+    if trip is None:
+        raise APIError(404, "TRIP_NOT_FOUND", "Không tìm thấy chuyến đi.")
+
+    # Process chronologically so anti-teleportation checks follow real journey sequence
+    ordered = sorted(
+        payload.entries,
+        key=lambda e: verifier.parse_iso_timestamp(e.client_captured_at),
+    )
+
+    results: list[dict[str, Any]] = []
+    for entry in ordered:
+        found = _find_trip_item(trip, entry.item_id)
+        if found is None:
+            results.append({"item_id": entry.item_id, "synced": False, "error": "ITEM_NOT_FOUND"})
+            continue
+        day, item = found
+        existing_checkins = tstore.get_trip_checkins(trip_id, user_id)
+        saved, feedback_vi = _perform_single_checkin(
+            trip=trip,
+            day=day,
+            item=item,
+            user_id=user_id,
+            payload=entry,
+            existing_checkins=existing_checkins,
+        )
+        _resolve_checkin_photo_urls(saved, origin_url)
+        results.append({"item_id": entry.item_id, "synced": True, "checkin": saved, "feedback_vi": feedback_vi})
+        trip = tstore.load_trip(trip_id, user_id) or trip
+
+    enriched = planner.enrich_trip(trip, include_weather=False)
+    return {
+        "synced_count": sum(1 for r in results if r.get("synced")),
+        "results": results,
+        "trip": _resolve_trip_photos(enriched, origin_url),
+    }
+
+
+@router.get("/trips/{trip_id}/completion-preview")
+def get_completion_preview_v3(
+    trip_id: str,
+    user_id: Annotated[str, Depends(current_user)] = "",
+):
+    trip = tstore.load_trip(trip_id, user_id)
+    if trip is None:
+        raise APIError(404, "TRIP_NOT_FOUND", "Không tìm thấy chuyến đi.")
+    enriched = planner.enrich_trip(trip, include_weather=False)
+    preview = verifier.evaluate_trip_completion(enriched)
+    stamp_meta = ach_engine.generate_destination_stamp_meta(trip["destination_id"], trip["destination_name"])
+
+    visited_choices = [
+        {
+            "item_id": it["item_id"],
+            "title": it["title"],
+            "day_number": d["day_number"],
+            "item_type": it["item_type"],
+            "method": (it.get("checkin") or {}).get("method") or "SELF_LOGGED",
+        }
+        for d in enriched.get("days") or []
+        for it in d.get("items") or []
+        if it.get("status") == "VISITED" and verifier.is_meaningful_stop(it)
+    ]
+
+    return {
+        "preview": preview,
+        "stamp_preview": {
+            "destination_id": trip["destination_id"],
+            "destination_name": trip["destination_name"],
+            "destination_code": stamp_meta["code"],
+            "region": stamp_meta["region"],
+            "country": stamp_meta["country"],
+            "motif": stamp_meta["motif"],
+            "shape": stamp_meta["shape"],
+            "accent": stamp_meta["accent"],
+            "projected_tier": preview["verification_tier"],
+        },
+        "visited_choices": visited_choices,
+        "already_completed": trip.get("status") == "COMPLETED" and trip.get("completion") is not None,
+    }
+
+
+@router.post("/trips/{trip_id}/complete")
+def complete_trip_v3(
+    trip_id: str,
+    payload: CompleteTripInput,
+    request: Request,
+    user_id: Annotated[str, Depends(current_user)] = "",
+):
+    origin_url = _request_origin(request)
+    trip = tstore.load_trip(trip_id, user_id)
+    if trip is None:
+        raise APIError(404, "TRIP_NOT_FOUND", "Không tìm thấy chuyến đi.")
+
+    enriched = planner.enrich_trip(trip, include_weather=False)
+    verification = verifier.evaluate_trip_completion(enriched)
+    checkins = enriched.get("checkins") or []
+
+    # Validate highlight_item_id belongs to this trip
+    highlight_id = payload.highlight_item_id
+    if highlight_id and _find_trip_item(enriched, highlight_id) is None:
+        highlight_id = None
+    if not highlight_id:
+        first_visited = next(
+            (
+                it["item_id"]
+                for d in enriched.get("days") or []
+                for it in d.get("items") or []
+                if it.get("status") == "VISITED" and verifier.is_meaningful_stop(it)
+            ),
+            None,
+        )
+        highlight_id = first_visited
+
+    ai_recap_vi = travel_ai.generate_trip_memoir_vi(
+        enriched,
+        verification,
+        checkins,
+        highlight_item_id=highlight_id,
+        reflection_note=payload.reflection_note,
+        use_llm=payload.generate_ai_memoir,
+    )
+
+    completion = tstore.save_trip_completion(
+        trip_id=trip_id,
+        user_id=user_id,
+        verification_tier=verification["verification_tier"],
+        verification_score=verification["verification_score"],
+        verification_summary={
+            "criteria": verification["criteria"],
+            "reasons_vi": verification["reasons_vi"],
+            "thresholds": verification["thresholds"],
+            "visited_ratio": verification["visited_ratio"],
+            "gps_ratio": verification["gps_ratio"],
+            "photo_assisted_stops_count": verification["photo_assisted_stops_count"],
+            "teleport_flags_count": verification["teleport_flags_count"],
+            "persona_subtitle_vi": verification["persona_subtitle_vi"],
+        },
+        visited_stops_count=verification["visited_stops_count"],
+        total_meaningful_stops=verification["total_meaningful_stops"],
+        gps_verified_stops_count=verification["gps_verified_stops_count"],
+        verified_distance_km=verification["verified_distance_km"],
+        actual_spent_vnd=verification["actual_spent_vnd"],
+        estimated_total_vnd=verification["estimated_total_vnd"],
+        overall_rating=payload.overall_rating,
+        mood_tag=payload.mood_tag,
+        highlight_item_id=highlight_id,
+        reflection_note=payload.reflection_note,
+        persona_title_vi=verification["persona_title_vi"],
+        ai_recap_vi=ai_recap_vi,
+        verification_hash=verification["verification_hash"],
+    )
+
+    passport_update = ach_engine.recompute_user_passport_and_achievements(user_id)
+    stamp = next(
+        (s for s in passport_update["stamps"] if s["destination_id"] == trip["destination_id"].lower()),
+        None,
+    )
+    ach_engine.update_ai_memory_from_completion(user_id, enriched, completion)
+
+    # Auto-remember user-entered custom mood tag across future trips
+    clean_mood = " ".join((payload.mood_tag or "").split()).strip()[:28]
+    default_moods_low = {"trọn vẹn", "bình yên", "đầy cảm hứng", "thư giãn", "khám phá"}
+    if clean_mood and clean_mood.lower() not in default_moods_low:
+        prof = tstore.get_traveler_profile(user_id)
+        existing_tags = list(prof.get("custom_mood_tags") or [])
+        if all(t.lower() != clean_mood.lower() for t in existing_tags):
+            tstore.upsert_traveler_profile(user_id, {"custom_mood_tags": [clean_mood, *existing_tags][:20]})
+
+    reloaded = tstore.load_trip(trip_id, user_id)
+    assert reloaded is not None
+    final_enriched = planner.enrich_trip(reloaded, include_weather=False)
+
+    return {
+        "trip": _resolve_trip_photos(final_enriched, origin_url),
+        "completion": completion,
+        "verification": verification,
+        "stamp": stamp,
+        "newly_unlocked": passport_update["newly_unlocked"],
+        "tier_upgraded": passport_update["tier_upgraded"],
+    }
+
+
+@router.get("/trips/{trip_id}/recap")
+def get_trip_recap_v3(
+    trip_id: str,
+    request: Request,
+    user_id: Annotated[str, Depends(current_user)] = "",
+):
+    origin_url = _request_origin(request)
+    trip = tstore.load_trip(trip_id, user_id)
+    if trip is None:
+        raise APIError(404, "TRIP_NOT_FOUND", "Không tìm thấy chuyến đi.")
+
+    enriched = planner.enrich_trip(trip, include_weather=False)
+    completion = tstore.get_trip_completion(trip_id, user_id)
+    if completion is None:
+        if trip.get("status") == "COMPLETED":
+            # Gracefully backfill legacy COMPLETED trips without a trip_completions row
+            verification = verifier.evaluate_trip_completion(enriched)
+            ai_recap = travel_ai.generate_trip_memoir_vi(
+                enriched, verification, enriched.get("checkins") or [], use_llm=False
+            )
+            completion = tstore.save_trip_completion(
+                trip_id=trip_id,
+                user_id=user_id,
+                verification_tier=verification["verification_tier"],
+                verification_score=verification["verification_score"],
+                verification_summary={
+                    "criteria": verification["criteria"],
+                    "reasons_vi": verification["reasons_vi"],
+                    "thresholds": verification["thresholds"],
+                    "visited_ratio": verification["visited_ratio"],
+                    "gps_ratio": verification["gps_ratio"],
+                    "photo_assisted_stops_count": verification["photo_assisted_stops_count"],
+                    "teleport_flags_count": verification["teleport_flags_count"],
+                    "persona_subtitle_vi": verification["persona_subtitle_vi"],
+                },
+                visited_stops_count=verification["visited_stops_count"],
+                total_meaningful_stops=verification["total_meaningful_stops"],
+                gps_verified_stops_count=verification["gps_verified_stops_count"],
+                verified_distance_km=verification["verified_distance_km"],
+                actual_spent_vnd=verification["actual_spent_vnd"],
+                estimated_total_vnd=verification["estimated_total_vnd"],
+                overall_rating=None,
+                mood_tag="",
+                highlight_item_id=None,
+                reflection_note="",
+                persona_title_vi=verification["persona_title_vi"],
+                ai_recap_vi=ai_recap,
+                verification_hash=verification["verification_hash"],
+            )
+            ach_engine.recompute_user_passport_and_achievements(user_id)
+        else:
+            raise APIError(404, "RECAP_NOT_FOUND", "Chuyến đi chưa được chốt hoàn thành.")
+
+    resolved_trip = _resolve_trip_photos(enriched, origin_url)
+    visited_stops_map: list[dict[str, Any]] = []
+    timeline_days: list[dict[str, Any]] = []
+    highlight_stop: dict[str, Any] | None = None
+    memory_photos: list[dict[str, Any]] = []
+    prev_map_pt: tuple[float, float] | None = None
+    footprint_km = 0.0
+
+    for d in resolved_trip.get("days") or []:
+        day_entries: list[dict[str, Any]] = []
+        for it in d.get("items") or []:
+            if it.get("status") != "VISITED":
+                continue
+            chk = it.get("checkin")
+            entry = {
+                "item_id": it["item_id"],
+                "place_id": it.get("place_id"),
+                "title": it["title"],
+                "item_type": it["item_type"],
+                "address": it.get("address") or "",
+                "start_time": it["start_time"],
+                "end_time": it["end_time"],
+                "image_url": it.get("image_url") or "",
+                "estimated_cost_vnd": int(it.get("estimated_cost_vnd") or 0),
+                "checkin": chk,
+                "method": (chk or {}).get("method") or "SELF_LOGGED",
+                "is_highlight": it["item_id"] == completion.get("highlight_item_id"),
+            }
+            day_entries.append(entry)
+            if entry["is_highlight"]:
+                highlight_stop = entry
+            if chk:
+                stop_photos = chk.get("photo_urls") or ([chk["photo_url"]] if chk.get("photo_url") else [])
+                for p_url in stop_photos:
+                    if not p_url:
+                        continue
+                    memory_photos.append({
+                        "item_id": it["item_id"],
+                        "title": it["title"],
+                        "day_number": d["day_number"],
+                        "photo_url": p_url,
+                        "mood": chk.get("mood") or "",
+                        "note": chk.get("note") or "",
+                        "method": chk.get("method") or "SELF_LOGGED",
+                    })
+            if it.get("lat") is not None and it.get("lng") is not None:
+                pt = (float(it["lat"]), float(it["lng"]))
+                if prev_map_pt is not None:
+                    leg_km = tstore.haversine_km(prev_map_pt[0], prev_map_pt[1], pt[0], pt[1])
+                    if 0.05 <= leg_km <= 80.0:
+                        footprint_km += leg_km * 1.25
+                prev_map_pt = pt
+                visited_stops_map.append({
+                    "item_id": it["item_id"],
+                    "day_number": d["day_number"],
+                    "title": it["title"],
+                    "item_type": it["item_type"],
+                    "lat": pt[0],
+                    "lng": pt[1],
+                    "start_time": it["start_time"],
+                    "method": entry["method"],
+                })
+        timeline_days.append({
+            "day_number": d["day_number"],
+            "date": d["date"],
+            "title": d.get("title") or f"Ngày {d['day_number']}",
+            "zone_label": d.get("zone_label") or "",
+            "visited_items": day_entries,
+        })
+
+    # Plan vs Actual spending breakdown by category
+    actual_by_cat: dict[str, int] = {}
+    for exp in resolved_trip.get("expenses") or []:
+        cat = str(exp.get("category") or "OTHER").upper()
+        actual_by_cat[cat] = actual_by_cat.get(cat, 0) + int(exp.get("amount_vnd") or 0)
+    est_breakdown = resolved_trip.get("budget_breakdown") or {}
+    spend_categories = [
+        {"category": "STAY", "label_vi": "Lưu trú", "estimated_vnd": int(est_breakdown.get("stay_vnd") or 0), "actual_vnd": actual_by_cat.get("STAY", 0)},
+        {"category": "FOOD", "label_vi": "Ăn uống & Cà phê", "estimated_vnd": int(est_breakdown.get("food_vnd") or 0), "actual_vnd": actual_by_cat.get("FOOD", 0)},
+        {"category": "ACTIVITIES", "label_vi": "Tham quan & Vé", "estimated_vnd": int(est_breakdown.get("activities_vnd") or 0), "actual_vnd": actual_by_cat.get("ACTIVITIES", 0)},
+        {"category": "TRANSPORT", "label_vi": "Di chuyển", "estimated_vnd": int(est_breakdown.get("transport_vnd") or 0), "actual_vnd": actual_by_cat.get("TRANSPORT", 0)},
+        {"category": "SHOPPING", "label_vi": "Mua sắm & Quà", "estimated_vnd": 0, "actual_vnd": actual_by_cat.get("SHOPPING", 0)},
+        {"category": "OTHER", "label_vi": "Chi phí khác", "estimated_vnd": 0, "actual_vnd": actual_by_cat.get("OTHER", 0)},
+    ]
+
+    passport = ach_engine.get_passport_summary(user_id)
+    stamp = next(
+        (s for s in passport["stamps"] if s["destination_id"] == resolved_trip["destination_id"].lower()),
+        None,
+    )
+    if stamp is None:
+        meta = ach_engine.generate_destination_stamp_meta(resolved_trip["destination_id"], resolved_trip["destination_name"])
+        stamp = {
+            "destination_id": resolved_trip["destination_id"],
+            "destination_name": resolved_trip["destination_name"],
+            "destination_code": meta["code"],
+            "region": meta["region"],
+            "country": meta["country"],
+            "best_verification_tier": completion["verification_tier"],
+            "completed_trips_count": 1,
+            "verified_trips_count": 1 if completion["verification_tier"] == "VERIFIED" else 0,
+            "last_completed_at": completion["completed_at"],
+            "motif": meta["motif"],
+            "shape": meta["shape"],
+            "accent": meta["accent"],
+        }
+
+    return {
+        "trip": {
+            "trip_id": resolved_trip["trip_id"],
+            "title": resolved_trip["title"],
+            "destination_id": resolved_trip["destination_id"],
+            "destination_name": resolved_trip["destination_name"],
+            "destination_lat": resolved_trip["destination_lat"],
+            "destination_lng": resolved_trip["destination_lng"],
+            "cover_image_url": resolved_trip.get("cover_image_url") or "",
+            "start_date": resolved_trip["start_date"],
+            "end_date": resolved_trip["end_date"],
+            "days_count": len(resolved_trip.get("days") or []),
+            "travel_group": resolved_trip["travel_group"],
+            "transport_mode": resolved_trip["transport_mode"],
+            "budget_vnd": resolved_trip.get("budget_vnd"),
+            "status": resolved_trip["status"],
+        },
+        "completion": completion,
+        "stamp": stamp,
+        "highlight_stop": highlight_stop,
+        "footprint_map": {
+            "center_lat": resolved_trip["destination_lat"],
+            "center_lng": resolved_trip["destination_lng"],
+            "total_km": round(max(float(completion.get("verified_distance_km") or 0.0), footprint_km), 1),
+            "stops": visited_stops_map,
+        },
+        "plan_vs_actual": {
+            "visited_stops_count": completion["visited_stops_count"],
+            "total_meaningful_stops": completion["total_meaningful_stops"],
+            "gps_verified_stops_count": completion["gps_verified_stops_count"],
+            "actual_spent_vnd": completion["actual_spent_vnd"],
+            "estimated_total_vnd": completion["estimated_total_vnd"],
+            "categories": spend_categories,
+        },
+        "memory_photos": memory_photos,
+        "timeline_days": timeline_days,
+        "share_card": {
+            "title": resolved_trip["title"],
+            "destination_name": resolved_trip["destination_name"],
+            "date_range": f"{resolved_trip['start_date']} → {resolved_trip['end_date']}",
+            "days_count": len(resolved_trip.get("days") or []),
+            "verification_tier": completion["verification_tier"],
+            "verification_hash": completion["verification_hash"],
+            "persona_title_vi": completion["persona_title_vi"],
+            "visited_stops_count": completion["visited_stops_count"],
+            "gps_verified_stops_count": completion["gps_verified_stops_count"],
+            "distance_km": round(max(float(completion.get("verified_distance_km") or 0.0), footprint_km), 1),
+            "actual_spent_vnd": completion["actual_spent_vnd"],
+            "highlight_title": (highlight_stop or {}).get("title") or "",
+            "ai_recap_vi": completion["ai_recap_vi"],
+            "cover_image_url": resolved_trip.get("cover_image_url") or "",
+        },
+    }
+
+
+@router.post("/trips/{trip_id}/clone", status_code=201)
+def clone_trip_v3(
+    trip_id: str,
+    payload: CloneTripInput,
+    request: Request,
+    user_id: Annotated[str, Depends(current_user)] = "",
+):
+    origin_url = _request_origin(request)
+    source = tstore.load_trip(trip_id, user_id)
+    if source is None:
+        raise APIError(404, "TRIP_NOT_FOUND", "Không tìm thấy chuyến đi gốc để nhân bản.")
+
+    source_days = source.get("days") or []
+    days_count = max(1, len(source_days))
+    new_start = payload.start_date
+    new_end = new_start + timedelta(days=days_count - 1)
+
+    completion = source.get("completion")
+    keep_highlight_id = completion.get("highlight_item_id") if isinstance(completion, dict) else None
+    visited_ids = tstore.visited_place_ids(user_id) if payload.prefer_fresh_places else set()
+    used_fresh_ids: set[str] = set()
+    replaced_count = 0
+
+    fresh_pool_by_cat: dict[str, list[dict[str, Any]]] = {}
+    if payload.prefer_fresh_places:
+        for cat in ("SIGHTSEEING", "FOOD", "CAFE"):
+            candidates = tstore.query_places(
+                user_id=user_id,
+                destination_id=source["destination_id"],
+                category=cat,
+                limit=60,
+            )
+            fresh_pool_by_cat[cat] = [p for p in candidates if p["place_id"] not in visited_ids]
+
+    cloned_days: list[dict[str, Any]] = []
+    for idx, src_day in enumerate(source_days):
+        day_date = (new_start + timedelta(days=idx)).isoformat()
+        new_items: list[dict[str, Any]] = []
+        for it in src_day.get("items") or []:
+            if it.get("status") == "SKIPPED":
+                continue
+            cloned_it = copy.deepcopy(it)
+            cloned_it["item_id"] = str(uuid4())
+            cloned_it["status"] = "PLANNED"
+            cloned_it.pop("checkin", None)
+
+            if (
+                payload.prefer_fresh_places
+                and it.get("item_id") != keep_highlight_id
+                and it.get("item_type") in ("SIGHTSEEING", "FOOD", "CAFE")
+                and it.get("place_id") in visited_ids
+            ):
+                pool = fresh_pool_by_cat.get(str(it["item_type"])) or []
+                rep = next((p for p in pool if p["place_id"] not in used_fresh_ids), None)
+                if rep is not None:
+                    used_fresh_ids.add(rep["place_id"])
+                    sm = planner.to_min(it["start_time"])
+                    rep_item = planner._place_to_item(rep, start_m=sm, duration_min=int(it.get("duration_minutes") or 60))
+                    rep_item["status"] = "PLANNED"
+                    cloned_it = rep_item
+                    replaced_count += 1
+
+            new_items.append(cloned_it)
+
+        cloned_days.append({
+            "day_number": idx + 1,
+            "date": day_date,
+            "title": src_day.get("title") or f"Ngày {idx + 1}",
+            "zone_label": src_day.get("zone_label") or "",
+            "notes": src_day.get("notes") or "",
+            "items": new_items,
+        })
+
+    new_title = (payload.title or f"{source['destination_name']} ({days_count}N) · Bản làm mới").strip()[:140]
+    created = tstore.create_trip(
+        user_id,
+        trip_meta={
+            "destination_id": source["destination_id"],
+            "destination_name": source["destination_name"],
+            "destination_lat": source["destination_lat"],
+            "destination_lng": source["destination_lng"],
+            "title": new_title,
+            "cover_image_url": source.get("cover_image_url") or "",
+            "start_date": new_start.isoformat(),
+            "end_date": new_end.isoformat(),
+            "arrival_time": source.get("arrival_time") or "11:00",
+            "departure_time": source.get("departure_time") or "16:00",
+            "transport_mode": source.get("transport_mode") or "LOCAL_ONLY",
+            "travel_group": source.get("travel_group") or "SOLO",
+            "party": source.get("party"),
+            "pace": source.get("pace") or "BALANCED",
+            "budget_vnd": source.get("budget_vnd"),
+            "interests": source.get("interests") or [],
+            "origin": source.get("origin"),
+            "stay": source.get("stay"),
+            "status": "ACTIVE",
+            "ai_summary": f"Nhân bản từ hành trình «{source['title']}».",
+        },
+        days=cloned_days,
+        checklist=[
+            {"category": c.get("category", "OTHER"), "title": c["title"], "reason": c.get("reason", ""), "is_checked": False}
+            for c in (source.get("checklist") or [])
+        ],
+        set_active=payload.set_active,
+    )
+    enriched = planner.enrich_trip(created, include_weather=False)
+    return {
+        "trip": _resolve_trip_photos(enriched, origin_url),
+        "replaced_count": replaced_count,
+    }
+
+
+@router.get("/passport")
+def get_passport_v3(
+    request: Request,
+    user_id: Annotated[str, Depends(current_user)] = "",
+):
+    origin_url = _request_origin(request)
+    summary = ach_engine.get_passport_summary(user_id)
+    for ct in summary.get("completed_trips") or []:
+        ct["cover_image_url"] = _resolve_relative_url(ct.get("cover_image_url"), origin_url)
+    return summary
